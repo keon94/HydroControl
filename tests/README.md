@@ -1,0 +1,18 @@
+# Tests
+
+    python3 -m unittest discover -s tests -t .
+
+`-t .` matters: the tests import each other and `tests` as a package.
+
+| Folder | What goes there |
+|---|---|
+| `machines/` | Anything that knows a machine: registers, firmware, identification, EC and UEFI writes, per-model behaviour. `fake_machine.py` fakes a G2 at the operating system; `test_g2_recorded.py` pins what the G2 gets written. |
+| `engine/` | The daemon and its logic, with no knowledge of any machine: the API, tokens, power and battery handling, sysfs readers, settings. |
+| `ui/` | The page and the desktop window. |
+| `tools/` | The root-level probe and capture scripts. |
+| `install/` | The installer, CI, and what the installer tells people to run. |
+
+Files that read the repository use `REPO_ROOT` from `tests/__init__.py`, so
+moving a test between folders never changes its paths. `tests/__init__.py`
+also pins the G1 for the whole suite, until the vendors/ migration
+(design/declarative-vendors.md) replaces that.

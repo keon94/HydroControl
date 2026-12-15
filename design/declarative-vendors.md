@@ -521,8 +521,8 @@ Not built now; the design leaves room for them.
 
 - **Record the G2's behaviour first.** The exact EC and UEFI writes for each
   mode and each GPU mode, and what each reading decodes to
-  (`tests/test_g2_recorded.py`). The machine is faked at the operating
-  system only (`tests/fake_machine.py`: `/proc/acpi/call`, efivarfs, DMI),
+  (`tests/machines/test_g2_recorded.py`). The machine is faked at the operating
+  system only (`tests/machines/fake_machine.py`: `/proc/acpi/call`, efivarfs, DMI),
   so the code under test can move freely. The migration is correct when
   these pass with only their ADAPTER block edited.
 - **The loader:** a test validates every file under `config/`, plus one test
@@ -530,7 +530,7 @@ Not built now; the design leaves room for them.
 - **The schemas:** each is valid JSON Schema 2020-12, and every field at
   every level has a `description`.
 - **Classes:** tested against a fake transport, as
-  `tests/test_nativemode_g2.py` does now.
+  `tests/machines/test_nativemode_g2.py` does now.
 - **The import boundary** described above.
 
 ## Dependencies

@@ -14,7 +14,7 @@ from the saved profile before the server got a say.
 Keyboard: only its brightness is touched (ITE command 0x09, `09 02 <level>`),
 never the effect or colours, and 0x09 carries no save byte -- the flash write
 lives in byte 7 of the 08h/14h/1Ah packets -- so unplugging all day writes no
-flash (tests/test_no_flash_writes.py). The level before dimming is kept in
+flash (tests/machines/test_no_flash_writes.py). The level before dimming is kept in
 /run, and is restored on AC only if the keyboard still reads what we set: a
 brightness the user picked on battery is new intent, not ours to undo.
 

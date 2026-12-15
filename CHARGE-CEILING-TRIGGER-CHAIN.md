@@ -2,7 +2,7 @@
 
 2026-09-28. This document corrects my earlier draft, which used a wrong bank
 mapping and drew wrong conclusions from it. The repo's `EC-FIRMWARE-FINDINGS.md`
-("CORRECTED" section) and `tests/test_ec_disasm.py` already state the correct
+("CORRECTED" section) and `tests/tools/test_ec_disasm.py` already state the correct
 answer; this doc reconciles my notes with them and records what is proven by
 byte decoding vs. merely reported.
 

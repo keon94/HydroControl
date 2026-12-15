@@ -109,7 +109,7 @@ saved a 4-unit idle timeout. Harmless in effect but a flash write per call,
 and a saved idle timeout is the first thing to suspect if a bar or keyboard
 ever goes dark by itself.
 
-All of them now send `save=0`, and `tests/test_no_flash_writes.py` keeps it
+All of them now send `save=0`, and `tests/machines/test_no_flash_writes.py` keeps it
 that way. Deliberate "save to onboard flash" from the keyboard UI is the one
 place `save=1` belongs.
 

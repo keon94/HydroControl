@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: MIT
+"""What the HYDROC-16 G2 gets written, recorded before the vendors/ migration.
+
+design/declarative-vendors.md moves identification, the EC transport, the
+mode code and the GPU-mode code into vendors/ and config/. This file pins
+what reaches the hardware while that happens: the exact EC writes and
+firmware-variable writes for every G2 operation, and what each reading
+decodes to. The migration is correct when these pass with the scenarios and
+expectations below unchanged.
+
+The machine is faked at the operating system (tests/machines/fake_machine.py), and
+the engine is driven from the top. Everything between runs for real. The
+calls into today's internal APIs are all in ADAPTER below: a later step may
+rewrite those few lines to reach the same engine operation, and nothing
+else.
+"""
+
+import unittest
+
+from tests.machines.fake_machine import FakeMachine
+
+# ---------------------------------------------------------------- ADAPTER --
+# The only part of this file later steps may edit.
+
+from hydroc import gpumode, hardware, model, nativemode
+
+
+def fresh_identity():
+    """Forget the pinned test model: identify from the fake machine."""
+    model.pin(None)
+
+
+def restore_identity():
+    model.pin(model.G1)              # tests/__init__.py's default
+
+
+def machine_name():
+    return model.current().name
+
+
+def engine():
+    return hardware.Hardware()
+
+
+def apply(eng, desired):
+    """-> [(key, ok)] for every change the engine reports."""
+    return [(c.setting, c.ok) for c in eng.apply(desired)]
+
+
+def mode_of(eng):
+    return eng.read_state().get("native_mode")
+
+
+def next_mode(current):
+    """What the Performance button moves to from `current`."""
+    return nativemode.next_in_cycle(current)
+
+
+def set_gpu_mode(mode):
+    return gpumode.set_mode(mode, confirm=True, acknowledge_risks=True)
+
+
+def gpu_status():
+    return gpumode.status()
+
+
+GpuRefused = gpumode.GpuModeError
+# ------------------------------------------------------------ END ADAPTER --
+
+MODE = 0x0751
+VALUE = {"beast": 0x30, "balanced": 0x20, "office": 0xA0}
+OEM = "OemMagicVariable-9f33f85c-13ca-4fd1-9c4a-96217722c593"
+DOOR = "OemMagicDoor-9f33f85c-13ca-4fd1-9c4a-96217722c593"
+
+
+class Recorded(unittest.TestCase):
+
+    def machine(self, **kw) -> FakeMachine:
+        fresh_identity()
+        m = FakeMachine(**kw).start()
+        self.addCleanup(restore_identity)
+        self.addCleanup(m.stop)
+        return m
+
+
+class Identity(Recorded):
+
+    def test_the_fake_is_a_g2(self):
+        self.machine()
+        self.assertEqual(machine_name(), "HYDROC-16 G2")
+
+
+class Modes(Recorded):
+
+    def test_every_mode_change_is_one_write_of_0x0751(self):
+        for start in VALUE:
+            for target in VALUE:
+                if start == target:
+                    continue
+                with self.subTest(start=start, target=target):
+                    m = self.machine(regs={MODE: VALUE[start]})
+                    eng = engine()
+                    self.assertEqual(apply(eng, {"native_mode": target}),
+                                     [("native_mode", True)])
+                    self.assertEqual(m.ec_writes, [(MODE, VALUE[target])])
+                    self.assertEqual(mode_of(eng), target)
+                    m.stop()
+
+    def test_the_current_mode_writes_nothing(self):
+        m = self.machine(regs={MODE: 0xA0, 0x07E8: 0x88})
+        self.assertEqual(apply(engine(), {"native_mode": "office"}), [])
+        self.assertEqual(m.ec_writes, [])
+
+    def test_what_each_value_reads_as(self):
+        seen = {0x10: "beast", 0x30: "beast", 0x00: "balanced",
+                0x20: "balanced", 0xA0: "office",
+                0x40: None, 0x80: None, 0x70: None, 0xE0: None}
+        for raw, mode in seen.items():
+            with self.subTest(raw=hex(raw)):
+                m = self.machine(regs={MODE: raw})
+                self.assertEqual(mode_of(engine()), mode)
+                self.assertEqual(m.ec_writes, [])
+                m.stop()
+
+    def test_firmware_that_does_not_follow_is_a_failure(self):
+        m = self.machine(follows=False)
+        self.assertEqual(apply(engine(), {"native_mode": "office"}),
+                         [("native_mode", False)])
+        self.assertEqual(m.ec_writes, [(MODE, 0xA0)])
+
+    def test_fan_boost_is_not_written(self):
+        m = self.machine()
+        apply(engine(), {"native_mode": "office", "fan_boost": True})
+        self.assertEqual(m.ec_writes, [(MODE, 0xA0)])
+
+    def test_unverified_controls_write_nothing(self):
+        """Settings a G1 profile carries, none measured on the G2."""
+        m = self.machine()
+        apply(engine(), {"custom_profile": True, "cpu_pl1": 50,
+                         "cpu_pl2": 60, "cpu_pl4": 100,
+                         "cpu_tcc_enable": True, "cpu_tcc_offset": 5,
+                         "fan_boost": True, "fan_mode": "manual",
+                         "fan_curve_cpu": [[60, 50, 40]] * 16,
+                         "fan_curve_gpu": [[60, 50, 40]] * 16})
+        self.assertEqual(m.ec_writes, [])
+
+    def test_the_button_cycles_purple_blue_green(self):
+        self.machine()
+        self.assertEqual(next_mode("beast"), "balanced")
+        self.assertEqual(next_mode("balanced"), "office")
+        self.assertEqual(next_mode("office"), "beast")
+        self.assertEqual(next_mode(None), "beast")
+
+
+class GpuMode(Recorded):
+
+    def test_what_each_byte_reads_as(self):
+        for byte, (mode, label) in {0x00: ("dynamic", "Hybrid"),
+                                    0x01: ("dgpu", "dGPU only"),
+                                    0x02: ("igpu", "iGPU only")}.items():
+            with self.subTest(byte=byte):
+                m = self.machine(gpu_mode=byte)
+                st = gpu_status()
+                self.assertEqual((st["mode"], st["label"]), (mode, label))
+                self.assertTrue(st["writable"])
+                self.assertEqual((m.ec_writes, m.uefi_writes), ([], []))
+                m.stop()
+
+    def test_unknown_byte_reads_as_no_mode(self):
+        m = self.machine(gpu_mode=0x04)        # the G1's Dynamic
+        self.assertIsNone(gpu_status()["mode"])
+        self.assertEqual(m.uefi_writes, [])
+
+    def test_hybrid_to_dgpu_opens_the_door_then_writes_one_byte(self):
+        m = self.machine(gpu_mode=0x00)
+        before = m.var(OEM)
+        set_gpu_mode("dgpu")
+        self.assertEqual(m.uefi_writes, ["OemMagicDoor", "OemMagicVariable"])
+        self.assertEqual(m.var(DOOR), (0x7, b"\x01"))
+        attrs, data = m.var(OEM)
+        want = bytearray(before[1])
+        want[0x62] = 0x01
+        self.assertEqual((attrs, data), (before[0], bytes(want)))
+        self.assertEqual(m.ec_writes, [])
+
+    def test_dgpu_back_to_hybrid(self):
+        m = self.machine(gpu_mode=0x01)
+        set_gpu_mode("dynamic")
+        self.assertEqual(m.uefi_writes, ["OemMagicDoor", "OemMagicVariable"])
+        self.assertEqual(m.var(OEM)[1][0x62], 0x00)
+
+    def test_the_current_mode_writes_nothing(self):
+        m = self.machine(gpu_mode=0x01)
+        set_gpu_mode("dgpu")
+        self.assertEqual(m.uefi_writes, [])
+
+    def test_igpu_only_is_refused(self):
+        """The G2's BIOS menu cannot set it, so it could not undo it."""
+        m = self.machine(gpu_mode=0x00)
+        with self.assertRaises(GpuRefused):
+            set_gpu_mode("igpu")
+        self.assertEqual(m.uefi_writes, [])
+        self.assertEqual(m.var(OEM)[1][0x62], 0x00)
+
+    def test_a_missing_door_is_never_created(self):
+        import os
+        m = self.machine(gpu_mode=0x00)
+        os.remove(os.path.join(m.efivars, DOOR))
+        with self.assertRaises(GpuRefused):
+            set_gpu_mode("dgpu")
+        self.assertEqual(m.uefi_writes, [])
+        self.assertFalse(os.path.exists(os.path.join(m.efivars, DOOR)))
+
+
+if __name__ == "__main__":
+    unittest.main()
