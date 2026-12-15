@@ -1,0 +1,595 @@
+# Declarative vendors
+
+**Status:** proposed 2026-12-15. Nothing here is implemented yet.
+
+## Why
+
+Adding the G2 meant editing `model.py` (identity and write allow-list),
+`nativemode.py` (a second `Layout` and a `one_write` branch), `gpumode.py` (a
+second `Layout`), `hardware.py` (feature gating through `model.allows` and
+`FEATURE_KEYS`), `server.py` (the button cycle), and the UI. `ec.py` mixes
+access to the EC with the G1's register meanings (about 28 hardcoded
+addresses, `set_power_limit`, `has_double_pl4`, `get_tcc_offset`).
+
+This design has four goals:
+
+1. The engine talks to one interface, whatever machine it runs on, and knows
+   nothing about chassis, brands, models or registers.
+2. Everything specific to one model lives in one class.
+3. Facts about the hardware (addresses, values, firmware versions, defaults,
+   UI text) live in YAML, checked by JSON Schema.
+4. Nothing in the format assumes a HYDROC, or a Uniwill design: another
+   chassis or brand adds its own schema and package without changing the
+   core.
+
+## Three levels
+
+| Level | What it is | Schema | Python | Data |
+|---|---|---|---|---|
+| **Core** | What every machine has: identity, DMI match, firmware, patches, named registers, modes, descriptions | `config/schema/core.yaml` | `vendors/loader.py`, `vendors/protocols.py` | the core fields of every file |
+| **Chassis** | Who designed the hardware and wrote the EC firmware (Uniwill). How to reach the EC and identify the model; the shape of chassis features such as fan tables and GPU-mode variables | `config/schema/chassis/<name>.yaml` | `vendors/chassis/<name>/` | `config/chassis/<name>.yaml`, and chassis sections in brand files |
+| **Brand** | Who sells and configures it (Eluktronics). The models, their measured data, and anything only that brand has (the LPP dock) | `config/schema/brands/<name>.yaml` | `vendors/brands/<name>/` | `config/brands/<name>/<family>.yaml` |
+
+Each level's Python reads its own level's data. The loader handles the
+core; `vendors/chassis/uniwill/` interprets the Uniwill sections;
+`vendors/brands/eluktronics/` interprets the Eluktronics ones. The engine
+sees none of it.
+
+## Who does what
+
+| Part | Holds | Does not hold |
+|---|---|---|
+| `config/` | Static data: identification, firmware versions, register addresses and access, mode values, defaults, UI text | Anything Python: no module paths, no class names, no steps |
+| A variant class in `vendors/brands/` | All runtime logic for one model: the order of steps, waits, read-backs, safety checks, quirks | Addresses or values. It asks for registers by name |
+| `vendors/chassis/`, `vendors/generic/` | Transports and procedures shared by more than one model, used by the variant classes (composition, not inheritance) | Anything about one model |
+| The engine in `hydroc/` | When to act (UI, boot restore, resume, Performance button), saving settings, reporting, operating-system checks, generic concepts such as presets and the fan-curve editor | Any knowledge of registers, chassis, brands or models. It imports only `vendors.protocols` and `vendors.loader` |
+
+## Layout
+
+```
+vendors/
+  protocols.py              the capability interfaces the engine codes against,
+                            MachineProtocol, @variant, Unsupported
+  loader.py                 detect(): load and validate the YAML, identify,
+                            merge patches, build the variant's object
+  generic/                  standards, not a vendor
+    uefi.py                 UEFI variables
+  chassis/
+    uniwill/
+      ec.py                 EC transport: acpi_call, ECRR/ECRW, the 6 ms gap,
+                            the lock, the write guard, and the raw route for probes
+  brands/
+    eluktronics/
+      hydroc16/
+        g2.py               @variant("eluktronics/hydroc-16/g2"); uses
+                            chassis.uniwill and generic.uefi
+      lpp.py                later: the LPP dock is Eluktronics' own
+
+config/
+  schema/
+    core.yaml
+    chassis/
+      uniwill.yaml
+    brands/
+      eluktronics.yaml
+  chassis/
+    uniwill.yaml            facts shared by every Uniwill machine
+  brands/
+    README.md               what these files control, and the warning
+    eluktronics/
+      hydroc-16.yaml
+```
+
+Packages may use each other: a brand's class composes a chassis transport
+and generic helpers. The variant key is `<brand>/<family>/<variant>`,
+built from the YAML; the loader connects each variant to the class
+registered under the same key. A family subpackage (`hydroc16/`) keeps a
+brand's second "G2" from colliding.
+
+## The YAML
+
+### `config/chassis/uniwill.yaml`
+
+```yaml
+name: Uniwill
+description: >
+  Uniwill (Tongfang) laptop designs, sold under several brands. How to reach
+  the EC and identify the machine, nothing about what its registers mean:
+  that differs between models (0x0751 bit 7 stopped the G1's fans; on the
+  G2 it is the Office bit), so registers live in each brand's file.
+
+ec:
+  acpi_call: /proc/acpi/call          # needs the acpi_call kernel module
+  read_method: '\_SB.INOU.ECRR'
+  write_method: '\_SB.INOU.ECRW'
+  platform_device: INOU0000:00
+  access_gap_ms: 6                    # uniwill-acpi.c's UNIWILL_EC_DELAY_US; faster stopped the G1's fans
+
+identity:
+  project_id: 0x0740                  # read-only, one byte per model
+```
+
+The chassis file has no registers. What a register means isn't a chassis
+fact, as `0x0751` bit 7 shows, so there are no rules for merging chassis
+registers into model registers.
+
+### `config/brands/eluktronics/hydroc-16.yaml`
+
+```yaml
+brand: Eluktronics
+family: HYDROC-16
+chassis: uniwill                      # config/chassis/uniwill.yaml
+
+variants:
+
+  g1:
+    name: HYDROC-16 G1
+    cpu: intel                        # i9-14900HX, RTX 4090
+    match:
+      dmi:
+        sys_vendor: [ELUKTRONICS]
+        product_sku: [HYDROC-16 G1]
+      chassis: { project_id: 0x19 }
+
+    # base_firmware: { ec: "1.17", bios: N.1.09ELUK }
+    #   Left unset on purpose, so the loader recognises a G1 and refuses it.
+    #   The G1 was measured on EC 1.17, but the BIOS is uncertain:
+    #   FIRMWARE-118-PLAN.md says N.1.09ELUK, while BIOS-SETUP-OFFSETS.md was
+    #   extracted from N.1.11ELU08. Nobody here has a G1 to check. What
+    #   follows is a record of what was measured, not a promise it is safe.
+
+    registers:
+      mode:            { addr: 0x0751, access: rw, fields: { boost: { bit: 6 }, fan_user: { bit: 7 } } }  # bit 7 stopped the fans with empty tables
+      custom_profile:  { addr: 0x0727, access: rw, fields: { armed: { bit: 6 }, double_pl4: { bit: 7 } } }
+      ap_oem:          { addr: 0x0741, access: rw, fields: { manual_control: { bit: 0 }, rgb_reactive: { bit: 3 } } }
+      charge:          { addr: 0x07A6, access: ro, fields: { profile: { bit: 4, width: 2 } } }
+      pl1:             { addr: 0x0783, access: rw }
+      pl2:             { addr: 0x0784, access: rw }
+      pl4:             { addr: 0x0785, access: rw }   # half scale when custom_profile.double_pl4
+      tcc_offset:      { addr: 0x0786, access: rw, fields: { offset: { bit: 0, width: 7 }, enable: { bit: 7 } } }
+      fan_universal:   { addr: 0x07C5, access: rw }
+      fan_enable:      { addr: 0x07C6, access: rw }
+      fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
+      fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
+      fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
+      fan_gpu_up:      { addr: 0x0F30, length: 16, access: rw }
+      fan_gpu_down:    { addr: 0x0F40, length: 16, access: rw }
+      fan_gpu_duty:    { addr: 0x0F50, length: 16, access: rw }
+      fan_caps:        { addr: 0x078E, access: ro, fields: { charge_profile: { bit: 3 }, fan_control: { bit: 6 } } }
+      limits_balanced: { addr: 0x0730, length: 3, access: ro }   # the EC's own PL1/PL2/PL4 per mode
+      limits_office:   { addr: 0x0734, length: 3, access: ro }
+      limits_beast:    { addr: 0x07A7, length: 3, access: ro }
+      tcc_defaults:    { addr: 0x07D8, length: 3, access: ro }   # balanced, office, beast
+      pl1_live:        { addr: 0x046A, access: ro }
+      pl2_live:        { addr: 0x046B, access: ro }
+      pl4_live:        { addr: 0x046F, access: ro }
+      charge_cycles:   { addr: 0x04A6, width: 2, endian: little, access: ro }
+
+    modes:
+      beast:    { value: 0x10, description: "Turbo: the EC's own 205 / 205 / 200 W." }
+      balanced: { value: 0x00, description: "Gaming: the EC's own 75 / 75 / 125 W." }
+      office:   { value: 0xA0, description: "The EC's own 45 / 45 / 125 W. Sets bit 7: fan tables must be loaded first." }
+    mode_cycle: [office, balanced, beast]
+
+    # Uniwill sections, shaped by config/schema/chassis/uniwill.yaml:
+    gpu_mode:
+      variables:
+        - { name: UniWillVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
+        - { name: TpvSetup,        guid: 1c3483d5-1e7e-4450-9806-dede002c974b, offset: 0x01, size: 11 }
+      modes:
+        igpu:    { value: 0x01, label: iGPU only, igpu_on_bus: true,  dgpu_on_bus: false }
+        dgpu:    { value: 0x02, label: dGPU only, igpu_on_bus: false, dgpu_on_bus: true }
+        dynamic: { value: 0x04, label: Dynamic,   igpu_on_bus: true,  dgpu_on_bus: true }
+
+    defaults:
+      presets:                        # Custom with chosen numbers; PL4 must be even
+        office:      { pl1: 35,  pl2: 45,  pl4: 90,  gpu_ctgp_offset: 0 }
+        balanced:    { pl1: 75,  pl2: 90,  pl4: 150, gpu_ctgp_offset: 10 }
+        performance: { pl1: 110, pl2: 125, pl4: 250, gpu_ctgp_offset: 25 }
+      fan_curves:                     # Control Center's, read off a G1: [up °C, down °C, duty %], 0xFF unused
+        office:
+          cpu: [[55, 0, 0], [57, 48, 30], [59, 58, 30], [61, 60, 30],
+                [63, 62, 30], [65, 64, 35], [67, 66, 35], [69, 68, 45],
+                [255, 70, 55], [255, 255, 55], [255, 255, 55], [255, 255, 55],
+                [255, 255, 55], [255, 255, 55], [255, 255, 55], [255, 255, 55]]
+          # gpu, and balanced / beast, as in nativemode.CURVES
+
+  g2:
+    name: HYDROC-16 G2
+    cpu: amd                          # Ryzen 9 9955HX3D, RTX 5090
+    match:
+      dmi:
+        sys_vendor: [Eluktronics Inc.]
+        product_name: [HYDROC-16 G2]
+      chassis: { project_id: 0x1A }
+    base_firmware: { ec: "1.50", bios: N.1.39ELU10 }
+
+    registers:
+      mode:        { addr: 0x0751, access: rw }
+      mode_record: { addr: 0x07E8, access: ro, fields: { beast: { bit: 4 }, office: { bit: 7 } } }  # the firmware updates it after a mode change
+      ap_oem:      { addr: 0x0741, access: ro, fields: { manual_control: { bit: 0 } } }             # uniwill-laptop sets bit 0 on load
+
+    modes:
+      beast:    { value: 0x30, reads: [0x10], description: "The machine's own top mode: 145 W sustained, purple LED." }
+      balanced: { value: 0x20, reads: [0x00], description: "85 W sustained, blue LED." }
+      office:   { value: 0xA0,                description: "45 W sustained, green LED." }
+    mode_cycle: [beast, balanced, office]
+
+    gpu_mode:
+      variables:
+        - { name: OemMagicVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
+      unlock: { name: OemMagicDoor, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593 }   # written 0x01 just before
+      igpu_vendor: amd
+      modes:
+        dynamic: { value: 0x00, label: Hybrid,    panel: amd }
+        dgpu:    { value: 0x01, label: dGPU only, panel: nvidia }
+        igpu:    { value: 0x02, label: iGPU only, panel: amd, writable: false }   # no BIOS setting to switch back
+
+    # no defaults: power limits and fan curves are not measured on the G2
+
+    # patches:                        # none yet: only the base firmware has been measured
+    #   - firmwares:
+    #       - { ec: "1.52", bios: N.1.41ELU10 }
+    #     registers:
+    #       mode_record: { addr: 0x07E9 }
+```
+
+Notes on the example:
+
+- The long GPU-mode notes and recovery text from `gpumode.py` sit next to
+  `label`; they're left out here to keep it readable.
+- The four other G2 registers that change along with the mode (`0x0788`,
+  `0x07D5`, `0x07DA`, `0x07F7`) aren't named: their meaning is unknown. The
+  G2's fan boost isn't listed: it hasn't been measured.
+- The G2's confirmation mask (`0x90`) is derived by its class from
+  `mode_record`'s named fields. The 2-second wait is in the class. The YAML
+  has addresses and values, the class has timing.
+
+## The schemas
+
+### Three files per brand file
+
+The loader validates each brand file against core + its chassis's schema +
+its brand's schema, combined:
+
+```python
+combined = {"allOf": [core, chassis, brand], "unevaluatedProperties": False}
+```
+
+It does the same for a variant. Core's `variants` points at a variant
+schema the loader assembles from the three levels' `$defs/variant`.
+
+**`unevaluatedProperties`, not `additionalProperties`.** Combined with
+`allOf`, `additionalProperties: false` makes each part reject the other
+parts' fields, so even a valid file fails. `unevaluatedProperties: false`
+(JSON Schema 2020-12) is checked once on the combined schema. Tested with
+`jsonschema` 4.26, three levels and a nested variant:
+
+| Case | Result |
+|---|---|
+| Valid file with core, chassis and brand fields | passes |
+| Typo at the top level (`lpq`) | rejected |
+| Typo inside a variant (`fan_curvez`) | rejected |
+| Wrong chassis shape (a fan-curve point of 2 values) | rejected |
+| Wrong brand shape (`ble_name: 5`) | rejected |
+| Missing core field (variant without `name`) | rejected |
+
+When a nested part fails, the combined schema also reports that part's
+fields as unevaluated, which is noise. The loader reports
+`jsonschema.exceptions.best_match`, the root error.
+
+### What each level defines
+
+- **Core:** `brand`, `family`, `chassis`, `variants`; per variant `name`,
+  `cpu`, `match.dmi`, `base_firmware`, `patches`, `registers`, `modes`,
+  `mode_cycle`; the shared `$defs` (`byte`, `register`, `field`, `firmware`).
+- **Chassis (Uniwill):** the `config/chassis/uniwill.yaml` file itself;
+  `match.chassis.project_id`; `gpu_mode` (UEFI variables); the shapes of
+  `defaults.presets` and `defaults.fan_curves` (16 `[up, down, duty]` slots).
+- **Brand (Eluktronics):** nothing yet; later the LPP dock's section.
+
+### Rules
+
+- Every field has a type, and unknown fields are rejected (above).
+- Every field has a `description`, which is the documentation of the
+  format. A test walks all three levels and fails on any property, `$defs`
+  entry or array `items` without one.
+- `ec` and `bios` must be strings. PyYAML loads an unquoted `ec: 1.50` as the
+  float `1.5` and `cpu: no` as `False`; the schema rejects both.
+- Names are keys, numbers are values. Register and mode names are map keys;
+  byte values never are, so a mode's extra readings are a list
+  (`reads: [0x10]`), not `{0x10: beast}`. PyYAML turns `0x10` into the
+  integer key 16, and JSON Schema skips non-string keys without checking
+  them (tested).
+- Duplicate keys are an error. PyYAML keeps the last of two equal keys
+  without a warning (tested with `{0x10: beast, 16: office}`), so the loader
+  uses a safe loader that refuses them.
+- A register is `{addr, access}`, `access` being `ro` or `rw`, with optional:
+  - `length` for a table of bytes (the fan tables);
+  - `width` and `endian` for one value longer than a byte;
+  - `fields`, each `{bit, width}` (width defaults to 1), for named bits and
+    bit ranges. Overlapping fields in one register are an error.
+- A mode is `{value, reads, description}`. `value` is what selects it; the
+  class decides what that means (a register byte on Uniwill, a WMI argument
+  elsewhere). `value` always reads back as that mode; `reads` lists other
+  values the firmware reports for it. A value claimed by two modes is an
+  error.
+- `match.dmi` maps a DMI field to its accepted exact strings. Every listed
+  field must match one of its strings. A firmware flash that changes a
+  listed string leaves the machine unidentified, and read-only, until the
+  YAML lists the new string.
+
+### Excerpt of `config/schema/core.yaml`
+
+```yaml
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:hydrocontrol:schema:core
+title: A machine family
+description: >
+  Static facts about one family of machines: how to identify each variant,
+  the firmware its data was measured on, and its registers and values.
+  No steps and no Python; the variant's class in vendors/ holds those.
+type: object
+required: [brand, family, chassis, variants]
+properties:
+  brand:
+    description: Who sells the machine. First part of the variant key.
+    type: string
+  ...
+
+$defs:
+  byte:
+    description: A value of one EC register, 0x00 to 0xFF.
+    type: integer
+    minimum: 0
+    maximum: 255
+
+  mode:
+    description: One firmware performance mode.
+    type: object
+    unevaluatedProperties: false
+    required: [value, description]
+    properties:
+      value:
+        description: >
+          What selects this mode. It also reads back as this mode. The
+          variant's class decides how it is written.
+        type: integer
+      reads:
+        description: >
+          Other values the firmware reports for this mode, such as the value
+          it holds after boot. Read only; never written.
+        type: array
+        items: { $ref: "#/$defs/byte" }
+        uniqueItems: true
+      description:
+        description: What the mode does on this machine, as measured. Shown in the UI.
+        type: string
+```
+
+## Firmware versions
+
+Each variant has one `base_firmware: {ec, bios}`. All of its data was
+measured on that firmware. `patches` is an optional list; each patch has a
+list of `firmwares` and the fields that differ on them.
+
+1. **Matching is exact string equality on both `ec` and `bios`.** There are
+   no ranges and no comparators.
+2. **Picking the data:**
+   - Running firmware equals `base_firmware`: the base data.
+   - Running firmware is in a patch's `firmwares`: the base with that patch
+     on top.
+   - Neither: the base data, and the UI says the firmware isn't verified and
+     names the base firmware. The runtime checks in the class (for example
+     the G2 waiting for `mode_record` to follow) still catch firmware that
+     doesn't respond.
+3. **Merging:** nested maps merge one key at a time. Lists (`mode_cycle`,
+   `reads`) are replaced as a whole. Each patch applies to the base
+   only. Patches never build on each other, so their order doesn't matter.
+4. **Turning something off on a firmware:** a patch sets `access: ro`.
+   Removing keys isn't supported.
+5. **The loader rejects:**
+   - A patch key that isn't in the base.
+   - A firmware combination listed in two patches, or twice in one.
+   - A patch firmware equal to `base_firmware`.
+
+There is no per-register `verified:` field. Anything in a variant counts as
+measured on its base firmware or its patch's firmwares, and git history
+records when. Adding a firmware means measuring it, then adding a patch,
+which may be empty if nothing changed.
+
+### A variant without `base_firmware` is refused
+
+It's recognised, so the app shows its name, reads sensors and explains why
+nothing can be changed, but it gets no class and nothing is written. That's
+the G1: its data stays as a record, and its runtime code is removed rather
+than ported, since nobody here can run it on hardware.
+
+## The classes
+
+```python
+# vendors/protocols.py
+class MachineProtocol(ABC):
+    CAPABILITIES: frozenset[str] = frozenset()     # declared by each class
+
+    def __init__(self, data: VariantData): ...     # the merged, validated YAML
+
+    name: str
+    firmware: FirmwareStatus                       # base, patch, or unverified
+
+    def supports(self, capability: str) -> bool:
+        return capability in self.CAPABILITIES
+
+    # modes
+    def modes(self) -> list[str]: raise Unsupported          # in mode_cycle order
+    def current_mode(self) -> str | None: raise Unsupported
+    def apply_mode(self, mode: str) -> None: raise Unsupported
+    # and likewise for each later capability: fan_boost, power_limits,
+    # fan_curves, gpu_mode, ...
+```
+
+```python
+# vendors/brands/eluktronics/hydroc16/g2.py
+from vendors.chassis.uniwill import ec
+from vendors.generic import uefi
+
+@variant("eluktronics/hydroc-16/g2")
+class G2(MachineProtocol):
+    CAPABILITIES = frozenset({"modes", "gpu_mode"})
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.ec = ec.EC(data.chassis, data.registers)     # transport + write guard
+        self.uefi = uefi.Variables()
+
+    def apply_mode(self, mode):
+        value = self.data.modes[mode].value
+        self.ec.write("mode", value)
+        mask = self.ec.mask("mode_record", "beast", "office")
+        self.ec.wait_for("mode_record", mask, value & mask, timeout_s=2)
+```
+
+- For every name in `CAPABILITIES`, the loader checks that the class
+  overrides that capability's methods, and the other way round.
+- Shared code is composed in, not inherited: a chassis transport, a
+  generic helper, a procedure shared by some models (named for what it
+  does, not for a model).
+- At startup the loader imports every module under `vendors/` so `@variant`
+  registers the classes, then checks both directions: every variant with a
+  `base_firmware` has a class, and every class has a variant.
+
+## Identification
+
+1. The loader matches `match.dmi` against `/sys/class/dmi/id`. That narrows
+   the candidates to variants of one or more chassis.
+2. For each candidate chassis, its package reads what `match.chassis` needs
+   (Uniwill: the project ID at `0x0740`) through its own transport.
+3. Exactly one variant must match. None, or more than one, gives the
+   unidentified machine: read-only, nothing written, as today.
+4. A broken config (schema error, missing class) is treated the same way:
+   the daemon starts, the machine is unidentified and read-only, and
+   `/api/status` carries the error.
+
+## The write guard
+
+`ec.write(name, value)` resolves `name` through the merged `registers:` map
+and refuses anything that isn't `access: rw`. Writing by address is not
+offered to classes. This replaces `Model.ec_writable` and the check in
+today's `EC.write()`. Diagnostic scripts keep a narrow raw route by address
+with their own allow-list, as `tmp/` probes do now, and `hydroc/ec.py`
+stays as a thin re-export for the 23 root scripts that import it until the
+migration ends.
+
+## The engine
+
+```python
+machine = loader.detect()
+if machine.supports("modes"):
+    machine.apply_mode("office")
+```
+
+- `hardware.py` asks `machine.supports(...)` instead of `model.allows(...)`.
+  `FEATURE_KEYS` stays only as the map from capability to the keys in a
+  saved profile.
+- `/api/status` reports the machine's name, capabilities and firmware
+  status. The UI shows the unverified-firmware notice from that.
+- Generic concepts stay in the engine: presets and the button cycle, the
+  fan-curve editor and its validation. They get their numbers from the
+  variant's `defaults`, and are hidden on a machine without the capability.
+- Operating-system checks stay in the engine: `gpumode.preflight` (Xorg
+  pins, env vars, modeset) and topology. Only the UEFI read and write move
+  into the vendor class.
+- A test enforces that nothing under `hydroc/` imports anything under
+  `vendors/` except `vendors.protocols` and `vendors.loader`.
+
+## Later: accessories and new capabilities
+
+Not built now; the design leaves room for them.
+
+- **The capability set is open.** Custom fan profiles, CPU and GPU settings
+  and so on are new methods in `protocols.py`, implemented by the classes
+  that support them, mostly composing `generic/` helpers (powercap,
+  amd-pstate, NVIDIA).
+- **Not everything is the laptop.** The LPP dock speaks Bluetooth LE, runs in
+  its own process (`hydroc-lpp`) and needs `bleak`, which most machines
+  don't have. `protocols.py` gets a common device base with a machine
+  interface and a cooler interface; the dock becomes
+  `vendors/brands/eluktronics/lpp.py` with its data in the brand schema,
+  detected by its own process.
+
+## Testing
+
+- **Record the G2's behaviour first.** The exact EC and UEFI writes for each
+  mode and each GPU mode, and what each reading decodes to
+  (`tests/test_g2_recorded.py`). The machine is faked at the operating
+  system only (`tests/fake_machine.py`: `/proc/acpi/call`, efivarfs, DMI),
+  so the code under test can move freely. The migration is correct when
+  these pass with only their ADAPTER block edited.
+- **The loader:** a test validates every file under `config/`, plus one test
+  for each rejection rule above, with small fixture files.
+- **The schemas:** each is valid JSON Schema 2020-12, and every field at
+  every level has a `description`.
+- **Classes:** tested against a fake transport, as
+  `tests/test_nativemode_g2.py` does now.
+- **The import boundary** described above.
+
+## Dependencies
+
+PyYAML and `jsonschema` (4.x, for 2020-12 and `referencing`). On Fedora
+they're `python3-pyyaml` and `python3-jsonschema`; on Arch, `python-yaml` and
+`python-jsonschema`. Both are installed on the G2 already. The installer's
+prerequisites and `make-bundle.sh` (which copies `hydroc/*.py` by name) need
+`vendors/` and `config/` added.
+
+## Migration (one branch per step)
+
+1. Tests recording the G2's current EC and UEFI writes and decoding.
+2. Schemas (three levels), loader, `config/` with the G1 and G2 data, and
+   their tests. Nothing uses them yet.
+3. `vendors/`: `protocols.py`, `chassis/uniwill/ec.py` (today's `EC` class
+   moves here; `hydroc/ec.py` re-exports it), `generic/uefi.py`, and the
+   G2's class with modes and GPU mode.
+4. The engine switches to `loader.detect()` and `MachineProtocol`; the G1 is
+   refused. `model.py`, `model.allows` and `ec_writable` go.
+5. Remove the G1's runtime code and its tests: the G1 mode sequence, the
+   register code in `fancurve.py`, `presets.py`'s values, power limits, the
+   TCC offset and the EC part of `rgb.py`. `tests/__init__.py` pins the G2.
+   The generic concepts stay, as above.
+
+6. The UI, split into `hydroc/ui/{client,common,web,app}`:
+   - `client/`: talking to the daemon: the API client, the token, and the
+     state it keeps from `/api/status`.
+   - `common/`: what both front ends draw with: styles, and components that
+     draw themselves from the capabilities in `/api/status` and the text
+     from the YAML. No model names, no register knowledge.
+   - `web/`: the page the daemon serves, a thin entry point over `client/`
+     and `common/`.
+   - `app/`: the desktop window (today's `desktop.py`, the `.desktop` file,
+     the launcher): starting the daemon, the palette, the token.
+
+   The daemon already serves any file under `hydroc/ui/` with the right
+   content types, so `client/` and `common/` can be native ES modules with no build step.
+   Today's model-specific pieces go: the `ec_writes` banners, the hardcoded
+   LPP card (shown when the dock is detected, once it is an accessory),
+   G1/G2 comments. A separate step from 4 so that moving files and changing
+   behaviour never happen in the same change.
+
+After that, G2 features are added one at a time the usual way: measure,
+add registers and data to the YAML, then the code.
+
+## Decided against
+
+- **Choosing an implementation per feature in YAML.** It splits one
+  machine's behaviour across files and puts Python names in data. One
+  class per variant instead.
+- **Version ranges and comparators.** It's unclear what `>= 1.60` should
+  mean for firmware that changes register meanings. Exact matches only.
+- **A `verified:` list on each register.** The base firmware and the
+  patches record the same thing with less repetition.
+- **Registers in the chassis file.** Their meaning differs between models
+  on the same chassis.
+- **A schema version field.** Config and code ship together in one repo;
+  git keeps them in step.
+- **Signing or ownership checks on config files.** A warning in
+  `config/brands/README.md` is enough.
+- **Porting the G1's code.** Nobody here can run it on hardware.
