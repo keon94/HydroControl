@@ -18,12 +18,15 @@ readme = "README.md"
 # Verified in clean containers on 3.10, 3.11, 3.12, 3.13 and 3.14.
 requires-python = ">=3.10"
 license = { text = "MIT" }
-# Stdlib only, on purpose: the daemon runs as root at boot, and every
-# dependency is something that can fail to import there.
-dependencies = []
+# Two, and no more without a reason as good: the daemon runs as root at boot,
+# and every dependency is something that can fail to import there. These two
+# read and check the machine data in config/; without them the daemon still
+# starts, with the machine unidentified and nothing written. Fedora:
+# python3-pyyaml python3-jsonschema; Arch: python-yaml python-jsonschema.
+dependencies = ["PyYAML", "jsonschema>=4.18"]
 
 [tool.setuptools]
-packages = ["hydroc"]
+packages = ["hydroc", "vendors"]
 
 [tool.setuptools.package-data]
 hydroc = ["ui/*"]

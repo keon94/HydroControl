@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Shaped by config/schema/chassis/uniwill.yaml ($defs/chassis).
+
+name: Uniwill
+description: >
+  Uniwill (Tongfang) laptop designs, sold under several brands. How to reach
+  the EC and identify the machine, and nothing about what its registers mean:
+  that differs between models (0x0751 bit 7 stopped the G1's fans; on the G2
+  it is the Office bit), so registers live in each brand's file.
+
+ec:
+  acpi_call: /proc/acpi/call          # needs the acpi_call kernel module
+  read_method: '\_SB.INOU.ECRR'
+  write_method: '\_SB.INOU.ECRW'
+  platform_device: INOU0000:00
+  access_gap_ms: 6                    # uniwill-acpi.c's UNIWILL_EC_DELAY_US; faster stopped the G1's fans
+
+identity:
+  project_id: 0x0740                  # read-only, one byte per model

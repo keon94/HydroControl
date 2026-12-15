@@ -1,0 +1,313 @@
+# SPDX-License-Identifier: MIT
+#
+# The core level: what every machine family file has, whatever its chassis
+# or brand. The chassis and brand schemas add their own fields; the loader
+# (vendors/loader.py) validates a file against all three at once, with
+# unknown fields rejected.
+#
+# The root of this document is the core part of a family file. $defs/variant
+# is the core part of one variant; the loader combines it with the chassis's
+# and brand's $defs/variant the same way.
+#
+# Every subschema here has a description: they are the documentation of the
+# format, and tests/machines/test_config_schemas.py fails without them.
+
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:hydrocontrol:schema:core
+title: A machine family
+description: >
+  Static facts about one family of machines: how to identify each variant,
+  the firmware its data was measured on, and its registers and values. No
+  steps and no Python: the variant's class in vendors/ holds those.
+type: object
+required: [brand, family, chassis, variants]
+properties:
+  brand:
+    description: >
+      Who sells the machine, as people write it ("Eluktronics"). Its slug,
+      lower case with spaces as dashes, is the first part of the variant key,
+      names the brand's schema (config/schema/brands/<slug>.yaml) and the
+      directory this file sits in (config/brands/<slug>/).
+    type: string
+    minLength: 1
+  family:
+    description: >
+      The product line the variants share ("HYDROC-16"). Its slug is the
+      second part of the variant key and this file's name
+      (config/brands/<brand>/<slug>.yaml).
+    type: string
+    minLength: 1
+  chassis:
+    description: >
+      Who designed the hardware and wrote its EC firmware, as the name of a
+      file in config/chassis/ and a schema in config/schema/chassis/. Decides
+      how the machine is reached and which chassis sections the variants
+      have.
+    type: string
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  description:
+    description: Anything people should know about the family as a whole.
+    type: string
+  variants:
+    description: >
+      The models in the family, by key. The key is the third part of the
+      variant key (<brand>/<family>/<key>), which is what a class in
+      vendors/ registers under with @variant.
+    type: object
+    minProperties: 1
+    propertyNames:
+      description: A variant key, lower case.
+      pattern: "^[a-z0-9][a-z0-9-]*$"
+    additionalProperties:
+      description: >
+        One variant. Shaped by $defs/variant of all three levels, which the
+        loader combines; checked there, not here.
+      type: object
+
+$defs:
+
+  byte:
+    description: A value of one 8-bit register, 0x00 to 0xFF.
+    type: integer
+    minimum: 0
+    maximum: 255
+
+  name:
+    description: A register, field or mode name, lower case with underscores.
+    type: string
+    pattern: "^[a-z][a-z0-9_]*$"
+
+  firmware:
+    description: >
+      One firmware combination, matched by exact string equality on both
+      parts. Quote the EC version: YAML reads an unquoted 1.50 as the number
+      1.5.
+    type: object
+    additionalProperties: false
+    required: [ec, bios]
+    properties:
+      ec:
+        description: >
+          The EC firmware version as the operating system reports it
+          (/sys/class/dmi/id/ec_firmware_release on Linux).
+        type: string
+        minLength: 1
+      bios:
+        description: >
+          The BIOS version as the operating system reports it
+          (/sys/class/dmi/id/bios_version on Linux).
+        type: string
+        minLength: 1
+
+  field:
+    description: A named bit, or run of bits, inside a register.
+    type: object
+    additionalProperties: false
+    required: [bit]
+    properties:
+      bit:
+        description: The lowest bit of the field, 0 being the least significant.
+        type: integer
+        minimum: 0
+        maximum: 63
+      width:
+        description: How many bits the field spans, upwards from bit. 1 if left out.
+        type: integer
+        minimum: 1
+        maximum: 64
+      description:
+        description: What the field means, as measured.
+        type: string
+
+  register:
+    description: >
+      One named location in the machine's register space (on a Uniwill
+      chassis, the EC's). Classes read and write registers by name only, and
+      only one with access rw can be written.
+    type: object
+    additionalProperties: false
+    required: [addr, access]
+    properties:
+      addr:
+        description: The address of the register, or of its first byte.
+        type: integer
+        minimum: 0
+        maximum: 65535
+      access:
+        description: >
+          rw if it may be written, ro if not. Only what has been measured to
+          be safe to write is rw. A patch sets ro to turn a register off on
+          one firmware.
+        enum: [ro, rw]
+      length:
+        description: >
+          For a table: how many one-byte entries it has, from addr upwards
+          (the fan tables). Not with width or fields.
+        type: integer
+        minimum: 2
+        maximum: 256
+      width:
+        description: >
+          For one value longer than a byte: how many bytes it spans, from addr
+          upwards. Needs endian. Not with length.
+        type: integer
+        minimum: 2
+        maximum: 8
+      endian:
+        description: The byte order of a value with width, little or big.
+        enum: [little, big]
+      fields:
+        description: >
+          Named bits inside the register, by name. Fields may not overlap and
+          must fit in the register's width.
+        type: object
+        minProperties: 1
+        propertyNames: { $ref: "#/$defs/name" }
+        additionalProperties: { $ref: "#/$defs/field" }
+      description:
+        description: What the register is, as measured, and anything surprising about it.
+        type: string
+
+  mode:
+    description: One firmware performance mode.
+    type: object
+    additionalProperties: false
+    required: [value, label, description]
+    properties:
+      value:
+        description: >
+          What selects this mode, and also reads back as it. The variant's
+          class decides what it means: a register byte on a Uniwill chassis,
+          a WMI argument elsewhere.
+        type: integer
+        minimum: 0
+      reads:
+        description: >
+          Other values the firmware reports for this mode, such as the value
+          it holds after boot. Read only, never written. A value may belong
+          to one mode only.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          description: A value the firmware reports for this mode.
+          type: integer
+          minimum: 0
+      label:
+        description: The mode's name in the UI.
+        type: string
+        minLength: 1
+      description:
+        description: What the mode does on this machine, as measured. Shown in the UI.
+        type: string
+        minLength: 1
+
+  patch:
+    description: >
+      Differences on other firmware. The fields besides firmwares and
+      description are the variant's own, with only what differs: nested maps
+      merge one key at a time, lists are replaced whole. Every key must
+      already be in the variant (a patch changes, it never adds), and the
+      variant with the patch applied must still pass this schema. Patches
+      apply to the variant alone, never to each other.
+    type: object
+    required: [firmwares]
+    properties:
+      firmwares:
+        description: >
+          The firmware combinations this patch is for. Each may appear in one
+          patch only, and never equal base_firmware.
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/firmware" }
+      description:
+        description: What changed on these firmwares, and how it was measured.
+        type: string
+    propertyNames:
+      description: Identity can't differ by firmware, so a patch may not change it.
+      not:
+        enum: [name, cpu, match, base_firmware, patches]
+
+  variant:
+    description: The core part of one variant.
+    type: object
+    required: [name, cpu, match]
+    properties:
+      name:
+        description: The model's name, for people ("HYDROC-16 G2").
+        type: string
+        minLength: 1
+      cpu:
+        description: The CPU vendor. A family can have variants of both.
+        enum: [amd, intel]
+      description:
+        description: Anything people should know about this variant.
+        type: string
+      match:
+        description: >
+          How the loader recognises this variant. Every condition must hold,
+          and exactly one variant of all the files must match, or the machine
+          is unidentified and nothing is written.
+        type: object
+        additionalProperties: false
+        required: [dmi]
+        properties:
+          dmi:
+            description: >
+              DMI fields (files in /sys/class/dmi/id) and the exact strings
+              each may hold. Every field listed must equal one of its
+              strings. A firmware flash that changes one leaves the machine
+              unidentified until the new string is added here.
+            type: object
+            minProperties: 1
+            propertyNames:
+              description: A file in /sys/class/dmi/id that identifies hardware.
+              enum: [sys_vendor, product_name, product_sku, product_family,
+                     product_version, board_vendor, board_name, board_version,
+                     chassis_vendor, chassis_version]
+            additionalProperties:
+              description: The strings the field may hold, exactly.
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                description: One accepted value, compared after trimming whitespace.
+                type: string
+                minLength: 1
+          chassis:
+            description: >
+              What the chassis's own transport must read back (on a Uniwill
+              chassis, the EC's project ID). Shaped by the chassis schema.
+            type: object
+      base_firmware:
+        description: >
+          The firmware all of this variant's data was measured on. Left out,
+          the variant is recognised but refused: shown by name and read, but
+          given no class and never written to.
+        $ref: "#/$defs/firmware"
+      patches:
+        description: Other firmware the data was measured on, and what differs there.
+        type: array
+        minItems: 1
+        items: { $ref: "#/$defs/patch" }
+      registers:
+        description: The registers this variant's class may use, by name.
+        type: object
+        propertyNames: { $ref: "#/$defs/name" }
+        additionalProperties: { $ref: "#/$defs/register" }
+      modes:
+        description: The firmware's own performance modes, by name.
+        type: object
+        minProperties: 1
+        propertyNames: { $ref: "#/$defs/name" }
+        additionalProperties: { $ref: "#/$defs/mode" }
+      mode_cycle:
+        description: >
+          The order the machine's performance button walks the modes. Every
+          entry must be one of modes, once.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          description: A mode name.
+          type: string

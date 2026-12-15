@@ -1,0 +1,283 @@
+# SPDX-License-Identifier: MIT
+# Shaped by config/schema/core.yaml, config/schema/chassis/uniwill.yaml and
+# config/schema/brands/eluktronics.yaml together. Read config/brands/README.md
+# before changing anything here.
+
+brand: Eluktronics
+family: HYDROC-16
+chassis: uniwill                      # config/chassis/uniwill.yaml
+description: >
+  Two generations share the name, the chassis and the EC's ACPI interface,
+  and that resemblance is the trap: registers at the same address mean
+  different things (0x0786 is the G1's TCC offset and a fan PWM default on
+  the G2). Each variant's registers are its own, measured on it.
+
+variants:
+
+  g1:
+    name: HYDROC-16 G1
+    cpu: intel                        # i9-14900HX, RTX 4090
+    description: >
+      Everything here was measured on one G1, which this project no longer
+      has. It is kept as a record and refused at run time: nothing is
+      written to a G1.
+    match:
+      dmi:
+        sys_vendor: [ELUKTRONICS]
+        product_sku: [HYDROC-16 G1]
+      chassis: { project_id: 0x19 }
+
+    # base_firmware: { ec: "1.17", bios: N.1.09ELUK }
+    #   Left unset on purpose, so the loader recognises a G1 and refuses it.
+    #   The G1 was measured on EC 1.17, but the BIOS is uncertain:
+    #   FIRMWARE-118-PLAN.md says N.1.09ELUK, while BIOS-SETUP-OFFSETS.md was
+    #   extracted from N.1.11ELU08. Nobody here has a G1 to check. What
+    #   follows is a record of what was measured, not a promise it is safe.
+
+    registers:
+      mode:
+        addr: 0x0751
+        access: rw
+        description: The performance mode (modes below), with fan boost in bit 6.
+        fields:
+          boost: { bit: 6 }
+          fan_user: { bit: 7, description: "Set by Office. Stopped the fans once, set over empty fan tables." }
+      custom_profile:
+        addr: 0x0727
+        access: rw
+        description: The custom latch. Power-limit writes are ignored while bit 6 is clear.
+        fields:
+          armed: { bit: 6 }
+          double_pl4: { bit: 7, description: "pl4 is stored at half scale." }
+      ap_oem:
+        addr: 0x0741
+        access: rw
+        fields:
+          manual_control: { bit: 0, description: "Host software in control; uniwill-laptop sets it on load." }
+          rgb_reactive: { bit: 3 }
+      charge:          { addr: 0x07A6, access: ro, fields: { profile: { bit: 4, width: 2 } } }
+      charge_ctrl:     { addr: 0x07B9, access: ro, fields: { threshold: { bit: 0, width: 7 } } }
+      pl1:             { addr: 0x0783, access: rw, description: "Watts; 0 means the mode's own." }
+      pl2:             { addr: 0x0784, access: rw, description: "Watts; 0 means the mode's own." }
+      pl4:             { addr: 0x0785, access: rw, description: "Watts, at half scale when custom_profile.double_pl4." }
+      tcc_offset:
+        addr: 0x0786
+        access: rw
+        description: Degrees below TjMax, as Control Center writes it. A fan PWM default on the G2.
+        fields:
+          offset: { bit: 0, width: 7 }
+          enable: { bit: 7 }
+      fan_universal:   { addr: 0x07C5, access: rw }
+      fan_enable:      { addr: 0x07C6, access: rw, description: "Write after the tables, never before." }
+      fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
+      fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
+      fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
+      fan_gpu_up:      { addr: 0x0F30, length: 16, access: rw }
+      fan_gpu_down:    { addr: 0x0F40, length: 16, access: rw }
+      fan_gpu_duty:    { addr: 0x0F50, length: 16, access: rw }
+      fan_caps:        { addr: 0x078E, access: ro, fields: { charge_profile: { bit: 3 }, fan_control: { bit: 6 } } }
+      limits_balanced: { addr: 0x0730, length: 3, access: ro, description: "The EC's own PL1, PL2, PL4 in Gaming." }
+      limits_office:   { addr: 0x0734, length: 3, access: ro, description: "The EC's own PL1, PL2, PL4 in Office." }
+      limits_beast:    { addr: 0x07A7, length: 3, access: ro, description: "The EC's own PL1, PL2, PL4 in Turbo." }
+      tcc_defaults:    { addr: 0x07D8, length: 3, access: ro, description: "The EC's own TCC offsets: balanced, office, beast." }
+      turbo_live:      { addr: 0x0466, access: ro, fields: { turbo: { bit: 0 } } }
+      pl1_live:        { addr: 0x046A, access: ro }
+      pl2_live:        { addr: 0x046B, access: ro }
+      pl3_live:        { addr: 0x046E, access: ro }
+      pl4_live:        { addr: 0x046F, access: ro }
+      charge_cycles:   { addr: 0x04A6, width: 2, endian: little, access: ro, description: "The real count; sysfs cycle_count reads 0." }
+
+    modes:
+      beast:
+        value: 0x10
+        label: Beast
+        description: The machine's own Turbo mode. The EC's own 205 / 205 / 200 W.
+      balanced:
+        value: 0x00
+        label: Balanced
+        description: The machine's own Gaming mode. The EC's own 75 / 75 / 125 W.
+      office:
+        value: 0xA0
+        label: Office
+        description: >
+          The machine's own Office mode. The EC's own 45 / 45 / 125 W. Sets
+          the fan-user bit, so the fan tables must hold a curve first.
+    mode_cycle: [office, balanced, beast]   # Control Center's order
+
+    gpu_mode:
+      variables:
+        - { name: UniWillVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
+        - { name: TpvSetup,        guid: 1c3483d5-1e7e-4450-9806-dede002c974b, offset: 0x01, size: 11 }
+      recovery: >
+        If the desktop does not come back after the reboot: enter the BIOS
+        setup at power-on and set the graphics mode back there. The BIOS
+        writes the same two variables and does not need Linux to run.
+      modes:
+        igpu:
+          value: 0x01
+          label: iGPU only
+          igpu_on_bus: true
+          dgpu_on_bus: false
+          note: >
+            Discrete GPU powered down. Longest battery life. External
+            displays stop working: they are wired to the dGPU.
+        dgpu:
+          value: 0x02
+          label: dGPU only
+          igpu_on_bus: false
+          dgpu_on_bus: true
+          note: >
+            Panel driven by the RTX. The Intel GPU leaves the PCI bus
+            entirely: no PRIME, no Intel VAAPI, and worse battery.
+        dynamic:
+          value: 0x04
+          label: Dynamic
+          igpu_on_bus: true
+          dgpu_on_bus: true
+          note: >
+            Both GPUs. Panel on Intel, RTX renders on demand, external
+            displays work. The default, and the best balance.
+
+    defaults:
+      presets:                        # Custom with chosen numbers, either side of the firmware's 75 / 75 / 250 W
+        office:
+          label: Office
+          description: Quiet and cool. Enough for browsing, documents and calls.
+          pl1: 35
+          pl2: 45
+          pl4: 90
+          gpu_ctgp_offset: 0
+        balanced:
+          label: Balanced
+          description: Close to the firmware default, with some GPU headroom.
+          pl1: 75
+          pl2: 90
+          pl4: 150
+          gpu_ctgp_offset: 10
+        performance:
+          label: Performance
+          description: Everything the chassis will give. Loud under sustained load.
+          pl1: 110
+          pl2: 125
+          pl4: 250
+          gpu_ctgp_offset: 25
+      fan_curves:
+        # Control Center's own per-mode tables, read back off a G1 in each
+        # mode. One byte normalised: office gpu point 3 read [57, 58, 30],
+        # a fall threshold above its own rise; recorded as [57, 56, 30].
+        office:
+          cpu: [[ 55,   0,   0], [ 57,  48,  30], [ 59,  58,  30], [ 61,  60,  30],
+                [ 63,  62,  30], [ 65,  64,  35], [ 67,  66,  35], [ 69,  68,  45],
+                [255,  70,  55], [255, 255,  55], [255, 255,  55], [255, 255,  55],
+                [255, 255,  55], [255, 255,  55], [255, 255,  55], [255, 255,  55]]
+          gpu: [[ 55,   0,   0], [ 55,  48,  30], [ 57,  56,  30], [ 57,  56,  30],
+                [ 59,  58,  30], [ 62,  60,  35], [ 64,  63,  35], [ 66,  65,  45],
+                [255,  67,  55], [255, 255,  55], [255, 255,  55], [255, 255,  55],
+                [255, 255,  55], [255, 255,  55], [255, 255,  55], [255, 255,  55]]
+        balanced:
+          cpu: [[ 55,   0,   0], [ 58,  48,  30], [ 61,  58,  35], [ 65,  61,  40],
+                [ 69,  65,  50], [ 72,  69,  55], [ 75,  73,  60], [ 78,  76,  65],
+                [ 81,  79,  75], [255,  82,  80], [255, 255,  80], [255, 255,  80],
+                [255, 255,  80], [255, 255,  80], [255, 255,  80], [255, 255,  80]]
+          gpu: [[ 65,   0,   0], [ 65,  48,  30], [ 65,  58,  35], [ 65,  58,  40],
+                [ 65,  58,  50], [ 68,  66,  55], [ 71,  69,  60], [ 74,  72,  65],
+                [ 77,  75,  75], [255,  78,  80], [255, 255,  80], [255, 255,  80],
+                [255, 255,  80], [255, 255,  80], [255, 255,  80], [255, 255,  80]]
+        beast:
+          cpu: [[ 55,   0,   0], [ 58,  48,  30], [ 61,  58,  35], [ 65,  61,  40],
+                [ 69,  65,  50], [ 72,  69,  55], [ 75,  73,  60], [ 78,  76,  65],
+                [ 81,  79,  75], [ 84,  82,  80], [255,  85,  90], [255, 255,  90],
+                [255, 255,  90], [255, 255,  90], [255, 255,  90], [255, 255,  90]]
+          gpu: [[ 65,   0,   0], [ 65,  48,  30], [ 65,  58,  35], [ 65,  58,  40],
+                [ 65,  58,  50], [ 68,  66,  55], [ 71,  69,  60], [ 74,  72,  65],
+                [ 77,  75,  75], [ 80,  78,  80], [255,  81,  90], [255, 255,  90],
+                [255, 255,  90], [255, 255,  90], [255, 255,  90], [255, 255,  90]]
+
+  g2:
+    name: HYDROC-16 G2
+    cpu: amd                          # Ryzen 9 9955HX3D, RTX 5090
+    description: >
+      Only what has been measured on a G2 is here. Every other register
+      stays unwritten until it is measured, whatever the G1 did at the
+      same address.
+    match:
+      dmi:
+        sys_vendor: [Eluktronics Inc.]
+        product_name: [HYDROC-16 G2]
+      chassis: { project_id: 0x1A }
+    base_firmware: { ec: "1.50", bios: N.1.39ELU10 }
+
+    registers:
+      mode:
+        addr: 0x0751
+        access: rw
+        description: >
+          The performance mode. One write does what a press of the button
+          does, LED included. Bit 7 is the Office bit here, not the G1's
+          fan-stopping bit. Fan boost (bit 6) has not been measured.
+      mode_record:
+        addr: 0x07E8
+        access: ro
+        description: The firmware's own record of the mode, updated within half a second of a mode it accepts.
+        fields:
+          beast: { bit: 4 }
+          office: { bit: 7 }
+      ap_oem:
+        addr: 0x0741
+        access: ro
+        fields:
+          manual_control: { bit: 0, description: "uniwill-laptop sets it on load." }
+
+    modes:
+      beast:
+        value: 0x30
+        reads: [0x10]
+        label: Beast
+        description: The machine's own top mode. 145 W sustained, purple LED.
+      balanced:
+        value: 0x20
+        reads: [0x00]
+        label: Balanced
+        description: The machine's own middle mode. 85 W sustained, blue LED.
+      office:
+        value: 0xA0
+        label: Office
+        description: The machine's own quiet mode. 45 W sustained, green LED.
+    mode_cycle: [beast, balanced, office]   # the firmware's own order
+
+    gpu_mode:
+      variables:
+        - { name: OemMagicVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
+      unlock: { name: OemMagicDoor, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593 }
+      igpu_vendor: amd
+      recovery: >
+        If the desktop does not come back after the reboot: enter the BIOS
+        setup at power-on and set the graphics mode back there, or switch it
+        from Windows with the vendor's tool.
+      # Both GPUs stay on the bus in Hybrid and dGPU-only (measured
+      # 2026-12-15), so which GPU drives the panel tells them apart.
+      modes:
+        dynamic:
+          value: 0x00
+          label: Hybrid
+          panel: amd
+          note: >
+            Both GPUs. Panel on the Radeon, RTX renders on demand. The
+            default, and the best balance.
+        dgpu:
+          value: 0x01
+          label: dGPU only
+          panel: nvidia
+          note: Panel driven by the RTX directly. Best for games, worst for battery.
+        igpu:
+          value: 0x02
+          label: iGPU only
+          panel: amd
+          writable: false             # the BIOS menu has no setting to switch back
+          note: >
+            Discrete GPU powered down. Longest battery life. Outputs wired to
+            the RTX (the HDMI port) stop working. Not switchable here: the
+            BIOS menu has no such setting.
+
+    # No defaults: power limits and fan tables have not been measured on a G2.
+    # No patches: only the base firmware has been measured.

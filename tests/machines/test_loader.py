@@ -1,0 +1,537 @@
+# SPDX-License-Identifier: MIT
+"""vendors.loader: every rule it enforces, one test each, on small fixtures.
+
+Each fixture is a temporary config/ holding the real schemas and chassis
+file, plus one family file for a made-up brand ("Acme") with its own brand
+schema. So these test the rules and the real schemas together, and the real
+machine files (tests/machines/test_config.py) can change without breaking
+them.
+"""
+
+import copy
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from tests import REPO_ROOT
+from vendors import loader
+
+REAL = os.path.join(REPO_ROOT, "config")
+
+BRAND_SCHEMA = {
+    "$schema": loader.DRAFT,
+    "$id": "urn:hydrocontrol:schema:brand:acme",
+    "description": "Acme.",
+    "type": "object",
+    "$defs": {"variant": {
+        "description": "What only Acme variants have.",
+        "type": "object",
+        "properties": {"ble_name": {"description": "The dock's name.", "type": "string"}},
+    }},
+}
+
+VARIANT = {
+    "name": "Rocket 1",
+    "cpu": "amd",
+    "match": {"dmi": {"sys_vendor": ["Acme"], "product_name": ["Rocket 1"]},
+              "chassis": {"project_id": 0x30}},
+    "base_firmware": {"ec": "1.00", "bios": "B1"},
+    "registers": {
+        "mode": {"addr": 0x0751, "access": "rw"},
+        "record": {"addr": 0x07E8, "access": "ro", "fields": {"fast": {"bit": 4}}},
+        "table": {"addr": 0x0F00, "length": 16, "access": "ro"},
+    },
+    "modes": {
+        "fast": {"value": 0x30, "reads": [0x10], "label": "Fast", "description": "Fast."},
+        "slow": {"value": 0x20, "label": "Slow", "description": "Slow."},
+    },
+    "mode_cycle": ["fast", "slow"],
+}
+
+
+def family(variant=None, **top):
+    doc = {"brand": "Acme", "family": "Rocket", "chassis": "uniwill",
+           "variants": {"r1": copy.deepcopy(VARIANT if variant is None else variant)}}
+    doc.update(top)
+    return doc
+
+
+def variant(**changes):
+    v = copy.deepcopy(VARIANT)
+    v.update(changes)
+    return v
+
+
+class Fixture(unittest.TestCase):
+    """A temporary config/ with the real schemas and chassis file."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        shutil.copytree(os.path.join(REAL, "schema"), os.path.join(self.dir, "schema"))
+        shutil.copytree(os.path.join(REAL, "chassis"), os.path.join(self.dir, "chassis"))
+        self.write("schema/brands/acme.yaml", BRAND_SCHEMA)
+        os.makedirs(os.path.join(self.dir, "brands", "acme"))
+
+    def write(self, rel, content):
+        path = os.path.join(self.dir, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            # JSON is YAML, and keeps integers integers.
+            fh.write(content if isinstance(content, str) else json.dumps(content))
+
+    def load(self, doc=None, rel="brands/acme/rocket.yaml"):
+        self.write(rel, family() if doc is None else doc)
+        return loader.load(self.dir)
+
+    def rejected(self, doc=None, *, says, rel="brands/acme/rocket.yaml"):
+        with self.assertRaises(loader.ConfigError) as cm:
+            self.load(doc, rel)
+        text = str(cm.exception)
+        self.assertIn(says, text)
+        return text
+
+
+class Valid(Fixture):
+    def test_the_fixture_loads(self):
+        config = self.load()
+        self.assertEqual(list(config.variants), ["acme/rocket/r1"])
+        v = config.variants["acme/rocket/r1"]
+        self.assertEqual((v.name, v.chassis, v.path),
+                         ("Rocket 1", "uniwill", os.path.join("brands", "acme", "rocket.yaml")))
+        self.assertIsNone(v.refused)
+
+    def test_a_brand_field_its_schema_defines_is_accepted(self):
+        self.load(family(variant(ble_name="Rocket dock")))
+
+    def test_without_base_firmware_the_variant_loads_refused(self):
+        v = variant()
+        del v["base_firmware"]
+        config = self.load(family(v))
+        self.assertIn("no base_firmware", config.variants["acme/rocket/r1"].refused)
+
+
+class Schema(Fixture):
+    """Unknown fields at every level, and wrong shapes, through the three
+    schemas combined."""
+
+    def test_typo_at_the_top(self):
+        self.rejected(family(lpq=1), says="'lpq' was unexpected")
+
+    def test_typo_in_a_variant(self):
+        self.rejected(family(variant(fan_curvez={})), says="'fan_curvez' was unexpected")
+
+    def test_typo_in_a_register(self):
+        v = variant()
+        v["registers"]["mode"]["acess"] = "rw"
+        self.rejected(family(v), says="registers/mode")
+
+    def test_typo_in_match(self):
+        v = variant()
+        v["match"]["chasis"] = {"project_id": 1}
+        self.rejected(family(v), says="'chasis' was unexpected")
+
+    def test_typo_in_the_chassis_part_of_match(self):
+        v = variant()
+        v["match"]["chassis"]["project"] = 1
+        self.rejected(family(v), says="'project' was unexpected")
+
+    def test_the_chassis_part_of_match_is_required(self):
+        v = variant()
+        del v["match"]["chassis"]
+        self.rejected(family(v), says="'chassis' is a required property")
+
+    def test_unknown_dmi_field(self):
+        v = variant()
+        v["match"]["dmi"]["product_nmae"] = ["x"]
+        self.rejected(family(v), says="product_nmae")
+
+    def test_wrong_chassis_shape(self):
+        curve = [[55, 0, 0]] * 15 + [[255, 255]]
+        v = variant(defaults={"fan_curves": {"fast": {"cpu": curve, "gpu": curve}}})
+        self.rejected(family(v), says="defaults/fan_curves/fast")
+
+    def test_wrong_brand_shape(self):
+        self.rejected(family(variant(ble_name=5)), says="ble_name: 5 is not of type 'string'")
+
+    def test_a_field_no_level_defines(self):
+        self.rejected(family(variant(lpp={})), says="'lpp' was unexpected")
+
+    def test_missing_core_field(self):
+        v = variant()
+        del v["name"]
+        self.rejected(family(v), says="'name' is a required property")
+
+    def test_odd_pl4(self):
+        preset = {"label": "P", "description": "d", "pl1": 1, "pl2": 1, "pl4": 91,
+                  "gpu_ctgp_offset": 0}
+        self.rejected(family(variant(defaults={"presets": {"p": preset}})),
+                      says="multiple of 2")
+
+    def test_access_is_ro_or_rw(self):
+        v = variant()
+        v["registers"]["mode"]["access"] = "wo"
+        self.rejected(family(v), says="registers/mode/access")
+
+
+class Yaml(Fixture):
+    """What PyYAML does quietly, refused loudly."""
+
+    TEXT = """\
+brand: Acme
+family: Rocket
+chassis: uniwill
+variants:
+  r1:
+    name: Rocket 1
+    cpu: {cpu}
+    match:
+      dmi: {{ sys_vendor: [Acme] }}
+      chassis: {{ project_id: 0x30 }}
+    base_firmware: {{ ec: {ec}, bios: B1 }}
+    modes:
+      fast: {{ value: 0x30, label: Fast, description: Fast. }}
+{extra}"""
+
+    def text(self, cpu="amd", ec='"1.50"', extra=""):
+        return self.TEXT.format(cpu=cpu, ec=ec, extra=extra)
+
+    def test_the_text_fixture_loads(self):
+        self.load(self.text())
+
+    def test_unquoted_ec_version(self):
+        self.rejected(self.text(ec="1.50"), says="1.5 is not of type 'string'")
+
+    def test_cpu_no(self):
+        self.rejected(self.text(cpu="no"), says="False is not one of")
+
+    def test_a_number_as_a_key(self):
+        text = self.rejected(self.text(extra="    reads_as: { 0x10: fast }\n"),
+                             says="numbers are values, never keys")
+        self.assertIn("rocket.yaml, line 14: key", text)
+
+    def test_duplicate_key(self):
+        self.rejected(self.text(extra="    name: Rocket 2\n"), says="duplicate key 'name'")
+
+    def test_no_python_objects(self):
+        self.rejected(self.text(extra="    description: !!python/object/apply:os.getcwd []\n"),
+                      says="python/object")
+
+
+class Paths(Fixture):
+    def test_brand_names_its_directory(self):
+        self.rejected(family(brand="Acme Corp"), says="belongs in brands/acme-corp/")
+
+    def test_family_names_its_file(self):
+        self.rejected(family(), rel="brands/acme/rocket-2.yaml", says="belongs in rocket.yaml")
+
+    def test_a_family_file_outside_a_brand_directory(self):
+        self.rejected(family(), rel="brands/rocket.yaml", says="belongs in brands/<brand>/")
+
+    def test_unknown_chassis(self):
+        self.rejected(family(chassis="clevo"), says="no schema config/schema/chassis/clevo.yaml")
+
+    def test_brand_without_a_schema(self):
+        self.rejected(family(brand="Zeta"), rel="brands/zeta/rocket.yaml",
+                      says="no schema config/schema/brands/zeta.yaml")
+
+    def test_every_problem_is_reported(self):
+        self.write("brands/acme/other.yaml", family(family="Other", lpq=1))
+        text = self.rejected(family(variant(fan_curvez={})), says="fan_curvez")
+        self.assertIn("lpq", text)
+
+
+class Registers(Fixture):
+    def reg(self, **reg):
+        v = variant()
+        v["registers"]["extra"] = reg
+        return family(v)
+
+    def test_width_needs_endian(self):
+        self.rejected(self.reg(addr=0x0400, access="ro", width=2), says="width and endian go together")
+
+    def test_endian_needs_width(self):
+        self.rejected(self.reg(addr=0x0400, access="ro", endian="little"),
+                      says="width and endian go together")
+
+    def test_length_and_width_exclude_each_other(self):
+        self.rejected(self.reg(addr=0x0400, access="ro", length=2, width=2, endian="big"),
+                      says="exclude each other")
+
+    def test_a_table_has_no_fields(self):
+        self.rejected(self.reg(addr=0x0400, access="ro", length=2, fields={"a": {"bit": 0}}),
+                      says="a table (length) has no fields")
+
+    def test_a_field_fits_its_register(self):
+        self.rejected(self.reg(addr=0x0400, access="ro", fields={"a": {"bit": 6, "width": 3}}),
+                      says="bits 6..8 don't fit in 8 bits")
+
+    def test_a_field_fits_a_wide_register(self):
+        self.load(self.reg(addr=0x0400, access="ro", width=2, endian="little",
+                           fields={"a": {"bit": 8, "width": 8}}))
+
+    def test_fields_dont_overlap(self):
+        self.rejected(self.reg(addr=0x0400, access="ro",
+                               fields={"a": {"bit": 4, "width": 2}, "b": {"bit": 5}}),
+                      says="fields/b: overlaps another field")
+
+    def test_two_names_for_one_address(self):
+        text = self.rejected(self.reg(addr=0x0751, access="ro"), says="share address 0x0751")
+        self.assertIn("extra and mode", text)
+
+    def test_a_register_inside_a_table(self):
+        self.rejected(self.reg(addr=0x0F0F, access="rw"), says="share address 0x0F0F")
+
+    def test_a_register_just_past_a_table(self):
+        self.load(self.reg(addr=0x0F10, access="rw"))
+
+
+class Modes(Fixture):
+    def test_a_value_reads_as_one_mode(self):
+        v = variant()
+        v["modes"]["slow"]["reads"] = [0x10]
+        self.rejected(family(v), says="0x10 already reads as fast")
+
+    def test_a_value_selects_one_mode(self):
+        v = variant()
+        v["modes"]["slow"]["value"] = 0x30
+        self.rejected(family(v), says="0x30 already reads as fast")
+
+    def test_the_cycle_lists_modes(self):
+        self.rejected(family(variant(mode_cycle=["fast", "turbo"])),
+                      says="'turbo' is not one of modes")
+
+    def test_a_cycle_needs_modes(self):
+        v = variant()
+        del v["modes"]
+        self.rejected(family(v), says="mode_cycle: there are no modes")
+
+    def test_the_cycle_has_no_repeats(self):
+        self.rejected(family(variant(mode_cycle=["fast", "fast"])), says="non-unique")
+
+
+class Patches(Fixture):
+    FW2 = {"ec": "1.02", "bios": "B2"}
+
+    def patched(self, *patches, **changes):
+        return family(variant(patches=list(patches), **changes))
+
+    def test_a_patch_loads(self):
+        self.load(self.patched({"firmwares": [self.FW2],
+                                "registers": {"record": {"addr": 0x07E9}}}))
+
+    def test_an_empty_patch_loads(self):
+        self.load(self.patched({"firmwares": [self.FW2]}))
+
+    def test_a_patch_adds_nothing(self):
+        self.rejected(self.patched({"firmwares": [self.FW2],
+                                    "registers": {"new": {"addr": 0x0500, "access": "rw"}}}),
+                      says="registers/new: not in the variant")
+
+    def test_a_patch_adds_no_nested_key(self):
+        self.rejected(self.patched({"firmwares": [self.FW2],
+                                    "registers": {"mode": {"fields": {"a": {"bit": 0}}}}}),
+                      says="registers/mode/fields: not in the variant")
+
+    def test_a_patch_adds_no_section(self):
+        self.rejected(self.patched({"firmwares": [self.FW2], "gpu_mode": {}}),
+                      says="gpu_mode: not in the variant")
+
+    def test_a_patch_keeps_maps_maps(self):
+        self.rejected(self.patched({"firmwares": [self.FW2], "registers": 5}),
+                      says="a map in one and not the other")
+
+    def test_a_patch_firmware_is_not_the_base(self):
+        self.rejected(self.patched({"firmwares": [{"ec": "1.00", "bios": "B1"}]}),
+                      says="EC 1.00 / BIOS B1 is the base_firmware")
+
+    def test_a_firmware_in_two_patches(self):
+        self.rejected(self.patched({"firmwares": [self.FW2]}, {"firmwares": [self.FW2]}),
+                      says="patches/1: EC 1.02 / BIOS B2 is already in patch 0")
+
+    def test_a_firmware_twice_in_one_patch(self):
+        self.rejected(self.patched({"firmwares": [self.FW2, self.FW2]}),
+                      says="is already in this patch")
+
+    def test_same_ec_other_bios_is_another_firmware(self):
+        self.load(self.patched({"firmwares": [{"ec": "1.00", "bios": "B2"}]}))
+
+    def test_patches_need_a_base_firmware(self):
+        v = variant(patches=[{"firmwares": [self.FW2]}])
+        del v["base_firmware"]
+        self.rejected(family(v), says="patches need a base_firmware")
+
+    def test_a_patch_changes_no_identity(self):
+        self.rejected(self.patched({"firmwares": [self.FW2], "name": "Rocket 1b"}),
+                      says="patches/0")
+
+    def test_the_patched_variant_passes_the_schema(self):
+        self.rejected(self.patched({"firmwares": [self.FW2],
+                                    "registers": {"mode": {"access": "wo"}}}),
+                      says="patches/0 applied/registers/mode/access")
+
+    def test_the_patched_variant_passes_the_rules(self):
+        self.rejected(self.patched({"firmwares": [self.FW2],
+                                    "registers": {"record": {"addr": 0x0751}}}),
+                      says="patches/0 applied/registers: mode and record share address 0x0751")
+
+
+class Resolve(Fixture):
+    BASE = {"ec": "1.00", "bios": "B1"}
+    FW2 = {"ec": "1.02", "bios": "B2"}
+
+    def variant(self, **changes):
+        return self.load(family(variant(**changes))).variants["acme/rocket/r1"]
+
+    def test_base_firmware(self):
+        r = loader.resolve(self.variant(), self.BASE)
+        self.assertEqual((r.status, r.note), ("base", None))
+        self.assertNotIn("patches", r.data)
+
+    def test_a_patch_firmware(self):
+        v = self.variant(patches=[{"firmwares": [self.FW2],
+                                   "registers": {"record": {"addr": 0x07E9}},
+                                   "modes": {"fast": {"reads": [0x11]}}}])
+        r = loader.resolve(v, self.FW2)
+        self.assertEqual(r.status, "patch")
+        # Maps merge one key at a time ...
+        self.assertEqual(r.data["registers"]["record"],
+                         {"addr": 0x07E9, "access": "ro", "fields": {"fast": {"bit": 4}}})
+        # ... lists are replaced whole.
+        self.assertEqual(r.data["modes"]["fast"]["reads"], [0x11])
+        self.assertNotIn("patches", r.data)
+        # The variant as written is untouched.
+        self.assertEqual(v.data["registers"]["record"]["addr"], 0x07E8)
+        self.assertEqual(loader.resolve(v, self.BASE).data["registers"]["record"]["addr"], 0x07E8)
+
+    def test_other_firmware_is_the_base_unverified(self):
+        r = loader.resolve(self.variant(), {"ec": "1.00", "bios": "B9"})
+        self.assertEqual(r.status, "unverified")
+        self.assertEqual(r.data["registers"]["mode"]["addr"], 0x0751)
+        self.assertIn("EC 1.00 / BIOS B9", r.note)
+        self.assertIn("measured on EC 1.00 / BIOS B1", r.note)
+
+    def test_unreadable_firmware_is_unverified(self):
+        r = loader.resolve(self.variant(), None)
+        self.assertEqual(r.status, "unverified")
+        self.assertIn("unreadable", r.note)
+
+    def test_a_refused_variant_has_no_data(self):
+        v = variant()
+        del v["base_firmware"]
+        refused = self.load(family(v)).variants["acme/rocket/r1"]
+        with self.assertRaises(ValueError):
+            loader.resolve(refused, self.BASE)
+
+    def test_firmware_from_dmi(self):
+        self.assertEqual(loader.firmware_from_dmi({"ec_firmware_release": "1.50\n",
+                                                   "bios_version": "N.1.39ELU10"}),
+                         {"ec": "1.50", "bios": "N.1.39ELU10"})
+        self.assertIsNone(loader.firmware_from_dmi({"bios_version": "N.1.39ELU10"}))
+
+
+class Identify(Fixture):
+    DMI = {"sys_vendor": "Acme", "product_name": "Rocket 1", "product_sku": "whatever"}
+
+    def config(self, *extra):
+        variants = {"r1": copy.deepcopy(VARIANT)}
+        for i, v in enumerate(extra, 2):
+            variants[f"r{i}"] = v
+        doc = family()
+        doc["variants"] = variants
+        return self.load(doc)
+
+    def test_one_match(self):
+        calls = []
+
+        def read(chassis):
+            calls.append(chassis)
+            return {"project_id": 0x30}
+        found = loader.identify(self.config(), self.DMI, read)
+        self.assertEqual(found.variant.key, "acme/rocket/r1")
+        self.assertEqual(calls, ["uniwill"])
+
+    def test_dmi_whitespace_is_trimmed(self):
+        dmi = dict(self.DMI, sys_vendor="Acme\n")
+        self.assertIsNotNone(loader.identify(self.config(), dmi,
+                                             lambda c: {"project_id": 0x30}).variant)
+
+    def test_every_dmi_field_must_match(self):
+        dmi = dict(self.DMI, product_name="Rocket 2")
+        found = loader.identify(self.config(), dmi, lambda c: {"project_id": 0x30})
+        self.assertIsNone(found.variant)
+        self.assertIn("no variant's DMI", found.why)
+
+    def test_a_missing_dmi_field_matches_nothing(self):
+        dmi = {"sys_vendor": "Acme"}
+        self.assertIsNone(loader.identify(self.config(), dmi,
+                                          lambda c: {"project_id": 0x30}).variant)
+
+    def test_the_chassis_must_agree(self):
+        found = loader.identify(self.config(), self.DMI, lambda c: {"project_id": 0x31})
+        self.assertIsNone(found.variant)
+        self.assertIn("readings don't match", found.why)
+
+    def test_an_unreadable_chassis_matches_nothing(self):
+        for read in (lambda c: None, mock.Mock(side_effect=OSError("no acpi_call"))):
+            found = loader.identify(self.config(), self.DMI, read)
+            self.assertIsNone(found.variant)
+            self.assertIn("couldn't be read", found.why)
+
+    def test_the_chassis_tells_twins_apart(self):
+        twin = copy.deepcopy(VARIANT)
+        twin["name"] = "Rocket 1 Intel"
+        twin["match"]["chassis"]["project_id"] = 0x31
+        config = self.config(twin)
+        self.assertEqual(loader.identify(config, self.DMI,
+                                         lambda c: {"project_id": 0x31}).variant.key,
+                         "acme/rocket/r2")
+
+    def test_two_matches_is_none(self):
+        twin = copy.deepcopy(VARIANT)
+        twin["name"] = "Rocket 1 again"
+        found = loader.identify(self.config(twin), self.DMI, lambda c: {"project_id": 0x30})
+        self.assertIsNone(found.variant)
+        self.assertIn("more than one variant", found.why)
+
+    def test_a_refused_variant_is_still_identified(self):
+        v = copy.deepcopy(VARIANT)
+        del v["base_firmware"]
+        doc = family(v)
+        found = loader.identify(self.load(doc), self.DMI, lambda c: {"project_id": 0x30})
+        self.assertIsNotNone(found.variant.refused)
+
+
+class Merge(unittest.TestCase):
+    def test_neither_side_changes(self):
+        base = {"a": {"b": 1, "c": [1, 2]}}
+        patch = {"a": {"c": [3]}}
+        out = loader.merge(base, patch)
+        self.assertEqual(out, {"a": {"b": 1, "c": [3]}})
+        self.assertEqual(base, {"a": {"b": 1, "c": [1, 2]}})
+        out["a"]["c"].append(4)
+        self.assertEqual(patch, {"a": {"c": [3]}})
+
+
+class MissingDependencies(unittest.TestCase):
+    """The daemon must start without them; the machine is then unidentified."""
+
+    def test_no_pyyaml(self):
+        with mock.patch.dict(sys.modules, {"yaml": None}):
+            with self.assertRaises(loader.ConfigError) as cm:
+                loader.load()
+        self.assertIn("PyYAML is not installed", str(cm.exception))
+
+    def test_no_jsonschema(self):
+        with mock.patch.dict(sys.modules, {"jsonschema": None}):
+            with self.assertRaises(loader.ConfigError) as cm:
+                loader.load()
+        self.assertIn("jsonschema 4.18 or later is not installed", str(cm.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

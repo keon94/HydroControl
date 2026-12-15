@@ -6,9 +6,9 @@ lowest entry in the workflow matrix -- and nothing connects them. Raise one
 and CI either tests a version the project disowns or stops testing the oldest
 one it promises. Both failures are silent and both are found by a user.
 
-These parse the files as text rather than importing a YAML or TOML library,
-because the suite is stdlib-only and adding a dependency to check that there
-are no dependencies would be its own joke.
+These parse the files as text rather than importing a YAML or TOML library:
+the checks are simple, and they hold even where the two dependencies are
+missing.
 """
 
 from tests import REPO_ROOT
@@ -50,12 +50,31 @@ class FloorTest(unittest.TestCase):
         got = self.matrix()
         self.assertEqual(got, sorted(set(got), key=self.key))
 
-    def test_the_tests_job_needs_no_dependencies(self):
-        """hydroc is stdlib-only on purpose: the daemon runs as root at boot
-        and every dependency is something that can fail to import there. A
-        pip install step appearing here means that stopped being true."""
-        self.assertNotIn("pip install", self.yml)
-        self.assertIn("dependencies = []", self.toml)
+    def test_the_two_dependencies_and_no_more(self):
+        """The daemon runs as root at boot, and every dependency is something
+        that can fail to import there. Two are allowed, to read and check the
+        machine data in config/ (design/declarative-vendors.md); a third
+        appearing here means someone should ask why."""
+        installs = re.findall(r"pip install (.+)", self.yml)
+        self.assertEqual(installs, ['pyyaml "jsonschema>=4.18"'])
+        self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18"]', self.toml)
+
+    def test_only_the_loader_imports_them(self):
+        """So that without them the daemon still starts, and the loader
+        reports the machine unidentified instead."""
+        found = []
+        for top in ("hydroc", "vendors"):
+            for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
+                for name in files:
+                    if not name.endswith(".py"):
+                        continue
+                    path = os.path.join(dirpath, name)
+                    with open(path, encoding="utf-8") as fh:
+                        text = fh.read()
+                    if re.search(r"^\s*(import|from)\s+(yaml|jsonschema|referencing)\b",
+                                 text, re.M):
+                        found.append(os.path.relpath(path, _ROOT))
+        self.assertEqual(found, [os.path.join("vendors", "loader.py")])
 
     def test_the_workflow_runs_the_command_that_works(self):
         self.assertIn("unittest discover -s tests -t .", self.yml)

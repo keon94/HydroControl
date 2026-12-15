@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+#
+# The Eluktronics brand level. Nothing yet: everything an Eluktronics file
+# holds today is core or Uniwill. This is where the LPP dock's section goes
+# when it becomes an accessory. See config/schema/core.yaml for how the
+# levels combine.
+
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:hydrocontrol:schema:brand:eluktronics
+title: Eluktronics
+description: >
+  What only Eluktronics machines have, outside their variants. Nothing yet.
+type: object
+
+$defs:
+  variant:
+    description: What only Eluktronics variants have. Nothing yet.
+    type: object

@@ -1,0 +1,567 @@
+# SPDX-License-Identifier: MIT
+"""Load the machine data in config/, check it, and identify the machine.
+
+    config/schema/core.yaml                   the core level
+    config/schema/chassis/<chassis>.yaml      a chassis level
+    config/schema/brands/<brand>.yaml         a brand level
+    config/chassis/<chassis>.yaml             facts shared by a chassis
+    config/brands/<brand>/<family>.yaml       one family of machines
+
+A family file is checked against its three levels at once, with unknown
+fields rejected, and then against the rules a schema can't express (below).
+Anything wrong makes `load()` raise ConfigError with every problem found, and
+the caller treats the machine as unidentified: read-only, nothing written.
+
+What this module does not do: read hardware, or know what any section past
+the core means. The caller hands `identify()` the DMI strings and a way to
+read what each chassis's `match.chassis` asks for; the chassis packages in
+vendors/chassis/ interpret their own sections.
+
+The rules past the schema:
+
+- Mapping keys are strings, and never repeat. PyYAML turns `0x10:` into the
+  integer 16, which JSON Schema skips without checking, and keeps the last of
+  two equal keys without a word.
+- A file sits at the path its brand and family name: brands/<brand>/<family>.
+- A register's fields fit in it and don't overlap; `width` comes with
+  `endian`; a table (`length`) has no fields; no two registers share a byte.
+- A value selects or reads as one mode only; `mode_cycle` lists modes.
+- Patches: only for a variant with `base_firmware`; every key already in the
+  variant; no firmware in two patches, twice in one, or equal to the base;
+  and the variant with each patch applied passes every check above.
+"""
+
+from __future__ import annotations
+
+import copy
+import os
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Mapping
+
+CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "config")
+
+DRAFT = "https://json-schema.org/draft/2020-12/schema"
+CORE_ID = "urn:hydrocontrol:schema:core"
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+class ConfigError(Exception):
+    """The config can't be used. `problems` lists each one, file first."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = list(problems)
+        super().__init__("\n".join(self.problems))
+
+
+def slug(name: str) -> str:
+    """"HYDROC-16" -> "hydroc-16", "Eluktronics" -> "eluktronics"."""
+    return re.sub(r"\s+", "-", name.strip().lower())
+
+
+# -- YAML ----------------------------------------------------------------------
+
+def _yaml():
+    try:
+        import yaml
+    except ImportError as e:                     # the daemon must still start
+        raise ConfigError([f"PyYAML is not installed ({e})"]) from e
+    return yaml
+
+
+def _strict_loader():
+    yaml = _yaml()
+
+    class StrictLoader(yaml.SafeLoader):
+        """Refuses duplicate keys and keys that aren't strings."""
+
+    def construct_mapping(loader, node, deep=False):
+        loader.flatten_mapping(node)
+        out = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            mark = key_node.start_mark
+            if not isinstance(key, str):
+                raise yaml.constructor.ConstructorError(
+                    None, None,
+                    f"key {key_node.value!r} reads as {type(key).__name__} "
+                    f"{key!r}, not a name; numbers are values, never keys", mark)
+            if key in out:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key!r}", mark)
+            out[key] = loader.construct_object(value_node, deep=deep)
+        return out
+
+    StrictLoader.add_constructor(
+        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct_mapping)
+    return StrictLoader
+
+
+def load_yaml(path: str):
+    """One YAML file, refusing duplicate and non-string keys."""
+    yaml = _yaml()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return yaml.load(fh, Loader=_strict_loader())   # noqa: S506 -- SafeLoader subclass
+    except yaml.MarkedYAMLError as e:
+        mark = e.problem_mark
+        at = f", line {mark.line + 1}" if mark is not None else ""
+        raise ConfigError([f"{path}{at}: {e.problem}"]) from e
+    except yaml.YAMLError as e:
+        raise ConfigError([f"{path}: {e}"]) from e
+    except OSError as e:
+        raise ConfigError([f"{path}: {e.strerror}"]) from e
+
+
+# -- schemas -------------------------------------------------------------------
+
+@dataclass
+class _Schemas:
+    """The schema documents, by level, and a validator factory over all of them."""
+    core: dict
+    chassis: dict[str, dict]                     # name -> schema document
+    brands: dict[str, dict]                      # slug -> schema document
+    _registry: object = None
+
+    def validator(self, schema: dict):
+        from jsonschema import Draft202012Validator
+        return Draft202012Validator(schema, registry=self._registry)
+
+
+def _jsonschema():
+    try:
+        from jsonschema import Draft202012Validator   # noqa: F401 -- 4.0
+        import referencing                            # noqa: F401 -- 4.18
+    except ImportError as e:
+        raise ConfigError([f"jsonschema 4.18 or later is not installed ({e})"]) from e
+
+
+def load_schemas(config_dir: str = CONFIG_DIR) -> _Schemas:
+    _jsonschema()
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import SchemaError
+    from referencing import Registry, Resource
+
+    problems = []
+    sdir = os.path.join(config_dir, "schema")
+
+    def read(path, want_id):
+        doc = load_yaml(path)
+        rel = os.path.relpath(path, config_dir)
+        if not isinstance(doc, dict):
+            problems.append(f"{rel}: not a schema")
+            return None
+        if doc.get("$schema") != DRAFT:
+            problems.append(f"{rel}: $schema must be {DRAFT}")
+        if doc.get("$id") != want_id:
+            problems.append(f"{rel}: $id must be {want_id}, not {doc.get('$id')!r}")
+        try:
+            Draft202012Validator.check_schema(doc)
+        except SchemaError as e:
+            problems.append(f"{rel}: not valid JSON Schema: {e.message}")
+        return doc
+
+    core = read(os.path.join(sdir, "core.yaml"), CORE_ID)
+    chassis = {}
+    for name, path in _yaml_files(os.path.join(sdir, "chassis")):
+        chassis[name] = read(path, f"urn:hydrocontrol:schema:chassis:{name}")
+    brands = {}
+    for name, path in _yaml_files(os.path.join(sdir, "brands")):
+        brands[name] = read(path, f"urn:hydrocontrol:schema:brand:{name}")
+    if problems:
+        raise ConfigError(problems)
+
+    docs = [core, *chassis.values(), *brands.values()]
+    registry = Registry().with_resources(
+        (d["$id"], Resource.from_contents(d)) for d in docs)
+    return _Schemas(core=core, chassis=chassis, brands=brands, _registry=registry)
+
+
+def _yaml_files(directory: str) -> list[tuple[str, str]]:
+    """(name without .yaml, path) for each YAML file directly in a directory."""
+    try:
+        names = sorted(os.listdir(directory))
+    except FileNotFoundError:
+        return []
+    return [(n[:-5], os.path.join(directory, n)) for n in names
+            if n.endswith(".yaml") and os.path.isfile(os.path.join(directory, n))]
+
+
+def _combined(*refs: str) -> dict:
+    """The schemas at `refs` applied together, with anything none of them
+    names rejected. unevaluatedProperties, not additionalProperties: the
+    latter makes each part reject the others' fields."""
+    return {"$schema": DRAFT, "allOf": [{"$ref": r} for r in refs],
+            "unevaluatedProperties": False}
+
+
+def _schema_problems(validator, instance, where: str) -> list[str]:
+    """The error that says what is actually wrong.
+
+    When a nested part fails, the combined schema also reports every field
+    that part names as unevaluated, and best_match ranks that noise first.
+    So an unevaluated-properties error is reported only when it is the only
+    kind: then it is a field no level defines.
+    """
+    from jsonschema.exceptions import best_match
+    errors = list(validator.iter_errors(instance))
+    if not errors:
+        return []
+    real = [e for e in errors if e.validator != "unevaluatedProperties"]
+    err = best_match(real or errors)
+    path = "/".join(str(p) for p in err.absolute_path)
+    return [f"{where}{'/' + path if path else ''}: {err.message}"]
+
+
+# -- the data ------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Variant:
+    """One variant as written, with where it came from."""
+    key: str                                     # <brand>/<family>/<variant>
+    path: str                                    # its file, relative to config/
+    brand: str
+    family: str
+    chassis: str
+    data: dict = field(repr=False)               # the variant as written, patches included
+
+    @property
+    def name(self) -> str:
+        return self.data["name"]
+
+    @property
+    def base_firmware(self) -> dict | None:
+        return self.data.get("base_firmware")
+
+    @property
+    def refused(self) -> str | None:
+        """Why nothing may be written to this variant, or None."""
+        if self.base_firmware is None:
+            return (f"{self.name} has no base_firmware in {self.path}: its data "
+                    f"has not been verified on any firmware, so it is shown "
+                    f"and read but never written to")
+        return None
+
+
+@dataclass(frozen=True)
+class Config:
+    variants: dict[str, Variant]                 # by key
+    chassis: dict[str, dict]                     # chassis files, by name
+
+
+def load(config_dir: str = CONFIG_DIR) -> Config:
+    """Everything under config/, checked. Raises ConfigError listing every
+    problem found."""
+    schemas = load_schemas(config_dir)
+    problems: list[str] = []
+
+    chassis_files = {}
+    cdir = os.path.join(config_dir, "chassis")
+    for name, path in _yaml_files(cdir):
+        rel = os.path.relpath(path, config_dir)
+        if name not in schemas.chassis:
+            problems.append(f"{rel}: no schema config/schema/chassis/{name}.yaml")
+            continue
+        try:
+            doc = load_yaml(path)
+        except ConfigError as e:
+            problems += e.problems
+            continue
+        v = schemas.validator({"$ref": f"urn:hydrocontrol:schema:chassis:{name}#/$defs/chassis"})
+        found = _schema_problems(v, doc, rel)
+        problems += found
+        if not found:
+            chassis_files[name] = doc
+
+    variants: dict[str, Variant] = {}
+    bdir = os.path.join(config_dir, "brands")
+    for stray, path in _yaml_files(bdir):
+        problems.append(f"{os.path.relpath(path, config_dir)}: a family file "
+                        f"belongs in brands/<brand>/<family>.yaml")
+    for brand_dir in sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []:
+        if not os.path.isdir(os.path.join(bdir, brand_dir)):
+            continue
+        for fam, path in _yaml_files(os.path.join(bdir, brand_dir)):
+            try:
+                found = _load_family(schemas, chassis_files, config_dir, path,
+                                     brand_dir, fam)
+            except ConfigError as e:
+                problems += e.problems
+                continue
+            for v in found:
+                variants[v.key] = v
+
+    if problems:
+        raise ConfigError(problems)
+    return Config(variants=variants, chassis=chassis_files)
+
+
+def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> list[Variant]:
+    rel = os.path.relpath(path, config_dir)
+    doc = load_yaml(path)
+    if not isinstance(doc, dict):
+        raise ConfigError([f"{rel}: not a mapping"])
+
+    # The levels this file is checked against, named by the file itself.
+    problems = []
+    brand, family, chassis = doc.get("brand"), doc.get("family"), doc.get("chassis")
+    if isinstance(brand, str) and slug(brand) != brand_dir:
+        problems.append(f"{rel}: brand {brand!r} belongs in brands/{slug(brand)}/")
+    if isinstance(family, str) and slug(family) != fam:
+        problems.append(f"{rel}: family {family!r} belongs in {slug(family)}.yaml")
+    if brand_dir not in schemas.brands:
+        problems.append(f"{rel}: no schema config/schema/brands/{brand_dir}.yaml")
+    if isinstance(chassis, str) and chassis not in schemas.chassis:
+        problems.append(f"{rel}: no schema config/schema/chassis/{chassis}.yaml")
+    elif isinstance(chassis, str) and chassis not in chassis_files:
+        problems.append(f"{rel}: no usable config/chassis/{chassis}.yaml")
+    if problems:
+        raise ConfigError(problems)
+
+    levels = [CORE_ID, f"urn:hydrocontrol:schema:chassis:{chassis}",
+              f"urn:hydrocontrol:schema:brand:{brand_dir}"]
+    problems += _schema_problems(schemas.validator(_combined(*levels)), doc, rel)
+    if problems:                    # brand, family, chassis may not be strings
+        raise ConfigError(problems)
+
+    variant_schema = schemas.validator(_combined(*(f"{lv}#/$defs/variant" for lv in levels)))
+    out = []
+    for key, data in doc["variants"].items():
+        where = f"{rel}: variants/{key}"
+        found = _schema_problems(variant_schema, data, where)
+        if not found:
+            found = _variant_problems(data, where)
+        if not found:
+            found = _patch_problems(data, where, variant_schema)
+        if found:
+            problems += found
+            continue
+        out.append(Variant(key=f"{slug(brand)}/{slug(family)}/{key}", path=rel,
+                           brand=brand, family=family, chassis=chassis, data=data))
+    if problems:
+        raise ConfigError(problems)
+    return out
+
+
+# -- the rules past the schema -------------------------------------------------
+
+def _variant_problems(v: dict, where: str) -> list[str]:
+    return _register_problems(v.get("registers", {}), where) + \
+        _mode_problems(v, where)
+
+
+def _register_problems(registers: dict, where: str) -> list[str]:
+    problems = []
+    spans = []                                   # (first byte, last byte + 1, name)
+    for name, reg in registers.items():
+        at = f"{where}/registers/{name}"
+        length, width = reg.get("length"), reg.get("width")
+        if length is not None and width is not None:
+            problems.append(f"{at}: length (a table) and width (one long value) exclude each other")
+        if (width is None) != (reg.get("endian") is None):
+            problems.append(f"{at}: width and endian go together")
+        if length is not None and "fields" in reg:
+            problems.append(f"{at}: a table (length) has no fields")
+        bits = 8 * (width or 1)
+        taken = 0
+        for fname, f in reg.get("fields", {}).items():
+            mask = ((1 << f.get("width", 1)) - 1) << f["bit"]
+            if f["bit"] + f.get("width", 1) > bits:
+                problems.append(f"{at}/fields/{fname}: bits {f['bit']}.."
+                                f"{f['bit'] + f.get('width', 1) - 1} don't fit in {bits} bits")
+            elif mask & taken:
+                problems.append(f"{at}/fields/{fname}: overlaps another field")
+            taken |= mask
+        spans.append((reg["addr"], reg["addr"] + (length or width or 1), name))
+    spans.sort()
+    for (a0, a1, an), (b0, _b1, bn) in zip(spans, spans[1:]):
+        if b0 < a1:
+            problems.append(f"{where}/registers: {an} and {bn} share address 0x{b0:04X}")
+    return problems
+
+
+def _mode_problems(v: dict, where: str) -> list[str]:
+    problems = []
+    modes = v.get("modes", {})
+    owner: dict[int, str] = {}
+    for name, m in modes.items():
+        for value in [m["value"], *m.get("reads", [])]:
+            if value in owner and owner[value] != name:
+                problems.append(f"{where}/modes/{name}: 0x{value:02X} already "
+                                f"reads as {owner[value]}")
+            owner.setdefault(value, name)
+    cycle = v.get("mode_cycle")
+    if cycle is not None:
+        if not modes:
+            problems.append(f"{where}/mode_cycle: there are no modes")
+        for m in cycle:
+            if modes and m not in modes:
+                problems.append(f"{where}/mode_cycle: {m!r} is not one of modes")
+    return problems
+
+
+def _key(fw: dict) -> tuple[str, str]:
+    return fw["ec"], fw["bios"]
+
+
+def _show(fw: dict) -> str:
+    return f"EC {fw['ec']} / BIOS {fw['bios']}"
+
+
+PATCH_ONLY = ("firmwares", "description")
+
+
+def _patch_problems(v: dict, where: str, variant_schema) -> list[str]:
+    patches = v.get("patches")
+    if not patches:
+        return []
+    base = v.get("base_firmware")
+    if base is None:
+        return [f"{where}/patches: patches need a base_firmware to differ from"]
+    problems = []
+    seen: dict[tuple, int] = {}
+    for i, patch in enumerate(patches):
+        at = f"{where}/patches/{i}"
+        for fw in patch["firmwares"]:
+            k = _key(fw)
+            if k == _key(base):
+                problems.append(f"{at}: {_show(fw)} is the base_firmware")
+            elif k in seen:
+                other = "this patch" if seen[k] == i else f"patch {seen[k]}"
+                problems.append(f"{at}: {_show(fw)} is already in {other}")
+            seen.setdefault(k, i)
+        body = {k: val for k, val in patch.items() if k not in PATCH_ONLY}
+        problems += _not_in_base(body, v, at)
+        if problems:
+            continue
+        merged = merge(v, body)
+        found = _schema_problems(variant_schema, merged, f"{at} applied")
+        problems += found or _variant_problems(merged, f"{at} applied")
+    return problems
+
+
+def _not_in_base(patch: dict, base: dict, at: str) -> list[str]:
+    """A patch changes the variant; it never adds to it."""
+    problems = []
+    for k, val in patch.items():
+        if k not in base:
+            problems.append(f"{at}/{k}: not in the variant; a patch can only change what is there")
+        elif isinstance(val, dict) and isinstance(base[k], dict):
+            problems += _not_in_base(val, base[k], f"{at}/{k}")
+        elif isinstance(val, dict) != isinstance(base[k], dict):
+            problems.append(f"{at}/{k}: a map in one and not the other")
+    return problems
+
+
+def merge(base: dict, patch: dict) -> dict:
+    """`base` with `patch` on top: maps merge one key at a time, anything
+    else (lists included) is replaced whole. Neither argument is changed."""
+    out = copy.deepcopy(base)
+    for k, val in patch.items():
+        if isinstance(val, dict) and isinstance(out.get(k), dict):
+            out[k] = merge(out[k], val)
+        else:
+            out[k] = copy.deepcopy(val)
+    return out
+
+
+# -- firmware ------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Resolved:
+    """A variant's data for the firmware running now."""
+    variant: Variant
+    data: dict = field(repr=False)               # base, with the matching patch applied
+    status: str                                  # "base", "patch" or "unverified"
+    running: dict | None                         # {ec, bios}, or None if unreadable
+
+    @property
+    def note(self) -> str | None:
+        """What to tell people about the firmware, or None when it was measured."""
+        if self.status != "unverified":
+            return None
+        base = _show(self.variant.base_firmware)
+        now = _show(self.running) if self.running else "unreadable firmware versions"
+        return (f"This firmware ({now}) has not been verified with this "
+                f"app; its data was measured on {base}.")
+
+
+def resolve(variant: Variant, running: dict | None) -> Resolved:
+    """The data to use on `running` firmware ({ec, bios} strings).
+
+    Exact matches only: the base data on base_firmware, the base with a
+    patch on a firmware that patch lists, and the base, marked unverified,
+    on anything else. The class's own checks on the hardware still catch
+    firmware that doesn't respond as measured.
+    """
+    base = {k: val for k, val in variant.data.items() if k != "patches"}
+    if variant.base_firmware is None:
+        raise ValueError(variant.refused)
+    if running is not None and _key(running) == _key(variant.base_firmware):
+        return Resolved(variant, base, "base", running)
+    for patch in variant.data.get("patches", []):
+        if running is not None and any(_key(fw) == _key(running) for fw in patch["firmwares"]):
+            body = {k: val for k, val in patch.items() if k not in PATCH_ONLY}
+            return Resolved(variant, merge(base, body), "patch", running)
+    return Resolved(variant, base, "unverified", running)
+
+
+def firmware_from_dmi(dmi: Mapping[str, str]) -> dict | None:
+    """The running {ec, bios} from DMI fields, or None if either is missing."""
+    ec, bios = dmi.get("ec_firmware_release", "").strip(), dmi.get("bios_version", "").strip()
+    return {"ec": ec, "bios": bios} if ec and bios else None
+
+
+# -- identification ------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Identity:
+    """Which variant this machine is, or why none."""
+    variant: Variant | None
+    why: str                                     # how it was decided, for people
+
+
+def identify(config: Config, dmi: Mapping[str, str],
+             read_chassis: Callable[[str], Mapping[str, object] | None]) -> Identity:
+    """Exactly one variant whose DMI strings and chassis readings all match.
+
+    `dmi` maps DMI field names to their contents. `read_chassis(name)` returns
+    what that chassis's transport reads for `match.chassis` (on Uniwill,
+    {"project_id": ...}), or None if it can't be read. It is called only for
+    chassis with a DMI candidate, once each. A chassis that can't be read
+    matches nothing: DMI strings alone can be blanked by a firmware flash.
+    """
+    def dmi_ok(v):
+        return all(dmi.get(f, "").strip() in accepted
+                   for f, accepted in v.data["match"]["dmi"].items())
+
+    candidates = [v for v in config.variants.values() if dmi_ok(v)]
+    if not candidates:
+        return Identity(None, "no variant's DMI strings match this machine")
+
+    readings: dict[str, Mapping | None] = {}
+    for v in candidates:
+        if v.chassis not in readings:
+            try:
+                readings[v.chassis] = read_chassis(v.chassis)
+            except Exception:                    # noqa: BLE001 -- unreadable is "no"
+                readings[v.chassis] = None
+
+    def chassis_ok(v):
+        got = readings[v.chassis]
+        want = v.data["match"].get("chassis", {})
+        return got is not None and all(got.get(k) == val for k, val in want.items())
+
+    matched = [v for v in candidates if chassis_ok(v)]
+    names = ", ".join(v.name for v in candidates)
+    if len(matched) == 1:
+        return Identity(matched[0], f"DMI and {matched[0].chassis} chassis readings")
+    if not matched:
+        unread = sorted(c for c, r in readings.items() if r is None)
+        if unread:
+            return Identity(None, f"DMI says {names}, but the {', '.join(unread)} "
+                                  f"chassis couldn't be read to confirm it")
+        return Identity(None, f"DMI says {names}, but the chassis readings don't match")
+    return Identity(None, f"more than one variant matches: "
+                          f"{', '.join(v.key for v in matched)}")

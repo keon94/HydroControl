@@ -1,6 +1,7 @@
 # Declarative vendors
 
-**Status:** proposed 2026-12-15. Nothing here is implemented yet.
+**Status:** proposed 2026-12-15. Steps 1 and 2 of the migration (below) are
+done: the schemas, the loader and the data exist, and nothing uses them yet.
 
 ## Why
 
@@ -256,8 +257,14 @@ its brand's schema, combined:
 combined = {"allOf": [core, chassis, brand], "unevaluatedProperties": False}
 ```
 
-It does the same for a variant. Core's `variants` points at a variant
-schema the loader assembles from the three levels' `$defs/variant`.
+It does the same for each variant, with the three levels' `$defs/variant`
+(core's `variants` only says each is a map). Each schema's root is its
+level's part outside the variants.
+
+`unevaluatedProperties` only sees fields named at the same depth, so an
+object two levels fill needs one owner. Core owns `match` and declares a
+`chassis` slot in it, which the chassis schema shapes; the chassis owns
+`defaults` and `gpu_mode` whole.
 
 **`unevaluatedProperties`, not `additionalProperties`.** Combined with
 `allOf`, `additionalProperties: false` makes each part reject the other
@@ -275,8 +282,10 @@ parts' fields, so even a valid file fails. `unevaluatedProperties: false`
 | Missing core field (variant without `name`) | rejected |
 
 When a nested part fails, the combined schema also reports that part's
-fields as unevaluated, which is noise. The loader reports
-`jsonschema.exceptions.best_match`, the root error.
+fields as unevaluated, which is noise, and `best_match` ranks that noise
+first. The loader drops unevaluated-properties errors when there are others
+and reports `best_match` of the rest; alone, such an error is a field no
+level defines.
 
 ### What each level defines
 
@@ -303,13 +312,21 @@ fields as unevaluated, which is noise. The loader reports
   them (tested).
 - Duplicate keys are an error. PyYAML keeps the last of two equal keys
   without a warning (tested with `{0x10: beast, 16: office}`), so the loader
-  uses a safe loader that refuses them.
+  uses a safe loader that refuses them, and any key that isn't a string.
+- A file sits where its names say: `config/brands/<brand>/<family>.yaml`,
+  by their slugs (lower case, spaces as dashes).
 - A register is `{addr, access}`, `access` being `ro` or `rw`, with optional:
   - `length` for a table of bytes (the fan tables);
   - `width` and `endian` for one value longer than a byte;
   - `fields`, each `{bit, width}` (width defaults to 1), for named bits and
-    bit ranges. Overlapping fields in one register are an error.
-- A mode is `{value, reads, description}`. `value` is what selects it; the
+    bit ranges. Overlapping fields in one register are an error, and so is
+    a field that doesn't fit its register;
+  - `description`, on the register or a field.
+
+  No two registers may share a byte, tables included: the write guard goes
+  by name, and an `ro` name for an `rw` byte would guard nothing.
+- A mode is `{value, reads, label, description}`, `label` being its name in
+  the UI. `value` is what selects it; the
   class decides what that means (a register byte on Uniwill, a WMI argument
   elsewhere). `value` always reads back as that mode; `reads` lists other
   values the firmware reports for it. A value claimed by two modes is an
@@ -347,8 +364,8 @@ $defs:
   mode:
     description: One firmware performance mode.
     type: object
-    unevaluatedProperties: false
-    required: [value, description]
+    additionalProperties: false              # one level owns it whole
+    required: [value, label, description]
     properties:
       value:
         description: >
@@ -362,10 +379,15 @@ $defs:
         type: array
         items: { $ref: "#/$defs/byte" }
         uniqueItems: true
+      label:
+        description: The mode's name in the UI.
+        type: string
       description:
         description: What the mode does on this machine, as measured. Shown in the UI.
         type: string
 ```
+
+The full file is `config/schema/core.yaml`.
 
 ## Firmware versions
 
@@ -465,7 +487,10 @@ class G2(MachineProtocol):
 2. For each candidate chassis, its package reads what `match.chassis` needs
    (Uniwill: the project ID at `0x0740`) through its own transport.
 3. Exactly one variant must match. None, or more than one, gives the
-   unidentified machine: read-only, nothing written, as today.
+   unidentified machine: read-only, nothing written, as today. A chassis
+   that can't be read (acpi_call not loaded) matches nothing. Today DMI
+   alone is enough when the EC is silent; it won't be, since a firmware
+   flash can blank DMI strings and can't change the project ID.
 4. A broken config (schema error, missing class) is treated the same way:
    the daemon starts, the machine is unidentified and read-only, and
    `/api/status` carries the error.
@@ -535,20 +560,25 @@ Not built now; the design leaves room for them.
 
 ## Dependencies
 
-PyYAML and `jsonschema` (4.x, for 2020-12 and `referencing`). On Fedora
-they're `python3-pyyaml` and `python3-jsonschema`; on Arch, `python-yaml` and
-`python-jsonschema`. Both are installed on the G2 already. The installer's
-prerequisites and `make-bundle.sh` (which copies `hydroc/*.py` by name) need
-`vendors/` and `config/` added.
+PyYAML and `jsonschema` (4.18 or later, for 2020-12 and `referencing`). On
+Fedora they're `python3-pyyaml` and `python3-jsonschema`; on Arch,
+`python-yaml` and `python-jsonschema`. Both are installed on the G2 already.
+CI installs them, `pyproject.toml` lists them, and a test keeps them to
+`vendors/loader.py`, which imports them lazily: without them the daemon
+still starts, with the machine unidentified. Still to do, in step 4: the
+installer's prerequisites, and `make-bundle.sh` (which copies `hydroc/*.py`
+by name) adding `vendors/` and `config/`.
 
 ## Migration (one branch per step)
 
 1. Tests recording the G2's current EC and UEFI writes and decoding.
 2. Schemas (three levels), loader, `config/` with the G1 and G2 data, and
-   their tests. Nothing uses them yet.
+   their tests. Nothing uses them yet. *Done.* `tests/machines/test_config.py`
+   also checks the YAML says what today's code says, until the code goes.
 3. `vendors/`: `protocols.py`, `chassis/uniwill/ec.py` (today's `EC` class
    moves here; `hydroc/ec.py` re-exports it), `generic/uefi.py`, and the
-   G2's class with modes and GPU mode.
+   G2's class with modes and GPU mode. The Uniwill package also checks what
+   its schema can't: one GPU mode per byte, and `fan_curves` naming modes.
 4. The engine switches to `loader.detect()` and `MachineProtocol`; the G1 is
    refused. `model.py`, `model.allows` and `ec_writable` go.
 5. Remove the G1's runtime code and its tests: the G1 mode sequence, the

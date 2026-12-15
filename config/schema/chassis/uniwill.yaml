@@ -1,0 +1,287 @@
+# SPDX-License-Identifier: MIT
+#
+# The Uniwill chassis level. Three parts:
+#
+#   $defs/chassis   config/chassis/uniwill.yaml itself
+#   $defs/variant   the Uniwill sections of a variant in a brand's file
+#   the root        the Uniwill part of a brand's file, outside its variants
+#
+# vendors/chassis/uniwill/ is the Python that reads these sections. See the
+# core schema (config/schema/core.yaml) for how the levels combine.
+
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:hydrocontrol:schema:chassis:uniwill
+title: Uniwill chassis
+description: >
+  Uniwill (Tongfang) designs, sold under several brands. Adds nothing outside
+  the variants.
+type: object
+
+$defs:
+
+  chassis:
+    description: >
+      config/chassis/uniwill.yaml: how to reach the EC and identify the
+      model, shared by every Uniwill machine. No registers: what a register
+      means differs between models on the same chassis.
+    type: object
+    additionalProperties: false
+    required: [name, description, ec, identity]
+    properties:
+      name:
+        description: The chassis's name, for people.
+        type: string
+        minLength: 1
+      description:
+        description: What the chassis is, and what this file does and doesn't hold.
+        type: string
+      ec:
+        description: How the EC is reached, through the ACPI methods the firmware provides.
+        type: object
+        additionalProperties: false
+        required: [acpi_call, read_method, write_method, platform_device, access_gap_ms]
+        properties:
+          acpi_call:
+            description: The acpi_call kernel module's file, which evaluates ACPI methods.
+            type: string
+            pattern: "^/"
+          read_method:
+            description: The ACPI method that reads one EC byte, by its full path.
+            type: string
+            pattern: "^\\\\"
+          write_method:
+            description: The ACPI method that writes one EC byte, by its full path.
+            type: string
+            pattern: "^\\\\"
+          platform_device:
+            description: >
+              The ACPI device the methods belong to, as the kernel names it.
+              Its presence says the machine is a Uniwill design.
+            type: string
+            minLength: 1
+          access_gap_ms:
+            description: >
+              The least time between two EC accesses, in milliseconds. The
+              vendor's software and the uniwill-laptop driver wait this long;
+              less stopped the fans on a G1.
+            type: integer
+            minimum: 1
+      identity:
+        description: Where the EC says which model it is.
+        type: object
+        additionalProperties: false
+        required: [project_id]
+        properties:
+          project_id:
+            description: >
+              The address of the read-only byte that holds the model's
+              project ID. A variant's match.chassis.project_id is compared
+              with it.
+            type: integer
+            minimum: 0
+            maximum: 65535
+
+  uefi_variable:
+    description: A UEFI variable, by name and vendor GUID.
+    type: object
+    additionalProperties: false
+    required: [name, guid]
+    properties:
+      name:
+        description: The variable's name.
+        type: string
+        minLength: 1
+      guid:
+        description: The variable's vendor GUID, lower case.
+        type: string
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      offset:
+        description: Where the mode byte is in the variable's data, after the 4 attribute bytes.
+        type: integer
+        minimum: 0
+      size:
+        description: >
+          The variable's data length in bytes. A variable of any other length
+          is not the one measured, and is neither read nor written.
+        type: integer
+        minimum: 1
+
+  fan_curve:
+    description: >
+      One fan's table as the EC stores it: 16 points of [up °C, down °C,
+      duty %]. 255 in up or down marks an unused point.
+    type: array
+    minItems: 16
+    maxItems: 16
+    items:
+      description: One point, [up °C, down °C, duty %].
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems:
+        - { description: "Temperature the fan steps up at, °C; 255 unused.", $ref: "urn:hydrocontrol:schema:core#/$defs/byte" }
+        - { description: "Temperature it steps back down at, °C; 255 unused.", $ref: "urn:hydrocontrol:schema:core#/$defs/byte" }
+        - { description: "Duty at this point, percent.", type: integer, minimum: 0, maximum: 100 }
+
+  variant:
+    description: The Uniwill sections of a variant.
+    type: object
+    required: [match]
+    properties:
+      match:
+        description: The Uniwill part of identification.
+        type: object
+        required: [chassis]
+        properties:
+          chassis:
+            description: What the EC must report for this variant.
+            type: object
+            additionalProperties: false
+            required: [project_id]
+            properties:
+              project_id:
+                description: >
+                  The byte at the chassis file's identity.project_id. DMI
+                  strings can be blanked by a firmware flash; this can't.
+                $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+
+      gpu_mode:
+        description: >
+          The firmware's GPU mode: one byte in UEFI variables, which the BIOS
+          applies at the next boot.
+        type: object
+        additionalProperties: false
+        required: [variables, modes, recovery]
+        properties:
+          variables:
+            description: >
+              Every variable holding the mode byte. A write changes all of
+              them; a read must find them agreeing.
+            type: array
+            minItems: 1
+            items:
+              description: One variable holding the mode byte, with its offset and size.
+              $ref: "#/$defs/uefi_variable"
+              required: [name, guid, offset, size]
+          unlock:
+            description: >
+              A one-byte variable written 0x01 just before the mode variables,
+              without which the firmware throws the write away.
+            $ref: "#/$defs/uefi_variable"
+          igpu_vendor:
+            description: >
+              The integrated GPU's PCI vendor, used to find it on the bus. Left
+              out, the GPUs are found by their PCI addresses.
+            enum: [amd, intel]
+          recovery:
+            description: >
+              How to get back if the machine doesn't come up after a switch.
+              Shown with every write, because when it's needed the machine may
+              not boot far enough to read anything else.
+            type: string
+            minLength: 1
+          modes:
+            description: The GPU modes, by their generic names.
+            type: object
+            minProperties: 1
+            propertyNames:
+              description: igpu (integrated only), dgpu (discrete only) or dynamic (both).
+              enum: [igpu, dgpu, dynamic]
+            additionalProperties:
+              description: One GPU mode.
+              type: object
+              additionalProperties: false
+              required: [value, label, note]
+              properties:
+                value:
+                  description: The byte the variables hold in this mode. One mode per byte.
+                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                label:
+                  description: The mode's name in the UI.
+                  type: string
+                  minLength: 1
+                note:
+                  description: What the mode means for the machine, shown in the UI.
+                  type: string
+                  minLength: 1
+                writable:
+                  description: >
+                    false for a mode that is read and shown but never written,
+                    such as one the BIOS menu can't switch back from. true if
+                    left out.
+                  type: boolean
+                igpu_on_bus:
+                  description: Whether the integrated GPU is on the PCI bus once the mode is in force.
+                  type: boolean
+                dgpu_on_bus:
+                  description: Whether the discrete GPU is on the PCI bus once the mode is in force.
+                  type: boolean
+                panel:
+                  description: >
+                    Which GPU drives the built-in panel in this mode, by
+                    vendor. Used where bus presence can't tell modes apart.
+                  enum: [amd, intel, nvidia]
+
+      defaults:
+        description: >
+          Starting values for settings the app offers, measured or read off
+          the vendor's own software on this variant.
+        type: object
+        additionalProperties: false
+        properties:
+          presets:
+            description: >
+              Named power settings the app offers as Custom with chosen
+              numbers, unlike the firmware's own modes.
+            type: object
+            minProperties: 1
+            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+            additionalProperties:
+              description: One preset.
+              type: object
+              additionalProperties: false
+              required: [label, description, pl1, pl2, pl4, gpu_ctgp_offset]
+              properties:
+                label:
+                  description: The preset's name in the UI.
+                  type: string
+                  minLength: 1
+                description:
+                  description: What the preset is for, shown in the UI.
+                  type: string
+                  minLength: 1
+                pl1:
+                  description: CPU sustained power limit, watts.
+                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                pl2:
+                  description: CPU short-term power limit, watts.
+                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                pl4:
+                  description: >
+                    CPU peak power limit, watts. Even: the EC stores it at
+                    half scale, so an odd number reads back one lower.
+                  type: integer
+                  minimum: 0
+                  maximum: 510
+                  multipleOf: 2
+                gpu_ctgp_offset:
+                  description: Watts added to the discrete GPU's base TGP.
+                  type: integer
+                  minimum: 0
+          fan_curves:
+            description: The firmware modes' own fan tables, by mode name.
+            type: object
+            minProperties: 1
+            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+            additionalProperties:
+              description: One mode's tables.
+              type: object
+              additionalProperties: false
+              required: [cpu, gpu]
+              properties:
+                cpu:
+                  description: The CPU fan's table.
+                  $ref: "#/$defs/fan_curve"
+                gpu:
+                  description: The GPU fan's table.
+                  $ref: "#/$defs/fan_curve"
