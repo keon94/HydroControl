@@ -221,6 +221,15 @@ class EC:
                 f"read 0x{addr:04X}: unparseable reply {raw!r}") from e
 
     def write(self, addr: int, value: int) -> None:
+        # The backstop under every per-feature check: a register this model
+        # has not had measured is never written, whatever path asks for it.
+        from . import model
+        m = model.current()
+        if not m.may_write_ec(addr):
+            raise ECWriteRejected(
+                f"0x{addr:04X}: not written -- EC writes are not enabled on "
+                f"{m.name}{' (' + m.why + ')' if m.why else ''}; its register "
+                f"map has not been verified")
         raw = self._call(f"{ECRW} 0x{addr:X} 0x{value & 0xFF:X}")
         if raw.startswith("Error"):
             raise ECUnavailable(f"write 0x{addr:04X}: {raw}")

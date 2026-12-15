@@ -45,8 +45,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from hydroc import gpumode, model           # noqa: E402
 from hydroc.ec import EC, ECUnavailable      # noqa: E402
-from hydroc.hardware import find_hwmon
+from hydroc.hardware import PLATFORM, Hardware, find_hwmon   # noqa: E402
 
 # Identity and capability registers only. No tachos (0x0464/5, 0x046C/D) and
 # nothing in a range we have not already characterised.
@@ -73,6 +74,26 @@ LAYOUT = {
     0x046B: "PL2_LIVE",
     0x046E: "PL3_LIVE",
     0x046F: "PL4_LIVE",
+}
+
+# What the next G2 decisions need, read and never written. Each is named for
+# the decision it feeds (hydroc/model.py keeps the G2's EC read-only until
+# then). 0x0786 is here to learn what the G2 keeps there -- a fan PWM default
+# per the vendor's Windows tool -- not to treat it as a TCC offset.
+G2_OPEN = {
+    0x072A: "GPU_STATUS mux mirror (G2: 0 hybrid, 1 dGPU, 2 iGPU)",
+    0x0741: "AP_OEM (b0 manual control -- the driver sets it on bind)",
+    0x0726: "b7 power mgmt, b3 AC auto-boot",
+    0x0743: "cTGP/DB control (b0 general, b1 DB, b2 cTGP)",
+    0x0744: "cTGP offset   (driver probe writes 0)",
+    0x0745: "TPP offset    (driver probe writes 255)",
+    0x0746: "DB offset     (driver probe writes 25)",
+    0x074E: "b4 Fn lock",
+    0x0786: "G1 TCC offset / G2 fan PWM default -- READ ONLY",
+    0x07AB: "performance mode index",
+    0x07C5: "UNIVERSAL_FAN_CTRL (b7 split tables)",
+    0x07C6: "AP_OEM_6 (b2 universal fan enable)",
+    0x07C7: "b1 LPP cooler link",
 }
 
 ROMID_RANGE = range(0x0770, 0x077E)
@@ -120,7 +141,7 @@ def collect() -> dict:
         return info
 
     regs: dict = {}
-    for addr in list(IDENTITY) + list(LAYOUT):
+    for addr in list(IDENTITY) + list(LAYOUT) + list(G2_OPEN):
         try:
             regs[f"0x{addr:04X}"] = ec.read(addr)
         except ECUnavailable:
@@ -140,8 +161,29 @@ def collect() -> dict:
     # kept the LAST match of an unsorted glob where the package takes the
     # first of a sorted one -- a third answer to the same question.
     info["uniwill_hwmon"] = find_hwmon()
-    info["driver_bound"] = os.path.isdir("/sys/bus/platform/devices/INOU0000:00")
+    # The driver symlink, not the directory: INOU0000:00 is created by ACPI
+    # enumeration whether or not anything binds it, so the directory said
+    # "bound" on a machine with no driver loaded. And which driver, since
+    # tuxedo-drivers can claim the same device.
+    info["driver_bound"] = Hardware.driver_bound()
+    try:
+        info["driver"] = os.path.basename(
+            os.readlink(os.path.join(PLATFORM, "driver")))
+    except OSError:
+        info["driver"] = None
+    info["model"] = model.detect(ec=ec).summary()
+    info["gpu_mode"] = _gpu_mode()
     return info
+
+
+def _gpu_mode() -> dict:
+    """The firmware GPU mode as the package reads it, for this model."""
+    try:
+        st = gpumode.status()
+    except Exception as e:                       # noqa: BLE001
+        return {"error": str(e)}
+    return {k: st.get(k) for k in ("supported", "layout", "mode", "error",
+                                   "igpu_present", "dgpu_present")}
 
 
 def describe(info: dict) -> None:
@@ -153,7 +195,15 @@ def describe(info: dict) -> None:
     print(f"  kernel : {info['kernel']}")
     print(f"  USB 048d devices: {', '.join(info['usb_048d']) or 'none'}")
     print(f"  uniwill hwmon   : {info.get('uniwill_hwmon') or 'not present'}")
-    print(f"  INOU0000:00 bound: {info.get('driver_bound')}")
+    print(f"  INOU0000:00 bound: {info.get('driver_bound')}"
+          f"{' (' + info['driver'] + ')' if info.get('driver') else ''}")
+    m = info.get("model")
+    if m:
+        print(f"  model  : {m['name']} -- {m['source']}"
+              f"{'; ' + m['why'] if m.get('why') else ''}")
+    g = info.get("gpu_mode")
+    if g and g.get("supported"):
+        print(f"  GPU mode: {g.get('mode') or g.get('error')} ({g.get('layout')})")
 
     ec = info["ec"]
     if not ec["reachable"]:
@@ -161,7 +211,8 @@ def describe(info: dict) -> None:
         return
     print(f"\n  EC reachable. PROJECT_ID = 0x{ec['project_id']:02X}"
           f"   ROM ID = {ec['rom_id']!r}")
-    for addr, label in list(IDENTITY.items()) + list(LAYOUT.items()):
+    for addr, label in (list(IDENTITY.items()) + list(LAYOUT.items())
+                        + list(G2_OPEN.items())):
         v = ec["registers"].get(f"0x{addr:04X}")
         shown = "unreadable" if v is None else f"0x{v:02X}  {format(v, '08b')}"
         print(f"    0x{addr:04X}  {shown:<22} {label}")

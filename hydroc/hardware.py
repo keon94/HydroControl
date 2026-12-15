@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import fancurve
-from . import nativemode, gpumode, tcc
+from . import nativemode, gpumode, model, tcc
 from .ec import EC, ECUnavailable, ECWriteRejected
 
 # What a native mode takes over, listed once because apply() and drift() have
@@ -41,6 +41,25 @@ from .ec import EC, ECUnavailable, ECWriteRejected
 NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
                 "cpu_power_limit", "fan_mode", "fan_curve_cpu",
                 "fan_curve_gpu")
+
+# Settings that belong to a per-model feature (hydroc/model.py). On a model
+# without the feature they are neither written nor reported as drift: they
+# are not unset intent, they are controls this machine does not have yet.
+# EC.write() refuses the registers behind them regardless; this is what keeps
+# that refusal from reading as a failure on every reconcile.
+FEATURE_KEYS = {
+    "native_mode": ("native_mode", "fan_boost"),
+    "custom_profile": ("custom_profile",),
+    "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4", "cpu_power_limit"),
+    "tcc_offset": ("cpu_tcc_enable", "cpu_tcc_offset"),
+    "fan_curve": ("fan_mode", "fan_curve_cpu", "fan_curve_gpu"),
+}
+
+
+def unsupported_keys(m: "model.Model") -> frozenset:
+    return frozenset(k for f, keys in FEATURE_KEYS.items()
+                     if not m.allows(f) for k in keys)
+
 
 PLATFORM = "/sys/bus/platform/devices/INOU0000:00"
 RAPL = "/sys/class/powercap/intel-rapl:0"
@@ -151,6 +170,26 @@ def _charge_threshold_exposed() -> bool:
     return os.path.exists(os.path.join(BAT, "charge_control_end_threshold"))
 
 
+# Driver-backed settings and the attribute each one lives in.
+PLATFORM_ATTRS = {**{t: t for t in TOGGLES}, "gpu_ctgp_offset": "ctgp_offset"}
+
+
+def _unexposed_platform_keys() -> frozenset:
+    """Settings whose attribute the *bound* driver does not offer.
+
+    The same rule as _charge_threshold_exposed(), for the platform toggles:
+    the driver only creates what its DMI descriptor claims, and the G2's
+    claims less than the G1's (no touchpad toggle, no USB powershare, no
+    cTGP yet). A key with no attribute behind it is absent hardware, not a
+    failed write and not drift. With the driver unbound nothing is exposed
+    and apply() reports that once, so this answers only for a bound driver.
+    """
+    if not Hardware.driver_bound():
+        return frozenset()
+    return frozenset(k for k, attr in PLATFORM_ATTRS.items()
+                     if not os.path.exists(os.path.join(PLATFORM, attr)))
+
+
 def _write(path: str, value: str) -> str:
     """Returns '' on success, else an error string.
 
@@ -207,6 +246,7 @@ class Hardware:
             "ec_available": ec_ok,
             "ec_error": ec_why,
             "device": device_info(),
+            "model": model.current().summary(),
         }
 
     # -- telemetry (read-only, safe without root) --------------------------
@@ -350,8 +390,14 @@ class Hardware:
         # The TCC offset the CPU is running, from the kernel, beside the one
         # set at 0x0786 below. Not settings: what the CPU holds is the EC's
         # business, and the gap between the two is what is being measured.
-        state["cpu_tcc_applied"] = tcc.applied()
-        state["cpu_tjmax"] = tcc.tjmax()
+        #
+        # Intel only. On the G2 0x0786 is a fan PWM default, so reading it as
+        # a TCC offset would put a made-up temperature limit in the UI; the
+        # keys stay absent and the UI hides the control.
+        m = model.current()
+        if m.allows("tcc_offset"):
+            state["cpu_tcc_applied"] = tcc.applied()
+            state["cpu_tjmax"] = tcc.tjmax()
 
         # Firmware GPU mode. Read from the EFI variables rather than stored
         # intent -- and separately from the live PCI topology, so "written but
@@ -367,10 +413,18 @@ class Hardware:
                 # A native mode only means anything with the latch clear:
                 # armed, the EC treats the machine as Custom whatever 0x0751
                 # says, so reporting a mode name there would be a lie.
-                nm = nativemode.current(self.ec)
-                state["native_mode"] = None if nm["custom_latched"] else nm["mode"]
-                state["fan_boost"] = nm["boost"]
-                state["custom_profile"] = self.ec.custom_profile_enabled()
+                #
+                # G1 semantics, so only where they hold. On the G2 0x0727
+                # read 0x40 after one boot and 0x00 after the next, with
+                # nothing here writing it, and 0x0751 = 0x10 in both: a G1
+                # reading would have called the first "Custom" and the
+                # second "Beast", and neither is known to be true.
+                if m.allows("native_mode"):
+                    nm = nativemode.current(self.ec)
+                    state["native_mode"] = None if nm["custom_latched"] else nm["mode"]
+                    state["fan_boost"] = nm["boost"]
+                if m.allows("custom_profile"):
+                    state["custom_profile"] = self.ec.custom_profile_enabled()
                 pl = self.ec.get_power_limits()
                 state["cpu_pl1"] = pl["pl1_setting"]
                 state["cpu_pl2"] = pl["pl2_setting"]
@@ -380,9 +434,10 @@ class Hardware:
                 state["cpu_pl2_live"] = pl["pl2_live"]
                 state["cpu_pl4_live"] = pl["pl4_live"]
                 state["charge_cycles"] = self.ec.get_charge_cycles()
-                t = self.ec.get_tcc_offset()
-                state["cpu_tcc_enable"] = t["enabled"]
-                state["cpu_tcc_offset"] = t["offset"]
+                if m.allows("tcc_offset"):
+                    t = self.ec.get_tcc_offset()
+                    state["cpu_tcc_enable"] = t["enabled"]
+                    state["cpu_tcc_offset"] = t["offset"]
                 # Read the enable bit rather than trusting what we last wrote.
                 # A power cycle clears it, so stored intent goes stale on every
                 # boot -- and reporting "Manual" while the firmware is actually
@@ -431,7 +486,11 @@ class Hardware:
     def apply(self, desired: dict, dry_run: bool = False) -> list[Change]:
         """Reconcile hardware to `desired`. Only differences are written."""
         changes: list[Change] = []
-        desired = self.normalize(desired)
+        # Controls this model does not have are dropped before anything else
+        # sees them -- a G1 profile's PL1 of 75 W means nothing to a G2's EC.
+        skip = unsupported_keys(model.current()) | _unexposed_platform_keys()
+        desired = {k: v for k, v in self.normalize(desired).items()
+                   if k not in skip}
         actual = self.read_state()
 
         # Everything except the EC-backed settings needs uniwill-laptop bound.
@@ -661,7 +720,9 @@ class Hardware:
         """
         if actual is None:
             actual = self.read_state()
-        desired = self.normalize(desired)
+        skip = unsupported_keys(model.current()) | _unexposed_platform_keys()
+        desired = {k: v for k, v in self.normalize(desired).items()
+                   if k not in skip}
         # The same keys apply() refuses to act on. Reporting drift that no
         # write will ever clear is how a banner becomes furniture, and then
         # stops being read when it matters.

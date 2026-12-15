@@ -34,10 +34,25 @@ BOARD="unknown"
 for f in board_name product_name product_sku; do
   V="$(cat "/sys/class/dmi/id/$f" 2>/dev/null || true)"
   [[ "$BOARD" == unknown && -n "$V" ]] && BOARD="$V"
-  if [[ "$V" == HYDROC-16* ]]; then BOARD="$V"; MATCHED=1; break; fi
+  if [[ "${V^^}" == HYDROC-16* ]]; then
+    BOARD="$V"; MATCHED=1
+    # Keep looking for the generation: on the G2 board_name is a bare
+    # "HYDROC-16" and only product_name/product_sku say "G2".
+    [[ "${V^^}" =~ (^|[^A-Z0-9])G([0-9]+)($|[^A-Z0-9]) ]] && GEN="G${BASH_REMATCH[2]}"
+  fi
 done
-if [[ "$VENDOR" == "ELUKTRONICS" && -n "${MATCHED:-}" ]]; then
-  c_ok "$VENDOR / $BOARD"
+# The vendor by its first word, case-blind: "ELUKTRONICS" on the G1,
+# "Eluktronics Inc." on the G2. Anything else is a different brand.
+VENDOR_UP="${VENDOR^^}"
+if [[ "${VENDOR_UP%% *}" == "ELUKTRONICS" && -n "${MATCHED:-}" ]]; then
+  c_ok "$VENDOR / $BOARD${GEN:+ ($GEN)}"
+  if [[ "${GEN:-}" == "G2" ]]; then
+    # Same EC interface, different register map (hydroc/model.py). The
+    # daemon reads the EC on a G2 but writes nothing to it until each
+    # control has been verified on one.
+    c_warn "HYDROC-16 G2: EC controls (power limits, fans, modes) are
+       read-only on this generation for now."
+  fi
 elif [[ "${HYDROC_ASSUME_SUPPORTED:-}" == "1" ]]; then
   # Same escape hatch as the daemon, and just as loud. For blank DMI after a
   # firmware flash -- not for another chassis.
@@ -46,7 +61,8 @@ elif [[ "${HYDROC_ASSUME_SUPPORTED:-}" == "1" ]]; then
        register map is specific to this chassis."
 else
   c_bad "$VENDOR / $BOARD"
-  die "HydroControl is only validated on the Eluktronics HYDROC-16 G1.
+  die "HydroControl is only validated on the Eluktronics HYDROC-16 G1
+       (and the G2, with its EC controls read-only).
        Its EC register map is specific to this chassis — running it elsewhere
        could write unknown values to your embedded controller. Not proceeding.
        If you have just flashed firmware, the DMI strings may need re-stamping

@@ -10,7 +10,12 @@ So a legitimate vendor firmware update could have left the daemon refusing to
 run on the machine it was written for, with a message saying it was the wrong
 model. Any of the three identifiers now satisfies it.
 
-What must NOT change: sys_vendor still has to be ELUKTRONICS. The guard exists
+The G2 stamps the vendor as "Eluktronics Inc." and its board name carries no
+generation, so the vendor is matched on its first word and the generation is
+read from product_name/product_sku -- a G2 is accepted, and told that its EC
+controls are read-only.
+
+What must NOT change: sys_vendor still has to be Eluktronics. The guard exists
 because EC register layouts differ between chassis, and writing HYDROC-16
 addresses elsewhere could set anything at all.
 """
@@ -70,6 +75,35 @@ class GuardTest(unittest.TestCase):
             sys_vendor="ELUKTRONICS", board_name="", product_name="",
             product_sku="HYDROC-16 G1"))
 
+    def test_the_g2_as_it_ships_is_accepted(self):
+        self.assertTrue(supported(
+            sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
+            product_name="HYDROC-16 G2", product_sku="HYDROC-16 G2"))
+
+    def test_the_g2_is_told_its_ec_is_read_only(self):
+        d = row(sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
+                product_name="HYDROC-16 G2",
+                product_sku="HYDROC-16 G2")["detail"]
+        self.assertIn("HYDROC-16 G2", d)
+        self.assertIn("read-only", d)
+
+    def test_the_g1_detail_is_unchanged(self):
+        d = row(sys_vendor="ELUKTRONICS",
+                board_name="HYDROC-16 powered by premamod.com",
+                product_name="HYDROC-16", product_sku="HYDROC-16 G1")["detail"]
+        self.assertEqual(d, "ELUKTRONICS / HYDROC-16 G1")
+
+    def test_no_generation_in_dmi_defers_to_the_ec(self):
+        r = row(sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
+                product_name="", product_sku="")
+        self.assertTrue(r["ok"])
+        self.assertIn("PROJECT_ID", r["detail"])
+
+    def test_a_vendor_that_only_starts_with_the_name_is_refused(self):
+        self.assertFalse(supported(
+            sys_vendor="EluktronicsX", board_name="HYDROC-16",
+            product_name="HYDROC-16 G2", product_sku="HYDROC-16 G2"))
+
     def test_another_vendor_is_still_refused(self):
         """The hard stop. Same chassis family, different brand, different EC
         stamping -- this is what the guard is for."""
@@ -101,7 +135,13 @@ class InstallerAgreesTest(unittest.TestCase):
             self.assertIn(f, self.src)
 
     def test_it_still_requires_the_vendor(self):
-        self.assertIn('"$VENDOR" == "ELUKTRONICS"', self.src)
+        # First word, upper-cased: "ELUKTRONICS" (G1), "Eluktronics Inc." (G2).
+        self.assertIn('VENDOR_UP="${VENDOR^^}"', self.src)
+        self.assertIn('"${VENDOR_UP%% *}" == "ELUKTRONICS"', self.src)
+
+    def test_it_warns_a_g2_that_the_ec_is_read_only(self):
+        self.assertIn('"${GEN:-}" == "G2"', self.src)
+        self.assertIn("read-only", self.src)
 
     def test_it_mentions_re_stamping(self):
         """Otherwise the failure after a firmware flash reads as 'wrong

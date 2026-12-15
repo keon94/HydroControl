@@ -844,6 +844,8 @@ PluginComponent {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "Change"
                             variant: "tonal"
+                            // Read-only on a model where switching is unverified.
+                            visible: root.gpu.writable !== false
                             onClicked: {
                                 Quickshell.execDetached(["hydrocontrol"]);
                                 if (pop.closePopout)

@@ -2769,6 +2769,36 @@ static struct uniwill_device_descriptor hydroc16g1_descriptor __initdata = {
 	 */
 };
 
+/*
+ * The HYDROC-16 G2 (AMD, EC PROJECT_ID 0x1A) is the X6FR5 board TUXEDO ships
+ * as the Stellaris 16 Gen7 AMD, so this starts from that board's feature set
+ * and departs from it only on evidence:
+ *
+ *  - BATTERY_CHARGE_MODES and AC_AUTO_BOOT are added. The vendor's Windows
+ *    tool, proven on a G2, drives 0x07A6 bits 5:4 with the same values this
+ *    driver writes (0x08/0x18/0x28 = 100/80/60 %), and 0x0726 bit 3.
+ *
+ *  - NVIDIA_CTGP_CONTROL is left out for now. Claiming it makes probe write
+ *    the cTGP, TPP and Dynamic Boost offsets (0x0744..0x0746) and set their
+ *    enables in 0x0743 unconditionally, and what the G2's firmware holds
+ *    there for its RTX 5090 has not been read yet. Overwriting a GPU power
+ *    budget on module load, unmeasured, is not a default.
+ *
+ *  - Not BATTERY_CHARGE_LIMIT, TOUCHPAD_TOGGLE or USB_POWERSHARE: the
+ *    threshold register is not effective on this EC family, and the other
+ *    two are unverified on the G2.
+ */
+static struct uniwill_device_descriptor hydroc16g2_descriptor __initdata = {
+	.features = UNIWILL_FEATURE_FN_LOCK |
+		    UNIWILL_FEATURE_SUPER_KEY |
+		    UNIWILL_FEATURE_BATTERY_CHARGE_MODES |
+		    UNIWILL_FEATURE_CPU_TEMP |
+		    UNIWILL_FEATURE_GPU_TEMP |
+		    UNIWILL_FEATURE_PRIMARY_FAN |
+		    UNIWILL_FEATURE_SECONDARY_FAN |
+		    UNIWILL_FEATURE_AC_AUTO_BOOT,
+};
+
 static const struct dmi_system_id uniwill_dmi_table[] __initconst = {
 	{
 		.ident = "Eluktronics HYDROC-16 G1",
@@ -2777,6 +2807,20 @@ static const struct dmi_system_id uniwill_dmi_table[] __initconst = {
 			DMI_EXACT_MATCH(DMI_BOARD_NAME, "HYDROC-16 powered by premamod.com"),
 		},
 		.driver_data = &hydroc16g1_descriptor,
+	},
+	{
+		/*
+		 * board_name is a bare "HYDROC-16" on the G2, so the product name
+		 * carries the generation. The vendor string is "Eluktronics Inc."
+		 * -- not the G1's "ELUKTRONICS", and DMI_MATCH is case-sensitive,
+		 * so neither entry can match the other machine.
+		 */
+		.ident = "Eluktronics HYDROC-16 G2",
+		.matches = {
+			DMI_MATCH(DMI_SYS_VENDOR, "Eluktronics"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "HYDROC-16 G2"),
+		},
+		.driver_data = &hydroc16g2_descriptor,
 	},
 	{
 		.ident = "AiStone X4SP4NAL",

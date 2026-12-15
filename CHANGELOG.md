@@ -1,5 +1,51 @@
 # Changelog
 
+## Unreleased
+
+### HYDROC-16 G2, read-only
+
+HydroControl now knows there are two HYDROC-16s. The G2 (AMD Ryzen 9 9955HX3D,
+RTX 5090) shares the G1's name, its ITE EC and its ACPI accessors, but not its
+register map, so it is accepted but not yet controlled:
+
+- **Which machine is told apart.** `hydroc/model.py` identifies the
+  generation from DMI (the G2 stamps "Eluktronics Inc." and puts "G2" in
+  product name and SKU) and from the EC's own PROJECT_ID at `0x0740` (0x19
+  on the G1, 0x1A on the G2). If the two disagree, or the EC reports a
+  project this code has never seen, nothing is written.
+- **The EC is read-only on a G2.** `EC.write()` itself refuses any register
+  a model has not had verified, before acpi_call is touched, so no code path
+  can write an unmeasured address. On the G1 nothing changes. Power limits,
+  fan curves, performance modes and the custom-profile latch are left out of
+  apply and drift on the G2, and the UI says why with a single banner.
+- **No CPU temperature limit on the G2.** `0x0786` is the TCC offset on the
+  Intel G1, and a fan PWM default on the G2: writing a TCC value there has
+  been reported to pin the machine at 20 W. It is neither read as a
+  temperature limit nor written.
+- **GPU mode switches on the G2.** It lives in `OemMagicVariable[0x62]`
+  (0 Hybrid, 1 dGPU, 2 iGPU), and a write only sticks after `OemMagicDoor`
+  is set to `0x01`. The vendor's Windows tool also writes the EC's copy at
+  `0x072A`; HydroControl does not need to. Measured: with only the firmware
+  byte changed from dGPU to Hybrid, the machine booted in Hybrid and the
+  BIOS set `0x072A` to match. Both GPUs stay on the PCI bus in dGPU-only
+  mode, so a pending reboot is judged by which GPU drives the internal
+  panel. The door is written, never created. Only Hybrid and dGPU-only are
+  offered: the G2 BIOS menu has no iGPU-only setting, so it could not undo
+  that mode. If iGPU-only was set elsewhere, it is shown, and you can switch
+  out of it.
+- **Kernel module.** There's a new DMI entry for the G2: fn lock, super key,
+  temperatures, fans, battery charge modes and AC auto-boot. Not cTGP: claiming it
+  makes the driver overwrite the GPU's power offsets on load, and the G2's
+  values there have not been read yet.
+- Doctor, the desktop app and `install.sh` accept the G2 and still refuse
+  every other chassis, including other Eluktronics models.
+- A setting the bound driver does not expose (the G2 has no touchpad toggle
+  or USB powershare attribute) is skipped instead of failing every apply.
+- `compat_probe.py` checked for the `INOU0000:00` directory, which exists
+  whether or not a driver is bound. It now checks the driver symlink, names
+  the driver, reports the detected model, and reads the registers the next G2
+  decisions depend on.
+
 ## [0.9.11] — 2026-11-26
 
 ### CPU temperature limit

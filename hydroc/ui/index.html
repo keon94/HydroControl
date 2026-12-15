@@ -727,6 +727,15 @@ function renderBanners(){
     h+=`<div class="banner warn"><div style="flex:1"><b>EC unavailable — ${esc(S.status.ec_error||'')}</b>
       CPU power limits cannot be read or written. Everything else works.</div></div>`;
   }
+  // A model whose EC map is not verified (hydroc/model.py): the daemon reads
+  // it but writes nothing, so controls that would write it do nothing. Say so
+  // once, here, rather than letting each one look broken.
+  const md=S.status.model;
+  if(md&&md.ec_writes==='none'&&!S.status.offline){
+    h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: EC controls are read-only.</b>
+      Power limits, fan curves and performance modes are shown but not written until each is
+      verified on this model.${md.why?`<div class="drift">${esc(md.why)}</div>`:''}</div></div>`;
+  }
   const dk=Object.keys(S.drift||{});
   if(dk.length){
     h+=`<div class="banner warn"><div style="flex:1">
@@ -1191,8 +1200,9 @@ function gpuCard(){
     <div class="lbl">${esc(g.note)}</div>
     ${g.reboot_pending?`<div class="lbl" style="color:var(--color-warn)">
       A change has been written but not applied — reboot to take effect.</div>`:''}
-    <div class="seg" id="gpumode" style="align-self:flex-start;margin-top:var(--space-3)">
-      ${g.modes.map(m=>`<button data-v="${m.id}" aria-pressed="${g.mode===m.id}">${esc(m.label)}</button>`).join('')}</div>
+    ${g.writable===false?`<div class="lbl" style="margin-top:var(--space-3)">${esc(g.why_read_only||'read-only on this model')}</div>`
+    :`<div class="seg" id="gpumode" style="align-self:flex-start;margin-top:var(--space-3)">
+      ${g.modes.map(m=>`<button data-v="${m.id}" aria-pressed="${g.mode===m.id}">${esc(m.label)}</button>`).join('')}</div>`}
     ${S.gpuMsg?`<div class="lbl" style="margin-top:var(--space-2);color:${
       S.gpuMsg.bad?'var(--color-danger)':'var(--color-accent)'}">${esc(S.gpuMsg.text)}</div>`:''}
     ${pend?`<div class="card" style="margin-top:var(--space-3);border-color:var(--color-warn)">

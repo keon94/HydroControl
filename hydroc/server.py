@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .cli import (PROFILE_PATHS, REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD,
                   diagnose, load_profile, save_profile)
 from .hardware import Hardware
-from . import fancurve, found, gpumode, presets, rgb
+from . import fancurve, found, gpumode, model, presets, rgb
 from . import nativemode
 from . import apitoken, batterylight, colorprofile, displayd, lockkeys, powersaver
 from .hotkeys import ProfileButton
@@ -950,7 +950,12 @@ def main() -> int:
         # temperatures, and the EC would keep running whatever we last wrote.
         # Firmware control is the safe resting state, and this is cheap.
         try:
-            if fancurve.is_enabled(_hw.ec):
+            # Only where we can have set a curve. On a model without the fan
+            # feature the enable bit may be the firmware's own (on the G2,
+            # Windows tools set 0x07C6 bit 2 at start-up), and is not ours
+            # to clear.
+            if (model.current().allows("fan_curve")
+                    and fancurve.is_enabled(_hw.ec)):
                 print("returning fans to firmware control")
                 fancurve.disable(_hw.ec)
         except Exception:                                  # noqa: BLE001

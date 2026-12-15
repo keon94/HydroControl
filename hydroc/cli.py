@@ -17,7 +17,7 @@ import json
 import os
 import sys
 
-from . import found
+from . import found, model
 from .hardware import Hardware
 
 PROFILE_PATHS = ["/etc/hydroc/profile.json",
@@ -171,27 +171,44 @@ def diagnose(hw) -> list[dict]:
     # have refused to run the daemon on its own machine.
     #
     # Any of the three identifying fields will do. sys_vendor still has to be
-    # ELUKTRONICS, so this does not open the guard to another chassis -- the
-    # hard stop it exists for is unchanged.
+    # Eluktronics, so this does not open the guard to another chassis -- the
+    # hard stop it exists for is unchanged. The vendor is matched on its
+    # first word: the G1 says "ELUKTRONICS", the G2 "Eluktronics Inc.".
+    #
+    # Which generation it is matters as much as whether it is a HYDROC-16:
+    # the G2 shares the name and the EC interface but not the register map
+    # (hydroc/model.py), so it is accepted with its EC controls read-only.
+    # DMI names the generation in product_name/product_sku; where it does
+    # not, the daemon asks the EC (PROJECT_ID at 0x0740) before writing.
     vendor = _first_line("/sys/class/dmi/id/sys_vendor")
     ids = {f: _first_line(f"/sys/class/dmi/id/{f}")
            for f in ("board_name", "product_name", "product_sku")}
-    named = [v for v in ids.values() if v.startswith("HYDROC-16")]
-    matched = vendor == "ELUKTRONICS" and bool(named)
+    named = [v for v in ids.values() if v.upper().startswith("HYDROC-16")]
+    matched = model.vendor_ok(vendor) and bool(named)
+    gen, _ = model.from_dmi(read=lambda f: _first_line(f"/sys/class/dmi/id/{f}"))
 
     # An escape hatch for the one case the three fields cannot cover: DMI
     # comes back blank after a firmware flash and has not been stamped yet.
     # Deliberately an environment variable and not a default -- the guard
     # must not open on its own, because "ELUKTRONICS" alone also describes
     # the owner's Mech 15 G3R, a different chassis with a different EC map.
+    # It does not choose a register map: the daemon still identifies the
+    # machine from the EC, and writes nothing to one it does not recognise.
     #
     # It stays visible when used. A check that reads as a clean pass while an
     # override is holding it up is how someone later believes the hardware was
     # verified when it was asserted.
     override = os.environ.get("HYDROC_ASSUME_SUPPORTED") == "1"
     supported = matched or override
-    shown = named[0] if named else (ids["board_name"] or "unknown")
-    if matched:
+    shown = ((gen.name if gen else None) or (named[0] if named else None)
+             or ids["board_name"] or "unknown")
+    if matched and gen is model.G2:
+        detail = (f"{vendor} / {shown} — EC controls are read-only on the G2 "
+                  f"until each is verified on one")
+    elif matched and gen is None:
+        detail = (f"{vendor} / {shown} — generation not in DMI; the EC's "
+                  f"PROJECT_ID decides before anything is written")
+    elif matched:
         detail = f"{vendor} / {shown}"
     elif override:
         detail = (f"{vendor} / {shown} — NOT identified as a HYDROC-16; "
@@ -200,11 +217,12 @@ def diagnose(hw) -> list[dict]:
         detail = f"this is {vendor} / {shown}"
     add("supported model", supported, detail,
         None if supported else
-        "HydroControl is only validated on the Eluktronics HYDROC-16 G1. EC "
-        "register layouts differ between chassis; do not run it here. If you "
-        "have just flashed firmware and DMI is blank, re-stamp it with the "
-        "vendor's DMI tool, or set HYDROC_ASSUME_SUPPORTED=1 if you are "
-        "certain this is the right machine.")
+        "HydroControl is only validated on the Eluktronics HYDROC-16 G1 "
+        "(and the G2, read-only). EC register layouts differ between "
+        "chassis; do not run it here. If you have just flashed firmware and "
+        "DMI is blank, re-stamp it with the vendor's DMI tool, or set "
+        "HYDROC_ASSUME_SUPPORTED=1 if you are certain this is the right "
+        "machine.")
 
     # 2. kernel module built for the RUNNING kernel
     running = os.uname().release

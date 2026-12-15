@@ -28,6 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hydroc.ec import EC, ECUnavailable      # noqa: E402
 
 SINGLES = [
+    (0x0740, "PROJECT_ID   (0x19 = HYDROC-16 G1, 0x1A = G2)", {}),
+    (0x072A, "GPU_STATUS   (G2 mux mirror: 0 hybrid, 1 dGPU, 2 iGPU)", {}),
     (0x0741, "AP_OEM", {0: "ENABLE_MANUAL_CTRL  <-- host-in-control master flag",
                         3: "ITE_KBD_EFFECT_REACTIVE", 5: "FAN_ABNORMAL"}),
     (0x0727, "custom profile", {6: "custom-profile latch", 7: "double-PL4"}),
