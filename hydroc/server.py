@@ -187,11 +187,15 @@ def _on_profile_button() -> None:
     button does under Windows -- and the LED follows it, which it never could
     before: every preset arms the custom latch, and the EC drives the LED
     white for the whole time that bit is up. `button_cycle: "presets"` in the
-    profile keeps the old behaviour.
+    profile keeps the old behaviour -- where presets can be written at all.
+    A model without the custom profile (the G2) cycles modes whatever the
+    setting says: a preset there is refused, and a press that does nothing
+    is the bug this function exists to fix.
     """
     state = _hw.read_state()
     profile, _ = load_profile()
-    if profile.get("button_cycle") == "presets":
+    if (profile.get("button_cycle") == "presets"
+            and model.current().allows("custom_profile")):
         apply_preset(presets.next_in_cycle(presets.match(state)))
     else:
         # Mode only: the button cycles modes, and carrying boost here would

@@ -47,7 +47,7 @@ white throughout. See [DESIGN.md](DESIGN.md) §3.7.
 
 ## Requirements
 
-- An **Eluktronics HYDROC-16 G1**, or a **G2** (EC controls read-only for now).
+- An **Eluktronics HYDROC-16 G1**, or a **G2** (performance modes and GPU mode; the other EC controls are read-only for now).
   The installer checks DMI and stops otherwise.
 - A recent kernel (≥ 6.10) with matching headers, `gcc`, `make`, `dkms`
 - `python3` ≥ 3.10

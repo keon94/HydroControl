@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### HYDROC-16 G2: its own performance modes
+
+The G2's three modes now switch from HydroControl, and the Performance button
+cycles them as it does under Windows. Measured on a G2 before anything was
+unlocked, with local probes that only read the EC, then reversible
+single-register writes, then a load test in each mode:
+
+- **One write is the whole switch.** The firmware's own button cycle changes
+  `0x0751` and fills in five registers itself. A single write of `0x30`,
+  `0x20` or `0xA0` with the driver loaded does exactly what a press does,
+  LED included. Nothing of the G1 sequence (fan tables, latch, power limits)
+  or of UCU's longer one is written.
+- **They are real limits.** Under the same all-core load: Beast (purple)
+  145 W sustained, Balanced (blue) 85 W, Office (green) 45 W.
+- **Checked, not assumed.** After the write, the firmware's own mode record
+  (`0x07E8`) must follow within 2 s, or the change is reported as failed.
+- `0x0751` is the only EC register writable on the G2. **Fan boost** (bit 6
+  of it) is now its own feature and stays off there, unmeasured; the desktop
+  app hides its switch. Presets, power limits and fan curves stay read-only,
+  and the banner now says exactly that.
+- `hydroc/nativemode.py` keeps a layout per model, as `gpumode.py` does: what
+  each mode writes, which values read as which mode (only those the firmware
+  was seen to use), and the button order, which on the G2 is the firmware's:
+  Beast, Balanced, Office.
+- With presets unwritable, the button cycles modes on the G2 even where the
+  profile says `button_cycle: presets`.
+
 ### The installer is Python: `make install`, `make check`, `make repair`
 
 `install.sh` is gone. The Makefile at the root hands off to the `install/`

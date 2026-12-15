@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """What Hardware does differently on a G2: less, and quietly.
 
-The G2's EC is read-only to this code until each control is measured on one.
+The G2's EC is read-only to this code until each control is measured on one;
+so far that is the performance mode in 0x0751 and nothing else.
 A saved profile still carries G1 keys -- the built-in default has PL1 75 W --
 so those keys must be dropped, not attempted, and not reported as drift a
 write could never clear.
@@ -43,16 +44,23 @@ class G2Test(unittest.TestCase):
         model.pin(model.G2)
         self.addCleanup(model.pin, model.G1)
 
-    def test_apply_writes_nothing_to_the_ec(self):
+    def test_apply_writes_only_the_mode(self):
         stub = _Stub(G2_ACTUAL)
         with mock.patch.object(hardware.nativemode, "apply") as nm, \
              mock.patch.object(hardware.fancurve, "disable") as fd:
             changes = Hardware.apply(stub, dict(G1_PROFILE, native_mode="beast"))
-        self.assertEqual(changes, [])
+        self.assertEqual([c.setting for c in changes], ["native_mode"])
         for name in ("set_custom_profile", "set_power_limit", "set_tcc_offset"):
             getattr(stub.ec, name).assert_not_called()
-        nm.assert_not_called()
+        nm.assert_called_once_with(stub.ec, "beast", boost=False)
         fd.assert_not_called()
+
+    def test_g1_keys_alone_write_nothing(self):
+        stub = _Stub(G2_ACTUAL)
+        with mock.patch.object(hardware.nativemode, "apply") as nm:
+            changes = Hardware.apply(stub, dict(G1_PROFILE))
+        self.assertEqual(changes, [])
+        nm.assert_not_called()
 
     def test_driver_backed_settings_still_apply(self):
         stub = _Stub({"fn_lock": False})
@@ -90,9 +98,11 @@ class G2Test(unittest.TestCase):
         for k in ("cpu_tcc_enable", "cpu_tcc_offset", "cpu_tcc_applied",
                   "cpu_tjmax"):
             self.assertNotIn(k, state)
-        # Nor the G1 reading of the mode and latch: the G2 boots latched,
-        # which a G1 reading would call "Custom".
-        for k in ("native_mode", "fan_boost", "custom_profile"):
+        # The mode is reported, but not the G1 latch or fan boost: the G2
+        # boots with 0x0727 = 0x40 at times, which a G1 reading would call
+        # "Custom", and boost is not measured on it.
+        self.assertEqual(state["native_mode"], "balanced")
+        for k in ("fan_boost", "custom_profile"):
             self.assertNotIn(k, state)
         # The live limits are reported as read.
         self.assertIn("cpu_pl1_live", state)

@@ -58,7 +58,10 @@ failure by being called in the wrong order.
 
 from __future__ import annotations
 
-from . import fancurve
+import time
+from dataclasses import dataclass
+
+from . import fancurve, model
 
 REG_FAN_MODE = 0x0751           # performance mode; NOT only the manual-fan bits
 BIT_FAN_BOOST = 0x40            # ORs into any mode
@@ -150,6 +153,72 @@ MODES = {
 CYCLE = ["office", "balanced", "beast"]
 
 
+@dataclass(frozen=True)
+class Layout:
+    """How one model spells its modes in 0x0751, and how it switches them."""
+    key: str
+    writes: dict            # mode -> the byte written to 0x0751
+    reads: dict             # (0x0751 & mask) -> mode; anything else is None
+    mask: int
+    cycle: tuple            # the order the profile button walks
+    descs: dict             # mode -> one line for the UI
+    one_write: bool         # True: 0x0751 alone, the firmware does the rest
+
+
+G1 = Layout(
+    key="g1",
+    writes={k: v["value"] for k, v in MODES.items()},
+    reads={v["value"]: k for k, v in MODES.items()},
+    mask=MODE_MASK, cycle=tuple(CYCLE),
+    descs={k: v["desc"] for k, v in MODES.items()},
+    one_write=False)
+
+# THE G2 (measured on one, 2026-12-15)
+#
+# The firmware's own button cycle (driver unloaded) moves 0x0751 through
+# 0x00/0x20 -> 0xA0 -> 0x10/0x30 and fills in five registers itself, 0x07E8
+# among them, and touches nothing else -- not the latch, not the power
+# limits, none of what UCU's longer sequence writes. With the driver loaded,
+# ONE write of 0x20, 0xA0 or 0x30 does exactly what a press does, LED
+# included. Bit 5 makes no difference to anything the firmware fills in;
+# these are the values its own cycle settles on.
+#
+# Bit 7 is not the G1's fan-stopping bit here: the firmware sets it for
+# Office itself, and the fans ran throughout a 20 s hold after writing it.
+# So none of the G1's Office precondition applies, and no fan table is
+# written -- the G2's tables have not been read, let alone matched.
+#
+# Under the same all-core load the modes hold 45 / 85 / 145 W sustained
+# (~157 W for the first seconds in Beast). The limits live in the SMU and
+# the firmware moves them; nothing here writes one.
+G2 = Layout(
+    key="g2",
+    writes={"beast": 0x30, "balanced": 0x20, "office": 0xA0},
+    reads={0x00: "balanced", 0x20: "balanced",
+           0x10: "beast", 0x30: "beast",
+           0xA0: "office"},
+    mask=0xFF,                       # only exact values the firmware used
+    cycle=("beast", "balanced", "office"),
+    descs={"beast": "The machine's own top mode: 145 W sustained, purple LED.",
+           "balanced": "The machine's own middle mode: 85 W, blue LED.",
+           "office": "The machine's own quiet mode: 45 W, green LED."},
+    one_write=True)
+
+LAYOUTS = {"g1": G1, "g2": G2}
+
+# The firmware's own record of the mode on the G2: bits 7 and 4 follow
+# 0x0751's within half a second of a write it accepts.
+G2_MODE_STATE = 0x07E8
+G2_MODE_BITS = 0x90
+G2_FOLLOW_S = 2.0
+
+
+def layout() -> Layout:
+    """This machine's layout. The G1's where no other is known -- a model
+    without native_mode never reaches a write anyway."""
+    return LAYOUTS.get(model.current().key, G1)
+
+
 def next_in_cycle(current: str | None) -> str:
     """Advance the profile button. Anything else starts the cycle over.
 
@@ -159,15 +228,17 @@ def next_in_cycle(current: str | None) -> str:
     on others; this skips it, because Custom here means one of several presets
     and "which one" has no answer the button could give.
     """
-    if current not in CYCLE:
-        return CYCLE[0]
-    return CYCLE[(CYCLE.index(current) + 1) % len(CYCLE)]
+    cycle = layout().cycle
+    if current not in cycle:
+        return cycle[0]
+    return cycle[(cycle.index(current) + 1) % len(cycle)]
 
 
 def describe() -> list[dict]:
     """Mode list for the UI, in cycle order, with the EC's own limits."""
-    return [{"id": k, "name": MODES[k]["name"], "desc": MODES[k]["desc"],
-             "value": MODES[k]["value"]} for k in CYCLE]
+    lay = layout()
+    return [{"id": k, "name": MODES[k]["name"], "desc": lay.descs[k],
+             "value": lay.writes[k]} for k in lay.cycle]
 
 
 class NativeModeError(RuntimeError):
@@ -176,16 +247,19 @@ class NativeModeError(RuntimeError):
 
 def decode(value: int) -> str | None:
     """`0x0751` -> mode name, ignoring the boost bit. None if unrecognised."""
-    v = value & MODE_MASK
-    for name, spec in MODES.items():
-        if spec["value"] == v:
-            return name
-    return None
+    lay = layout()
+    return lay.reads.get(value & lay.mask)
 
 
 def current(ec) -> dict:
     """What the hardware is in right now. Never inferred from stored intent."""
     raw = ec.read(REG_FAN_MODE)
+    if layout().one_write:
+        # No latch reading: on the G2 0x0727 changes between boots with
+        # nothing writing it, and is not known to mean Custom there. Boost
+        # is not decoded either -- unmeasured, and decode() rejects it.
+        return {"raw": raw, "mode": decode(raw), "boost": False,
+                "custom_latched": False}
     return {
         "raw": raw,
         "mode": decode(raw),
@@ -258,6 +332,9 @@ def apply(ec, mode: str, *, boost: bool = False, curve: bool = True,
     spec = MODES.get(mode)
     if spec is None:
         raise NativeModeError(f"unknown mode {mode!r}")
+    lay = layout()
+    if lay.one_write:
+        return _apply_one_write(ec, mode, boost, lay)
 
     if curve:
         fancurve.apply_curves(ec, CURVES[mode]["cpu"], CURVES[mode]["gpu"])
@@ -279,3 +356,30 @@ def apply(ec, mode: str, *, boost: bool = False, curve: bool = True,
 
     value = spec["value"] | (BIT_FAN_BOOST if boost else 0)
     ec.write_verify(REG_FAN_MODE, value)
+
+
+def _apply_one_write(ec, mode: str, boost: bool, lay: Layout) -> None:
+    """The G2: write the mode, then wait for the firmware to take it.
+
+    Verified against the firmware's own mode record, not just the read-back
+    of 0x0751: a byte the EC stores but does not act on reads back fine. The
+    measurements were all taken with 0x0727 = 0x00, and some boots leave it
+    at 0x40; if the firmware does not follow there, this says so rather than
+    reporting a mode that is not in force.
+    """
+    if boost:
+        raise NativeModeError(
+            "fan boost (0x0751 bit 6) has not been measured on this model")
+    value = lay.writes[mode]
+    ec.write_verify(REG_FAN_MODE, value)
+    end = time.monotonic() + G2_FOLLOW_S
+    while True:
+        got = ec.read(G2_MODE_STATE)
+        if got & G2_MODE_BITS == value & G2_MODE_BITS:
+            return
+        if time.monotonic() >= end:
+            raise NativeModeError(
+                f"wrote 0x0751 = 0x{value:02X} ({MODES[mode]['name']}) but the "
+                f"firmware did not take it: 0x{G2_MODE_STATE:04X} still reads "
+                f"0x{got:02X} after {G2_FOLLOW_S:.0f} s")
+        time.sleep(0.1)

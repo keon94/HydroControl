@@ -67,7 +67,8 @@ class Model:
 # toggles, cTGP) are not listed: uniwill-laptop decides those from its own DMI
 # table, and a file it does not expose is simply absent.
 EC_FEATURES = frozenset({
-    "native_mode",       # 0x0751 mode + 0x07C6/fan tables, and fan boost
+    "native_mode",       # 0x0751 mode (+ 0x07C6/fan tables on the G1)
+    "fan_boost",         # 0x0751 bit 6
     "custom_profile",    # 0x0727 bit 6
     "power_limits",      # 0x0783..0x0785
     "tcc_offset",        # 0x0786 -- Intel TCC on the G1 only
@@ -81,17 +82,23 @@ G1 = Model(
     features=EC_FEATURES | {"gpu_mode"},
     ec_writable=None)
 
-# Nothing is writable yet: none of it has been measured on a G2. The GPU
-# mode has its own layout (gpumode.G2) and is not an EC control: the BIOS
-# acts on the NVRAM byte alone and rewrites the EC mirror at 0x072A itself
-# at POST (measured 2026-12-15: NVRAM-only write dGPU -> Hybrid, EC left at
-# 0x01, rebooted into Hybrid with 0x072A = 0x00). So switching it needs no
-# EC write, and the EC allow-list stays empty.
+# One EC register is writable, and each entry here is a measurement:
+#
+#   gpu_mode     Its own layout (gpumode.G2), not an EC control: the BIOS
+#                acts on the NVRAM byte alone and rewrites the EC mirror at
+#                0x072A itself at POST (measured 2026-12-15: NVRAM-only write
+#                dGPU -> Hybrid, EC left at 0x01, rebooted into Hybrid with
+#                0x072A = 0x00). No EC write.
+#   native_mode  0x0751, one write per mode (nativemode.G2; measured
+#                2026-12-15: the firmware followed each of 0x20, 0xA0, 0x30
+#                exactly as on a button press, and the modes hold 45 / 85 /
+#                145 W). Fan boost, bit 6 of the same register, is not
+#                measured and stays off.
 G2 = Model(
     key="g2", name="HYDROC-16 G2", project_id=0x1A, cpu="amd",
     gpu_mode="oem_magic",
-    features=frozenset({"gpu_mode"}),
-    ec_writable=frozenset())
+    features=frozenset({"gpu_mode", "native_mode"}),
+    ec_writable=frozenset({0x0751}))
 
 UNKNOWN = Model(key="unknown", name="unidentified machine", project_id=None,
                 cpu=None, gpu_mode=None)

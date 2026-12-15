@@ -735,6 +735,12 @@ function renderBanners(){
     h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: EC controls are read-only.</b>
       Power limits, fan curves and performance modes are shown but not written until each is
       verified on this model.${md.why?`<div class="drift">${esc(md.why)}</div>`:''}</div></div>`;
+  }else if(md&&Array.isArray(md.ec_writes)&&!S.status.offline){
+    // Partly unlocked (the G2: its own performance modes only). Presets and
+    // the controls below them are still shown, and still not written.
+    h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: only the machine's own modes are written.</b>
+      Presets, power limits, fan curves and fan boost are shown but not written until each is
+      verified on this model.</div></div>`;
   }
   const dk=Object.keys(S.drift||{});
   if(dk.length){
@@ -1282,6 +1288,10 @@ function vPerf(){
   const natM=S.native.find(m=>m.id===nat)||{};
   const pre=S.presets.find(p=>p.id===S.activePreset)||{};
   const cyc=S.buttonCycle==='presets'?'presets':'native';
+  // Fan boost is its own feature: the G2 has the modes but not a measured
+  // boost, and a switch the server drops would look like it works.
+  const feats=(S.status.model||{}).features;
+  const canBoost=!feats||feats.includes('fan_boost');
   return `<div class="card">
     <div class="row"><div class="kick">The machine's own modes</div>
       <span class="kv">${nat?esc(natM.name||nat):'not in use'}</span></div>
@@ -1290,14 +1300,14 @@ function vPerf(){
     <div class="lbl" style="margin-top:var(--space-2)">${nat
       ? esc(natM.desc||'')
       : 'Hands power limits and fan curves to the EC, releasing your presets below.'}</div>
-    <div class="row" style="margin-top:var(--space-3)${nat?'':';opacity:.5'}">
+    ${canBoost?`<div class="row" style="margin-top:var(--space-3)${nat?'':';opacity:.5'}">
       <button class="sw" id="fanboost" aria-pressed="${!!S.state.fan_boost}"
         ${nat?'':'disabled'}><i></i></button>
       <div style="flex:1;line-height:1.25"><div style="font-size:13px">Fan boost</div>
         <div class="lbl" style="font-size:11px">${nat
           ? 'Runs the fans harder at the same temperature'
           : 'Belongs to the machine\'s own modes. Pick one above first.'}</div></div>
-    </div>
+    </div>`:''}
     <div class="lbl" id="nativemsg"></div>
   </div>
   <div class="card" style="margin-top:var(--space-4)${nat?';opacity:.72':''}">

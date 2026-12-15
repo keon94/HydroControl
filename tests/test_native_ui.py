@@ -62,6 +62,21 @@ class UIExposesNativeModesTest(unittest.TestCase):
         inferred from which button was clicked."""
         self.assertIn("S.nativeActive=pz.native_active", self.src)
 
+    def test_fan_boost_is_shown_only_where_the_model_has_it(self):
+        """The G2 switches modes but has no measured fan boost: a switch
+        that the server silently drops would look like it works."""
+        i = self.src.index('id="fanboost"')
+        body = self.src[self.src.index("function vPerf"):i]
+        self.assertIn("features", body)
+        self.assertIn("'fan_boost'", body)
+
+    def test_a_partly_writable_model_still_gets_a_banner(self):
+        """The read-only banner keyed on ec_writes === 'none'. Unlocking
+        the G2's mode register made that a list, and the banner vanished
+        while presets, power limits and fan curves stayed read-only."""
+        i = self.src.index("md.ec_writes==='none'")
+        self.assertIn("Array.isArray(md.ec_writes)", self.src[i - 400:i + 1200])
+
     def test_the_stale_claim_about_the_ec_is_gone(self):
         """The card used to say the EC has no performance modes of its own.
         It has three, it holds limits and fan curves for each, and that line

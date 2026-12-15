@@ -1,4 +1,8 @@
 __pycache__/
+
+# Local, non-production work: one-off probes, measurement scripts and their
+# results. Findings that matter are written into the code and CHANGELOG.
+tmp/
 *.pyc
 *.o
 *.ko

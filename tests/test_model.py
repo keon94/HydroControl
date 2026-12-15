@@ -113,10 +113,13 @@ class ProfileTest(unittest.TestCase):
         for f in model.EC_FEATURES | {"gpu_mode"}:
             self.assertTrue(model.G1.allows(f), f)
 
-    def test_g2_writes_nothing_to_the_ec_yet(self):
-        self.assertEqual(model.G2.ec_writable, frozenset())
-        for f in model.EC_FEATURES:
+    def test_g2_writes_only_the_mode_register(self):
+        # Measured 2026-12-15: one write of 0x0751 is a whole mode switch.
+        # Everything else waits for its own measurement.
+        self.assertEqual(model.G2.ec_writable, frozenset({0x0751}))
+        for f in model.EC_FEATURES - {"native_mode"}:
             self.assertFalse(model.G2.allows(f), f)
+        self.assertTrue(model.G2.allows("native_mode"))
 
     def test_g2_switches_the_gpu_mode_without_the_ec(self):
         # Measured: the BIOS acts on the NVRAM byte and resyncs 0x072A itself.

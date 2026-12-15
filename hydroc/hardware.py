@@ -48,7 +48,8 @@ NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
 # EC.write() refuses the registers behind them regardless; this is what keeps
 # that refusal from reading as a failure on every reconcile.
 FEATURE_KEYS = {
-    "native_mode": ("native_mode", "fan_boost"),
+    "native_mode": ("native_mode",),
+    "fan_boost": ("fan_boost",),
     "custom_profile": ("custom_profile",),
     "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4", "cpu_power_limit"),
     "tcc_offset": ("cpu_tcc_enable", "cpu_tcc_offset"),
@@ -414,15 +415,15 @@ class Hardware:
                 # armed, the EC treats the machine as Custom whatever 0x0751
                 # says, so reporting a mode name there would be a lie.
                 #
-                # G1 semantics, so only where they hold. On the G2 0x0727
-                # read 0x40 after one boot and 0x00 after the next, with
-                # nothing here writing it, and 0x0751 = 0x10 in both: a G1
-                # reading would have called the first "Custom" and the
-                # second "Beast", and neither is known to be true.
+                # The latch half is G1 semantics: on the G2 0x0727 read 0x40
+                # after one boot and 0x00 after the next, with nothing here
+                # writing it. nativemode.current() knows which layout it is
+                # reading and never reports the G2 as latched.
                 if m.allows("native_mode"):
                     nm = nativemode.current(self.ec)
                     state["native_mode"] = None if nm["custom_latched"] else nm["mode"]
-                    state["fan_boost"] = nm["boost"]
+                    if m.allows("fan_boost"):
+                        state["fan_boost"] = nm["boost"]
                 if m.allows("custom_profile"):
                     state["custom_profile"] = self.ec.custom_profile_enabled()
                 pl = self.ec.get_power_limits()

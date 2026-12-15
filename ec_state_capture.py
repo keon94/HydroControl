@@ -90,6 +90,8 @@ SINGLES = [
     (0x07B9, "CHARGE_CTRL threshold", {7: "CHARGE_CTRL_REACHED"}),
     (0x07C3, "ceiling master gate (== 4 arms it)", {}),
     (0x07D8, "balanced TCC"), (0x07D9, "office TCC"), (0x07DA, "beast TCC"),
+    (0x07E8, "G2: firmware's mode record (b7 Office, b4 Beast)",
+     {7: "office", 4: "beast"}),
 
     # --- the SBS block, named by uniwill-acpi.c ----------------------------
     # 0x0402:0x0403 and 0x0404:0x0405 are DESIGN capacity and FULL capacity
