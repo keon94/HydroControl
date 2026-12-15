@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### The installer is Python: `make install`, `make check`, `make repair`
+
+`install.sh` is gone. The Makefile at the root hands off to the `install/`
+package:
+
+- **`install.py`** does what is the same everywhere: identify the machine,
+  build the module with DKMS, load it at boot, install the units and the app.
+  It identifies the machine with `hydroc.model`, the daemon's own code, so the
+  installer and the daemon can no longer disagree.
+- **One module per distribution** (`arch.py`, `fedora.py`, `opensuse.py`),
+  each implementing `platform.py` and chosen from `/etc/os-release`, says what
+  things are called there and how to get `acpi_call`. Anything unrecognised
+  gets generic names. openSUSE's names are untested, and the installer says so.
+  `make install DISTRO=...` overrides the detection.
+- **`make repair`** (`repair.py`) fixes what doctor reports broken, and
+  nothing else: it rebuilds the module, loads `acpi_call`, or reloads a driver
+  whose EC stopped listening. The daemon's Repair button and the desktop
+  window's pkexec repair now run this same code. They used to run
+  `install.sh --module`, which could only rebuild.
+- Refused before anything changes: image-based systems (ostree), where DKMS
+  cannot write the module tree, and systems without systemd. A warning when
+  Secure Boot is on, with the command that enrols DKMS's signing key.
+- doctor's `acpi_call` advice comes from the same platform modules.
+
 ### HYDROC-16 G2, read-only
 
 HydroControl now knows there are two HYDROC-16s. The G2 (AMD Ryzen 9 9955HX3D,

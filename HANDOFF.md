@@ -44,7 +44,7 @@ Everything else is derivable. These are not.
 * and the EC ignores all of it and runs its own 75/75/250 defaults
 
 Every indicator this project has says healthy. Anything that unloads the module
-clears it — `install.sh --module`, a DKMS rebuild, a stray `modprobe -r`. The
+clears it — `make install` or `make repair`, a DKMS rebuild, a stray `modprobe -r`. The
 fix is reloading the driver, which `doctor` now checks for and offers as a
 **Repair**. See DESIGN.md §4.1. This cost a whole session and produced a handoff
 blaming the wrong register.
@@ -261,14 +261,14 @@ node, and leaves hybrid machines on the fast path. Diagnose it with
 corruption before blaming the page: streaks with seams are a buffer-sharing
 artifact, not anything the UI drew.
 
-**The driver's DMI table is not the whole story.** `install.sh` refuses to run
+**The driver's DMI table is not the whole story.** The installer refuses to run
 off a HYDROC-16, deliberately. `compat_probe.py` gathers evidence about a
 sibling chassis read-only; a good result justifies adding a board to the
 allowlist, never bypassing the guard.
 
 **Kernel updates break the module — mitigated by DKMS.** A stale hand-installed
 copy in `/lib/modules/<ver>/updates/` *shadows* DKMS's `updates/dkms/`;
-`install.sh` purges those. Symptom is "hwmon is down", not "module rejected".
+The installer (`install/install.py`) purges those. Symptom is "hwmon is down", not "module rejected".
 
 **Never unload the module without checking there is a file to load back —
 `hydroc/kmod.py`.** A rolling-distro kernel upgrade replaces
@@ -279,7 +279,7 @@ succeeds where `modprobe` cannot, leaving no driver and `0x0741` bit 0 clear
 (§4.1) until a reboot — irreversible, from a button labelled Repair. This is
 *not* the shadowing trap above: there DKMS is the mitigation, here DKMS is
 exactly what does not help. `safe_to_reload()` gates both unload sites
-(`hydroc/server.py` Repair, `install.sh`), `doctor` reports it as **kernel
+(`install/repair.py`, behind `make repair` and the UI's Repair), `doctor` reports it as **kernel
 module tree**, and the reload Repair is withdrawn while it is true.
 
 Note also that `dkms status` is per-kernel, so during that window it lists the
@@ -313,7 +313,7 @@ systemd**, so an import in the calling shell answers a different question.
 reproduces the daemon's environment (root, `HOME=/root`, no inherited
 `PYTHONPATH`), returns **three** values — ok / missing / *unknown when the
 caller is not root* — and owns the install advice so no two surfaces can print
-different remedies. `install.sh`, `doctor` and `lppd` all go through it.
+different remedies. The installer, `doctor` and `lppd` all go through it.
 
     python3 -m hydroc.deps check bleak     # 0 = ok, 1 = missing, 2 = unknown
 

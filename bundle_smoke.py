@@ -30,9 +30,9 @@ import sys
 
 # Packages the bundle ships. Imports of anything else are somebody else's
 # problem and are deliberately not checked here.
-OWN_PACKAGES = ("hydroc", "kbctrl")
+OWN_PACKAGES = ("hydroc", "kbctrl", "install")
 
-# install.sh copies these out of the bundle to build the module. make-bundle.sh
+# The installer copies these out of the bundle to build the module. make-bundle.sh
 # skips missing ones without complaint, so assert them explicitly.
 REQUIRED_MODULE_SRC = ("uniwill-acpi.c", "uniwill-wmi.c", "uniwill-wmi.h",
                        "Makefile", "dkms.conf")
@@ -130,6 +130,8 @@ def check_runs(bundle: str) -> None:
             ("hydroc.deps check",   ["-m", "hydroc.deps", "check", "bleak"]),
             ("hydroc.kmod check",   ["-m", "hydroc.kmod", "check",
                                      "uniwill-laptop"]),
+            # What `make check` runs: read-only, and it changes nothing.
+            ("make check",          ["-E", "-s", "-m", "install", "check"]),
     ):
         r = subprocess.run([sys.executable, *args], cwd=bundle, env=env,
                            capture_output=True, text=True, timeout=120)
@@ -162,20 +164,24 @@ def check_stamp(bundle: str) -> None:
 
 
 def check_installer(bundle: str) -> None:
-    sh = os.path.join(bundle, "install.sh")
-    if not os.path.isfile(sh):
-        fail("install.sh", "not in the bundle")
+    if not os.path.isfile(os.path.join(bundle, "Makefile")):
+        fail("Makefile", "not in the bundle -- `make install` has nothing to run")
         return
-    r = subprocess.run(["bash", "-n", sh], capture_output=True, text=True)
+    # The installer's own dry run: it imports every platform module and the
+    # parts of hydroc it uses, and changes nothing.
+    r = subprocess.run([sys.executable, "-E", "-s", "-c",
+                        "import install.install as i, install.repair; "
+                        "[p.__name__ for p in i.platforms()]"],
+                       cwd=bundle, capture_output=True, text=True)
     if r.returncode != 0:
-        fail("install.sh syntax", r.stderr.strip()[:300])
+        fail("install package", (r.stderr.strip().splitlines() or ["?"])[-1][:300])
     else:
-        ok("install.sh parses")
+        ok("install package imports")
 
     for f in REQUIRED_MODULE_SRC:
         if not os.path.isfile(os.path.join(bundle, "uniwill-laptop", f)):
             fail("kernel module source", f"uniwill-laptop/{f} missing "
-                                         "(install.sh copies it to build DKMS)")
+                                         "(the installer copies it to build DKMS)")
     if not failures:
         ok("kernel module sources", f"all {len(REQUIRED_MODULE_SRC)} present")
 

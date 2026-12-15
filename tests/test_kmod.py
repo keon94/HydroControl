@@ -43,7 +43,7 @@ class SafeToReloadTest(unittest.TestCase):
         self.assertIn("uniwill-laptop", why)
 
     def test_refusal_always_explains_itself(self):
-        # The reason is surfaced verbatim by server.py and install.sh.
+        # The reason is surfaced verbatim by the installer and make repair.
         for tree, mod in ((False, None), (True, None)):
             with mock.patch.object(kmod, "module_tree_present", return_value=tree), \
                  mock.patch.object(kmod, "module_file", return_value=mod):
@@ -71,7 +71,7 @@ class ModuleFileTest(unittest.TestCase):
 
 
 class CliExitCodeTest(unittest.TestCase):
-    """install.sh branches on these: 0 safe, non-zero refuse."""
+    """For shell callers of `-m hydroc.kmod`: 0 safe, non-zero refuse."""
 
     def test_unsafe_exits_nonzero(self):
         import contextlib, io

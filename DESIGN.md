@@ -740,7 +740,7 @@ sits *above* the custom-profile latch:
 
 That third row is the trap. Every indicator this project had said healthy.
 
-**Anything that unloads the module clears it** -- `install.sh --module`, a DKMS
+**Anything that unloads the module clears it** -- `make install` or `make repair`, a DKMS
 rebuild, a manual `modprobe -r`. If the module comes back, `uniwill_ec_init()`
 sets it again; if the reload is incomplete, the machine looks fine and silently
 ignores the application. Reloading the driver is the fix, and it is now offered

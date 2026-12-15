@@ -30,7 +30,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .cli import (PROFILE_PATHS, REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD,
+from .cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
 from .hardware import Hardware
 from . import fancurve, found, gpumode, model, presets, rgb
@@ -752,81 +752,25 @@ class Handler(BaseHTTPRequestHandler):
             })
 
         if route == "/api/repair":
-            # Re-running the installer is what fixes a kernel-update breakage.
-            # Only the module path is offered: it is the common cause and the
-            # narrowest fix. The daemon is already root, so no escalation --
-            # but it is gated on a check actually having failed, so the button
-            # cannot be used to reinstall on a healthy system by accident.
-            checks = diagnose(_hw)
-            # A module that only needs loading is a modprobe, not a rebuild.
-            # A bound-but-deaf EC needs the driver reloaded, not rebuilt.
-            reload_needed = [c for c in checks
-                             if not c["ok"] and c.get("repair") == REPAIR_RELOAD]
-            if reload_needed:
-                # Never unload without a file to load back. A kernel upgrade
-                # since boot removes the running kernel's module tree: the
-                # unload succeeds, the reload cannot, and the machine is left
-                # with no driver and 0x0741 bit 0 clear until a reboot. Check
-                # before touching anything -- this is the one ordering that
-                # cannot be undone.
-                from .kmod import safe_to_reload
-                _ok, _why = safe_to_reload("uniwill-laptop")
-                if not _ok:
-                    return self._json({
-                        "ok": False,
-                        "output": f"Refusing to reload the driver: {_why}\n"
-                                  "Reboot, then try this again.",
-                        "checks": diagnose(_hw)})
-                import subprocess
-                out = []
-                for cmd in (["modprobe", "-r", "uniwill-laptop"],
-                            ["modprobe", "uniwill-laptop"]):
-                    r = subprocess.run(cmd, capture_output=True, text=True,
-                                       timeout=60)
-                    out.append(f"$ {' '.join(cmd)}\n{(r.stdout + r.stderr).strip()}")
-                    if r.returncode != 0:
-                        return self._json({"ok": False, "output": "\n".join(out),
-                                           "checks": diagnose(_hw)})
-                # Re-arming host control leaves the EC at its defaults, so put
-                # the user's profile back rather than leaving them at 0/0/0.
-                profile, _ = load_profile()
-                _hw.apply(profile)
-                out.append("re-applied saved profile")
-                return self._json({"ok": True, "output": "\n".join(out),
-                                   "checks": diagnose(_hw)})
-
-            probe = [c for c in checks
-                     if not c["ok"] and c.get("repair") == REPAIR_MODPROBE]
-            if probe:
-                import subprocess
-                r = subprocess.run(["modprobe", "acpi_call"],
-                                   capture_output=True, text=True, timeout=60)
-                return self._json({"ok": r.returncode == 0,
-                                   "output": (r.stderr or "loaded").strip(),
-                                   "checks": diagnose(_hw)})
-            wanted = [c for c in checks
-                      if not c["ok"] and c.get("repair") == REPAIR_MODULE]
-            degraded = [c for c in checks
-                        if c["ok"] and c.get("repair") == REPAIR_MODULE]
-            if not wanted and not degraded:
+            # The same code as `make repair` (install/repair.py): rebuild the
+            # module, load acpi_call, or reload a driver whose EC stopped
+            # listening -- whichever the failed checks call for. Gated on a
+            # check actually having failed, so the button cannot reinstall a
+            # healthy system by accident. The daemon is already root.
+            import subprocess
+            from install import repair
+            if not repair.plan(diagnose(_hw)):
                 return self._json({"ok": False,
                                    "error": "nothing to repair"}, 409)
-
-            script = os.path.join(os.path.dirname(os.path.dirname(
-                os.path.abspath(__file__))), "install.sh")
-            if not os.path.isfile(script):
-                return self._json({"ok": False,
-                                   "error": f"installer not found at {script}"}, 500)
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             try:
-                import subprocess
-                r = subprocess.run(["bash", script, "--module"],
-                                   capture_output=True, text=True, timeout=600)
-                tail = "\n".join((r.stdout + r.stderr).splitlines()[-30:])
-                return self._json({"ok": r.returncode == 0, "output": tail,
+                r = repair.run_as_subprocess(root)
+                out = "\n".join((r.stdout + r.stderr).splitlines()[-30:])
+                return self._json({"ok": r.returncode == 0, "output": out,
                                    "checks": diagnose(_hw)})
             except subprocess.TimeoutExpired:
                 return self._json({"ok": False,
-                                   "error": "the rebuild took too long"}, 504)
+                                   "error": "the repair took too long"}, 504)
             except OSError as e:
                 return self._json({"ok": False, "error": str(e)}, 500)
 

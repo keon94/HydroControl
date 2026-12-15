@@ -32,7 +32,7 @@ These come from DESIGN.md §4.1b and §4.2 and are not negotiable.
 
 ## T0 — the driver path works (no charging needed, ~15 min)
 
-Do this right after `sudo ./install.sh --module`.
+Do this right after a module reinstall (`make install`).
 
 1. `cat /sys/class/power_supply/BAT0/charge_control_end_threshold`. It should
    equal `0x07B9 & 0x7F`, or 100 when that is 0.

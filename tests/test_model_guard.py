@@ -122,31 +122,76 @@ class GuardTest(unittest.TestCase):
             sys_vendor="", board_name="", product_name="", product_sku=""))
 
 
+def installer_accepts(**fields):
+    """Run the installer's hardware check against a fake DMI directory.
+    True accepted, False refused."""
+    import tempfile
+    from install import install
+    from install.platform import Abort
+    with tempfile.TemporaryDirectory() as d:
+        for k, v in fields.items():
+            with open(os.path.join(d, k), "w") as fh:
+                fh.write(v + "\n")
+        with mock.patch("sys.stdout"):
+            try:
+                install.check_hardware(d)
+                return True
+            except Abort:
+                return False
+
+
 class InstallerAgreesTest(unittest.TestCase):
-    """install.sh runs before anything is installed and must not disagree
-    with the daemon about what machine this is."""
+    """The installer runs before anything is installed and must not disagree
+    with the daemon about what machine this is. It asks hydroc.model, so the
+    cases here are the daemon's own, run through the installer."""
+
+    CASES = [
+        dict(sys_vendor="ELUKTRONICS",
+             board_name="HYDROC-16 powered by premamod.com",
+             product_name="HYDROC-16", product_sku="HYDROC-16 G1"),
+        dict(sys_vendor="ELUKTRONICS", board_name="",
+             product_name="HYDROC-16", product_sku="HYDROC-16 G1"),
+        dict(sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
+             product_name="HYDROC-16 G2", product_sku="HYDROC-16 G2"),
+        dict(sys_vendor="ELUKTRONICS", board_name="MECH-15 G3R",
+             product_name="MECH-15 G3R", product_sku=""),
+        dict(sys_vendor="EluktronicsX", board_name="HYDROC-16",
+             product_name="HYDROC-16 G2", product_sku=""),
+        dict(sys_vendor="SchenkerTechnologies", board_name="HYDROC-16",
+             product_name="", product_sku=""),
+        dict(sys_vendor="", board_name="", product_name="", product_sku=""),
+    ]
 
     def setUp(self):
-        with open(os.path.join(_ROOT, "install.sh"), encoding="utf-8") as fh:
-            self.src = fh.read()
+        p = mock.patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("HYDROC_ASSUME_SUPPORTED", None)
 
-    def test_it_checks_all_three_fields(self):
-        for f in ("board_name", "product_name", "product_sku"):
-            self.assertIn(f, self.src)
+    def test_it_agrees_with_doctor_on_every_case(self):
+        for c in self.CASES:
+            self.assertEqual(installer_accepts(**c), supported(**c), c)
 
-    def test_it_still_requires_the_vendor(self):
-        # First word, upper-cased: "ELUKTRONICS" (G1), "Eluktronics Inc." (G2).
-        self.assertIn('VENDOR_UP="${VENDOR^^}"', self.src)
-        self.assertIn('"${VENDOR_UP%% *}" == "ELUKTRONICS"', self.src)
+    def test_the_g2_is_accepted_and_told_its_ec_is_read_only(self):
+        import io
+        import tempfile
+        from install import install
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, mock.patch("sys.stdout", out):
+            for k, v in self.CASES[2].items():
+                with open(os.path.join(d, k), "w") as fh:
+                    fh.write(v)
+            install.check_hardware(d)
+        self.assertIn("read-only", out.getvalue())
 
-    def test_it_warns_a_g2_that_the_ec_is_read_only(self):
-        self.assertIn('"${GEN:-}" == "G2"', self.src)
-        self.assertIn("read-only", self.src)
-
-    def test_it_mentions_re_stamping(self):
+    def test_a_refusal_mentions_re_stamping(self):
         """Otherwise the failure after a firmware flash reads as 'wrong
         laptop', which is the one thing it is not."""
-        self.assertIn("re-stamping", self.src)
+        from install import install
+        from install.platform import Abort
+        with mock.patch("sys.stdout"), self.assertRaises(Abort) as cm:
+            install.check_hardware("/nonexistent")
+        self.assertIn("re-stamping", cm.exception.why)
 
 
 if __name__ == "__main__":
@@ -199,7 +244,7 @@ class OverrideTest(unittest.TestCase):
                                  f"{v!r} should not enable the override")
 
     def test_the_installer_offers_the_same_hatch(self):
-        with open(os.path.join(_ROOT, "install.sh"), encoding="utf-8") as fh:
-            src = fh.read()
-        self.assertIn("HYDROC_ASSUME_SUPPORTED", src)
-        self.assertIn("NOT identified as a HYDROC-16", src)
+        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
+            self.assertTrue(installer_accepts(**self.BLANK))
+        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "yes"}):
+            self.assertFalse(installer_accepts(**self.BLANK))

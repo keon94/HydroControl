@@ -306,33 +306,37 @@ INSTALL_ROOT = "/opt/hydrocontrol"
 def privileged_root(here: str | None = None) -> tuple[str | None, str]:
     """The install pkexec may run as root, or None and why not.
 
-    pkexec used to run install.sh and the daemon straight from the checkout.
-    Anything able to edit the checkout could change what ran, and the user
-    then approved it in a genuine password dialog. Only a tree in which the
-    installer, the package, kbctrl and the driver source are all root's alone
-    is offered to pkexec: this checkout if it is one, else INSTALL_ROOT.
+    pkexec used to run the installer and the daemon straight from the
+    checkout. Anything able to edit the checkout could change what ran, and
+    the user then approved it in a genuine password dialog. Only a tree in
+    which the Makefile, the installer package, hydroc, kbctrl and the driver
+    source are all root's alone is offered to pkexec: this checkout if it is
+    one, else INSTALL_ROOT.
     """
     here = here or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for root in dict.fromkeys([here, INSTALL_ROOT]):
-        if (trust.root_only(os.path.join(root, "install.sh"))
+        if (trust.root_only(os.path.join(root, "Makefile"))
                 and all(trust.tree_root_only(os.path.join(root, d))
-                        for d in ("hydroc", "kbctrl/kbctrl", "uniwill-laptop"))):
+                        for d in ("hydroc", "install", "kbctrl/kbctrl",
+                                  "uniwill-laptop"))):
             return root, ""
     return None, (f"Refusing to ask for root: {here} can be changed without root, "
                   f"and no root-owned copy was found at {INSTALL_ROOT}. Run "
-                  f"'sudo ./install.sh --module' from a terminal instead.")
+                  f"'make repair' in {here} from a terminal instead.")
 
 
 def repair_now() -> tuple[bool, str]:
-    """Run the installer's module path with authentication."""
+    """`make repair` (install/repair.py), with authentication."""
     if not shutil.which("pkexec"):
         return False, "pkexec is not installed, so this cannot ask for permission"
+    make = shutil.which("make")
+    if not make:
+        return False, "make is not installed, so the module cannot be rebuilt"
     root, why = privileged_root()
     if root is None:
         return False, why
-    script = os.path.join(root, "install.sh")
     try:
-        r = subprocess.run(["pkexec", "bash", script, "--module"],
+        r = subprocess.run(["pkexec", make, "-C", root, "repair"],
                            capture_output=True, text=True, timeout=900)
         if r.returncode != 0:
             tail = "\n".join((r.stdout + r.stderr).splitlines()[-6:])

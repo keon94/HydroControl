@@ -487,7 +487,7 @@ async def serve() -> int:
         # This runs as root under systemd, so bleak must be importable BY ROOT.
         # A --user pip install is invisible here -- the same trap that made the
         # keyboard library look missing (DESIGN.md §4.4). The remedy text lives
-        # in hydroc.deps so this and install.sh cannot drift apart again.
+        # in hydroc.deps so this and the installer cannot drift apart again.
         from .deps import remedy
         print("lppd: bleak is not importable by root -- LPP control unavailable.\n"
               "      " + remedy("bleak").replace("\n", "\n      "),

@@ -98,8 +98,8 @@ class RootSearchPathTest(unittest.TestCase):
 class PrivilegedRootTest(unittest.TestCase):
 
     def _tree(self, d):
-        open(os.path.join(d, "install.sh"), "w").close()
-        for sub in ("hydroc", "kbctrl/kbctrl", "uniwill-laptop"):
+        open(os.path.join(d, "Makefile"), "w").close()
+        for sub in ("hydroc", "install", "kbctrl/kbctrl", "uniwill-laptop"):
             os.makedirs(os.path.join(d, sub))
 
     def test_a_checkout_you_can_edit_is_never_offered(self):
@@ -127,6 +127,29 @@ class PrivilegedRootTest(unittest.TestCase):
              mock.patch.object(desktop.trust, "tree_root_only", return_value=True):
             root, _ = desktop.privileged_root(here="/opt/hydrocontrol")
         self.assertEqual(root, "/opt/hydrocontrol")
+
+    def test_the_installer_package_must_be_roots_too(self):
+        """make repair runs install/ as root; a user-writable install/ in an
+        otherwise root-owned tree would choose what that is."""
+        def tree(path):
+            return not path.endswith("/install")
+        with mock.patch.object(desktop.trust, "root_only", return_value=True), \
+             mock.patch.object(desktop.trust, "tree_root_only", side_effect=tree), \
+             mock.patch.object(desktop, "INSTALL_ROOT", "/opt/hydrocontrol"):
+            root, _ = desktop.privileged_root(here="/opt/hydrocontrol")
+        self.assertIsNone(root)
+
+    def test_repair_is_make_repair_in_the_trusted_tree(self):
+        with mock.patch.object(desktop, "privileged_root",
+                               return_value=("/opt/hydrocontrol", "")), \
+             mock.patch.object(desktop.shutil, "which",
+                               side_effect=lambda c: f"/usr/bin/{c}"), \
+             mock.patch.object(desktop.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            ok, _ = desktop.repair_now()
+        self.assertTrue(ok)
+        self.assertEqual(run.call_args[0][0],
+                         ["pkexec", "/usr/bin/make", "-C", "/opt/hydrocontrol", "repair"])
 
 
 if __name__ == "__main__":

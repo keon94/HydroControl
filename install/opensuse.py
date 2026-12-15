@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+"""openSUSE Tumbleweed and Leap.
+
+UNTESTED: no install has been seen through on openSUSE, and these names were
+not checked against its repositories. The installer says so when it prints
+them. GTK and WebKit are named by their GObject typelibs, which is what the
+desktop app actually imports. acpi_call comes from source through DKMS (the
+generic hint).
+"""
+
+from .platform import Platform
+
+
+class OpenSUSE(Platform):
+    key = "opensuse"
+    name = "openSUSE"
+    ids = ("opensuse", "opensuse-tumbleweed", "opensuse-leap",
+           "opensuse-slowroll", "suse", "sles")
+    tested = False
+
+    PACKAGES = {
+        "gcc": "gcc", "make": "make", "dkms": "dkms",
+        "python": "python3", "pipx": "python3-pipx",
+        "gtk4": "typelib-1_0-Gtk-4_0", "webkit": "typelib-1_0-WebKit-6_0",
+        "gobject": "python3-gobject",
+    }
+
+    def package(self, need, kernel):
+        if need == "headers":
+            # "6.12.3-1-default" -> kernel-default-devel
+            flavour = kernel.rsplit("-", 1)[-1] if "-" in kernel else "default"
+            return f"kernel-{flavour}-devel"
+        return self.PACKAGES[need]
+
+    def install_command(self, packages):
+        return "sudo zypper install " + " ".join(packages)
+
+
+PLATFORM = OpenSUSE

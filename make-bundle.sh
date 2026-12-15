@@ -33,8 +33,15 @@ for f in uniwill-acpi.c uniwill-wmi.c uniwill-wmi.h Makefile dkms.conf LICENSE \
   [[ -e "$DIR/uniwill-laptop/$f" ]] && copy "uniwill-laptop/$f"
 done
 
-# docs + installer
-copy install.sh; copy README.md; copy DESIGN.md; copy LICENSE
+# installer: the Makefile and the whole install package -- like hydroc, the
+# package is what ships, not a hand-kept list of its files
+copy Makefile
+for f in "$DIR"/install/*.py "$DIR"/install/*.sh; do
+  [[ -e "$f" ]] && copy "install/$(basename "$f")"
+done
+
+# docs
+copy README.md; copy DESIGN.md; copy LICENSE
 
 # diagnostics testers are asked to run -- see "Diagnostic scripts" in README.md
 for f in lb_set_color.py compat_probe.py ec_state_capture.py \

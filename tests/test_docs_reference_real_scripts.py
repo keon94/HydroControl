@@ -24,6 +24,13 @@ import unittest
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# Everything the installer prints comes from these.
+INSTALLER = ("Makefile",) + tuple(
+    os.path.join("install", f)
+    for f in sorted(os.listdir(os.path.join(_ROOT, "install")))
+    if f.endswith((".py", ".sh")))
+
+
 def read(name):
     with open(os.path.join(_ROOT, name), encoding="utf-8") as fh:
         return fh.read()
@@ -48,7 +55,8 @@ class ExistsTest(unittest.TestCase):
 
     def test_the_installer_only_names_scripts_that_exist(self):
         """Its closing message is the last thing a successful install says."""
-        self.check("install.sh", read("install.sh"))
+        for name in INSTALLER:
+            self.check(name, read(name))
 
     def test_the_bundler_only_ships_scripts_that_exist(self):
         """Guarded by [[ -e ]], so a stale name is silent -- the bundle just
@@ -77,7 +85,7 @@ class ExistsTest(unittest.TestCase):
                    "lb_effect_sweep2.py", "lb_mode_probe.py",
                    "lb_output_probe.py", "lb_sequence_test.py")
         offered = set()
-        for name in ("install.sh", "make-bundle.sh"):
+        for name in INSTALLER + ("make-bundle.sh",):
             offered |= scripts_in(read(name))
         offered |= scripts_in(bash_blocks(read("README.md")))
         back = sorted(set(retired) & offered)

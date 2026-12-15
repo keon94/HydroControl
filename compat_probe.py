@@ -3,7 +3,7 @@
 """
 compat_probe.py — is this laptop close enough to a HYDROC-16 to be worth trying?
 
-`install.sh` refuses to run on anything but an Eluktronics HYDROC-16 G1, and it
+The installer refuses to run on anything but an Eluktronics HYDROC-16, and it
 should: EC register layouts differ between chassis, and the same address that
 sets a power limit here could mean something else entirely on another board.
 That guard is not decoration.

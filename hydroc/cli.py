@@ -129,6 +129,16 @@ REPAIR_MODPROBE = "modprobe"  # the module exists, it just is not loaded
 REPAIR_RELOAD   = "reload"    # the module is bound but the EC is not listening
 
 
+def _acpi_call_hint() -> str:
+    """The installer's own advice for this distribution (install/), so doctor
+    and `make check` say the same thing."""
+    try:
+        from install.install import detect
+        return detect().acpi_call_hint()
+    except Exception:                     # noqa: BLE001 -- a hint, never fatal
+        return "acpi_call (acpi_call-dkms, or from source with DKMS)"
+
+
 def diagnose(hw) -> list[dict]:
     """Structured health checks, shared by `doctor` and /api/health.
 
@@ -330,8 +340,7 @@ def diagnose(hw) -> list[dict]:
                 repair=REPAIR_MODPROBE)
         else:
             add("acpi_call loaded", False, "not installed",
-                "This is how the daemon reaches the EC, and it has to come from "
-                "your distribution. On Arch/CachyOS:  paru -S acpi_call-dkms")
+                "This is how the daemon reaches the EC. Install " + _acpi_call_hint())
 
     # 4. root
     root = os.geteuid() == 0
@@ -424,7 +433,7 @@ def doctor(hw) -> int:
     else:
         print(f"  {bad} check(s) failed -- see the note beside each.")
         if any(c.get("repair") for c in checks if not c["ok"]):
-            print("  Most of these are fixed by re-running:  sudo ./install.sh")
+            print("  Most of these are fixed by:  make repair   (in the HydroControl folder)")
     return 0 if bad == 0 else 1
 
 

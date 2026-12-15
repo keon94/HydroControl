@@ -110,7 +110,7 @@ def _first_line(path: str) -> str:
 
 def vendor_ok(vendor: str) -> bool:
     """Eluktronics by the first word of sys_vendor, case-blind -- so
-    "Eluktronics Inc." but not "EluktronicsX". install.sh does the same."""
+    "Eluktronics Inc." but not "EluktronicsX". The installer asks this too."""
     words = vendor.upper().split()
     return bool(words) and words[0] == "ELUKTRONICS"
 

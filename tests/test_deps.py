@@ -92,13 +92,13 @@ class ResultShapeTest(unittest.TestCase):
             self.assertTrue(dep.remedy.strip(), f"{name} has no remedy text")
 
     def test_remedy_is_single_sourced(self):
-        # install.sh and lppd both render this; they must not diverge.
+        # The installer and lppd both render this; they must not diverge.
         for name, dep in deps.DEPS.items():
             self.assertEqual(deps.remedy(name), dep.remedy)
 
 
 class CliExitCodeTest(unittest.TestCase):
-    """0 ok, 1 missing, 2 unknown -- install.sh branches on these."""
+    """0 ok, 1 missing, 2 unknown -- for shell callers of `-m hydroc.deps`."""
 
     @mock.patch("os.geteuid", return_value=1000)
     def test_unknown_exits_two(self, _):

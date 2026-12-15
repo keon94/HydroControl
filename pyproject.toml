@@ -1,6 +1,6 @@
 # Metadata and, mainly, a place to record how the tests are run.
 #
-# This project installs with install.sh rather than pip -- it needs a systemd
+# This project installs with `make install` rather than pip -- it needs a systemd
 # unit, a kernel module and root -- so this is not the install path. It exists
 # so that `python -m unittest discover -s tests -t .` is written down
 # somewhere, and so tooling can find the package root. pytest is deliberately

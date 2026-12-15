@@ -47,23 +47,40 @@ white throughout. See [DESIGN.md](DESIGN.md) §3.7.
 
 ## Requirements
 
-- An **Eluktronics HYDROC-16 G1**. The installer checks DMI and stops otherwise.
-- A recent kernel (≥ 6.10) with matching headers
-- `base-devel`, `python3` ≥ 3.10
-- `acpi_call-dkms` — how the daemon reaches the EC
-- `pipx` + `ite8291r3-ctl` — for keyboard RGB. `./install.sh --check` flags it if
+- An **Eluktronics HYDROC-16 G1**, or a **G2** (EC controls read-only for now).
+  The installer checks DMI and stops otherwise.
+- A recent kernel (≥ 6.10) with matching headers, `gcc`, `make`, `dkms`
+- `python3` ≥ 3.10
+- `acpi_call` — how the daemon reaches the EC
+- `pipx` + `ite8291r3-ctl` — for keyboard RGB. `make check` flags it if
   missing; install it **globally** with `sudo pipx install --global ite8291r3-ctl`.
   The daemon runs as root and will not load a copy from your home. Versions **0.3 and 0.4**
   both work; `doctor` prints which one you have
 - `bleak` — only if you own the **LPP cooling dock**. Optional; without it
   everything else works and the dock section simply does not appear
 
-On CachyOS / Arch:
+`make check` names what is missing in your distribution's terms. It knows
+Arch and its derivatives (CachyOS, EndeavourOS, Manjaro), Fedora, and
+openSUSE (untested); anything else gets generic names. For example, on
+CachyOS / Arch:
 
 ```bash
-paru -S base-devel acpi_call-dkms python pipx linux-cachyos-headers
-sudo pipx install ite8291r3-ctl
+paru -S base-devel dkms acpi_call-dkms python python-pipx linux-cachyos-headers
+sudo pipx install --global ite8291r3-ctl
 ```
+
+On Fedora, which does not package `acpi_call`:
+
+```bash
+sudo dnf install dkms gcc make kernel-devel-$(uname -r) python3 pipx
+git clone https://github.com/nix-community/acpi_call.git
+make -C acpi_call dkms.conf && sudo make -C acpi_call dkms-add dkms-build dkms-install
+sudo pipx install --global ite8291r3-ctl
+```
+
+The installer needs systemd and a writable `/usr`: image-based systems
+(Silverblue, Bazzite, NixOS) are refused before anything changes. With Secure
+Boot on, enrol DKMS's signing key once (`make check` prints the command).
 
 ---
 
@@ -71,9 +88,14 @@ sudo pipx install ite8291r3-ctl
 
 ```bash
 git clone <repo> HydroControl && cd HydroControl
-./install.sh --check      # verify prerequisites, change nothing
-sudo ./install.sh         # build + install
+make check      # verify prerequisites, change nothing
+make install    # build + install (asks for sudo)
+make repair     # later: fix what doctor (python3 -m hydroc.cli doctor) finds broken
 ```
+
+The logic lives in the `install/` package: `install.py` does what is the same
+everywhere, and one module per distribution (`arch.py`, `fedora.py`,
+`opensuse.py`, implementing `platform.py`) answers what is not.
 
 The installer builds the patched `uniwill-laptop` kernel module (stock Linux has
 no DMI entry for this laptop, so the driver never binds), sets it to load at
@@ -147,11 +169,12 @@ The kernel module isn't loaded. Most often a **kernel update** — the module is
 built against one kernel version and rejected by the next:
 
 ```bash
-sudo ./install.sh --module
+make repair
 ```
 
-That rebuilds and reinstalls it — the **Repair** button in the UI does the same
-thing. With DKMS this should not recur, since the module rebuilds itself on
+That rebuilds and reinstalls it — the **Repair** button in the UI runs the same
+code. It only acts on what `doctor` reports broken: a module to rebuild,
+`acpi_call` to load, or a driver to reload when the EC stops listening. With DKMS this should not recur, since the module rebuilds itself on
 kernel updates. If it keeps happening, `doctor` will report the driver as "NOT
 DKMS-managed", and Repair registers it properly.
 
@@ -427,7 +450,7 @@ Video's lifted blacks are not offered; 6500 K, the panel's calibrated white
 point, is neutral.
 
 Hyprland resets the matrix when the program holding it exits, so a small
-service runs in your session. `install.sh` installs it as a user unit; start
+service runs in your session. `make install` installs it as a user unit; start
 it from your Hyprland autostart:
 
 ```lua
