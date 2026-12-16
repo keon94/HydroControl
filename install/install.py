@@ -395,13 +395,21 @@ def render_unit(name: str) -> str:
         return fh.read().replace("@INSTALL_DIR@", DIR)
 
 
-def install_units(bleak: bool) -> None:
+def has_dock(variant: Variant | None) -> bool:
+    """Does config/ give this machine's family a dock? Then its owners are
+    the ones who might have one, and the sidecar is worth running: on any
+    other machine it would exit at once."""
+    return variant is not None and "dock" in variant.family_data
+
+
+def install_units(bleak: bool, dock: bool = False) -> None:
     step("Installing systemd units")
     units = ["hydroc-apply", "hydroc-resume", "hydroc-server"]
     if bleak:
         units.append("hydroc-lpp")
-    else:
-        warn("hydroc-lpp.service skipped -- bleak not importable by root")
+    elif dock:
+        warn("hydroc-lpp.service skipped -- bleak not importable by root, so the "
+             "cooling dock can't be controlled")
     for u in units:
         with open(os.path.join(SYSTEMD, f"{u}.service"), "w") as fh:
             fh.write(render_unit(u))
@@ -423,6 +431,17 @@ def install_units(bleak: bool) -> None:
             run(["systemctl", "try-restart", f"{u}.service"])
     ok("a running hydroc-server / hydroc-lpp restarted onto the new code "
        "(reopen an open HydroControl window: the restart issues a new token)")
+    # The dock sidecar runs on machines whose family has a dock. With no dock
+    # in range it backs off to one scan a minute, which is cheap; the app
+    # shows the dock's section once it connects. Started after the
+    # try-restart above, so a running one isn't started twice.
+    if bleak and dock:
+        run(["systemctl", "enable", "hydroc-lpp.service"])
+        run(["systemctl", "start", "hydroc-lpp.service"])
+        ok("hydroc-lpp enabled and started -- it connects to the cooling dock "
+           "when it is on and in range")
+        warn("  using LibreLPP? Two processes can't hold the dock: "
+             "systemctl --user disable --now lpp-daemon")
 
 
 # ── 4b. desktop application ──────────────────────────────────────────────────
@@ -434,7 +453,7 @@ exec python3 -m ui.app "$@"
 """
 
 
-def install_desktop(plat: Platform, bleak: bool) -> None:
+def install_desktop(plat: Platform) -> None:
     step("Installing the desktop application")
     probe = ('import gi; gi.require_version("Gtk","4.0"); '
              'gi.require_version("WebKit","6.0")')
@@ -453,13 +472,6 @@ def install_desktop(plat: Platform, bleak: bool) -> None:
         warn("GTK4 / WebKitGTK 6.0 not available -- desktop app not installed")
         hint = plat.missing_hint(["gtk4", "webkit", "gobject"], os.uname().release)
         warn(f"  install them with:  {hint[0]}")
-
-    if bleak:
-        # Not enabled automatically: it holds a BLE connection, and on a
-        # machine with no dock that is a scan loop nobody asked for.
-        warn("hydroc-lpp installed but NOT enabled. If you have the LPP dock:")
-        warn("  sudo systemctl enable --now hydroc-lpp")
-        warn("  (stop LibreLPP first if you use it: systemctl --user disable --now lpp-daemon)")
 
     # Display colour modes: a USER unit, because it is a Wayland client in
     # the session. Nothing starts it until the compositor's autostart does.
@@ -607,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import repair
             return repair.main(plat)
 
-        check_hardware()
+        variant = check_hardware()
         check_system()
         prereq = check_prerequisites(plat)
         if args.action == "check":
@@ -620,8 +632,8 @@ def main(argv: list[str] | None = None) -> int:
             step("Module only — done.")
             return 0
 
-        install_units(prereq["bleak"])
-        install_desktop(plat, prereq["bleak"])
+        install_units(prereq["bleak"], has_dock(variant))
+        install_desktop(plat)
         install_shell_plugins()
 
         step("Verifying")

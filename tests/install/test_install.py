@@ -374,12 +374,12 @@ class RunningDaemonTest(unittest.TestCase):
     buttons doing nothing.
     """
 
-    def calls(self, bleak):
+    def calls(self, bleak, dock=False):
         with tempfile.TemporaryDirectory() as d, \
              mock.patch.object(install, "SYSTEMD", d), \
              mock.patch.object(install, "run") as run, \
              mock.patch("builtins.print"):
-            install.install_units(bleak)
+            install.install_units(bleak, dock)
         return [c.args[0] for c in run.call_args_list]
 
     def test_a_running_daemon_is_restarted_after_the_reload(self):
@@ -400,6 +400,30 @@ class RunningDaemonTest(unittest.TestCase):
                       self.calls(bleak=True))
         self.assertNotIn(["systemctl", "try-restart", "hydroc-lpp.service"],
                          self.calls(bleak=False))
+
+    def test_the_dock_sidecar_runs_where_config_has_a_dock(self):
+        """It was installed but left disabled everywhere, so an owner who
+        missed one warning never saw the dock in the app."""
+        calls = self.calls(bleak=True, dock=True)
+        enable = ["systemctl", "enable", "hydroc-lpp.service"]
+        start = ["systemctl", "start", "hydroc-lpp.service"]
+        self.assertIn(enable, calls)
+        self.assertIn(start, calls)
+        # After the try-restart, so a running one isn't started twice.
+        self.assertGreater(calls.index(start),
+                           calls.index(["systemctl", "try-restart", "hydroc-lpp.service"]))
+
+    def test_nor_without_a_dock_or_without_bleak(self):
+        for bleak, dock in ((True, False), (False, True), (False, False)):
+            for c in self.calls(bleak, dock):
+                self.assertFalse(c[:2] in (["systemctl", "enable"], ["systemctl", "start"])
+                                 and c[2] == "hydroc-lpp.service", (bleak, dock))
+
+    def test_has_dock_reads_the_family(self):
+        from vendors import loader
+        variants = loader.load().variants
+        self.assertTrue(install.has_dock(variants["eluktronics/hydroc-16/g2"]))
+        self.assertFalse(install.has_dock(None))
 
     def test_the_oneshot_units_are_not_rerun(self):
         """hydroc-apply would write the saved profile again mid-install."""

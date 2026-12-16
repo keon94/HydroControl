@@ -503,9 +503,11 @@ async def serve() -> int:
 
     proto = machine.peripherals().dock
     if proto is None:
+        # Not a failure: exiting 0 keeps Restart=on-failure from retrying
+        # every ten seconds on a machine that will never have one.
         print("lppd: this machine has no dock in config/ -- nothing to look for",
               file=sys.stderr)
-        return 1
+        return 0
     dock = DockLink(proto)
 
     os.makedirs(os.path.dirname(SOCKET_PATH), exist_ok=True)

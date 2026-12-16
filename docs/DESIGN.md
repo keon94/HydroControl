@@ -207,7 +207,7 @@ the same lesson as the chin bar and the TDP latch, for the third time.
 
 Two operational notes. `bleak` must be importable **by root**: the sidecar runs
 under systemd, so a `--user` install is invisible to it (DESIGN.md §4.4). And
-`Dock._load_state` accepts LibreLPP's own `state.json` verbatim — its `pump` is
+`DockLink._load_state` accepts LibreLPP's own `state.json` verbatim — its `pump` is
 a raw device code, which the "older file" compatibility path already handles —
 so migrating a user's existing settings is a file copy.
 

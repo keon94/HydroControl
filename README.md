@@ -448,14 +448,20 @@ failure rather than claiming success.
 
 If you have the **LPP** (Liquid Propulsion Package, sold by Eluktronics) external liquid
 cooler, HydroControl can drive its fan and pump. It is a Bluetooth LE device,
-not part of the laptop, so it is handled by a separate small daemon and is
-entirely optional — the UI shows a **Cooling dock** section only when that
-daemon is running.
+not part of the laptop, so it is handled by a separate small daemon
+(`hydroc-lpp`), and the UI shows a **Cooling dock** section once that daemon
+is connected to it.
+
+On a machine whose family has the dock in `config/`, `sudo make install`
+enables and starts the daemon, provided bleak is importable by root:
 
 ```bash
 sudo pacman -S python-bleak                    # must be importable BY ROOT
-sudo systemctl enable --now hydroc-lpp
+sudo make install                              # or, by hand: sudo systemctl enable --now hydroc-lpp
 ```
+
+With no dock in range it rescans once a minute. If you don't have one:
+`sudo systemctl disable --now hydroc-lpp` (a reinstall enables it again).
 
 Already using LibreLPP? Your settings migrate as a file copy — `hydroc-lpp`
 reads its `state.json` format directly:

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The installer turns the dock on
+
+- **`make install` enables and starts `hydroc-lpp`** on a machine whose
+  family has a dock in `config/`, when bleak is importable by root. It used
+  to be installed but left disabled, behind a warning, so the app's Cooling
+  dock section never appeared. With no dock in range it rescans once a
+  minute.
+- The sidecar exits cleanly (0) on a machine with no dock in `config/`,
+  so systemd doesn't restart it every ten seconds.
+
 ### Hardware constants leave the engine
 
 - **Devices come from `config/`.** The keyboard's USB ids, key matrix and
