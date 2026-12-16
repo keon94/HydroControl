@@ -109,7 +109,8 @@ class UnexposedAttributeTest(unittest.TestCase):
     a faked G2, so the class and the driver adapter run for real."""
 
     PROFILE = {"fn_lock": True, "touchpad_toggle_enable": True,
-               "usb_powershare_high": False, "gpu_ctgp_offset": 0}
+               "usb_powershare_high": False, "cpu_pl1": 50,
+               "fan_curve_system": False, "fan_curve_cpu": [[0, 0, 0]]}
 
     def setUp(self):
         from tests.machines.fake_machine import FakeMachine
@@ -121,7 +122,8 @@ class UnexposedAttributeTest(unittest.TestCase):
     def test_only_what_the_driver_has_is_in_the_state(self):
         state = Hardware().read_state()
         self.assertIn("fn_lock", state)
-        for k in ("touchpad_toggle_enable", "usb_powershare_high", "gpu_ctgp_offset"):
+        for k in ("touchpad_toggle_enable", "usb_powershare_high", "cpu_pl1",
+                  "fan_curve_cpu"):
             self.assertNotIn(k, state)
 
     def test_apply_does_not_try_them(self):

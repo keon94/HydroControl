@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+### The G2 gets fan boost, GPU power and CPU power
+
+Each was measured on the machine with a reversible write test first
+(2026-12-16).
+
+- **Fan boost** sends both fans to full: bit 6 of `0x0751`. It stays on
+  until it's turned off, and a mode change clears it. The app sets it again
+  after one.
+- **GPU power** caps the RTX 5090 at 95 W plus an offset of 0–55 W, through
+  `0x0743`–`0x0746` with the latch at `0x0727` bit 6. The firmware's own
+  limit is 175 W, which includes Dynamic Boost. So taking the GPU's power
+  can only hold it lower. Handing it back zeroes the registers, latch last,
+  which put 175 W back in the test.
+- **CPU power** sets the Sustained and Short limits (25–145 W) through the
+  AMD SMU, with the ryzen_smu module. In Beast, 100 W held a stress test to
+  99.8 W instead of 144.7 W. The limits can't be read back, so they're sent
+  again with every apply. Handing them back selects the mode again, which
+  puts the firmware's limits back.
+- **Fan curves stay off on the G2.** In the write test the CPU fan followed
+  its table, but the GPU fan's duty went to 0 and the fan stopped. The test
+  put the firmware's control back on its own.
+- **Fan boost is now written straight after the mode**, before the power
+  limits and fan curves. On the G2 it shares the mode's register, so
+  writing it may make the firmware put its own limits back. Whatever
+  follows a boost change, or a hand-back, is written again.
+- The app keeps Short from going below Sustained.
+
+### Power and fan controls, each with a switch back to the system's
+
+- **The engine has four new capabilities:** fan boost, fan curves, CPU power
+  limits and GPU power (cTGP offset). No machine has them yet. Each one is
+  turned on for the G2 only after its write test passes.
+- **CPU power, GPU power and the fan curves each have a "use the system
+  setting" switch, on by default.**
+  - While a switch is on, HydroControl writes nothing for that group and
+    reports no drift for it, so other software can set it.
+  - Turning a switch back on hands the group back to the firmware once.
+- **Your limits and curves sit on top of the mode.** They're written again
+  after every mode change, by the app or the profile button, because the
+  firmware resets what a mode sets. Fan boost is set after the mode too,
+  ahead of them.
+- **The app draws these controls from the machine's capabilities.** The G1's
+  custom-profile switch, PL sliders and TCC card are hidden on a machine
+  without them. The fans page offers System or Custom.
+- `vendors/generic/ryzen_smu.py` sends commands to the AMD SMU through the
+  ryzen_smu module, for the CPU limits.
+
 ### The installer turns the dock on
 
 - **`make install` enables and starts `hydroc-lpp`** on a machine whose

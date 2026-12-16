@@ -68,8 +68,22 @@ class UIExposesNativeModesTest(unittest.TestCase):
         that the server silently drops would look like it works."""
         i = self.src.index('id="fanboost"')
         body = self.src[self.src.index("function vPerf"):i]
-        self.assertIn("features", body)
-        self.assertIn("'fan_boost'", body)
+        self.assertIn("hasCap('fan_boost')", body)
+
+    def test_capabilities_come_from_the_machine(self):
+        i = self.src.index("function hasCap")
+        self.assertIn("S.status.machine", self.src[i:i + 200])
+
+    def test_power_and_fan_controls_have_a_system_switch(self):
+        """Each group is the system's until switched off, so other software
+        can drive it; the UI sends the switch with the values."""
+        for key in ("cpu_power_system", "gpu_power_system", "fan_curve_system"):
+            self.assertIn(key + ":true", self.src)
+            self.assertIn(key + ":false", self.src)
+
+    def test_the_g1s_cards_need_their_capabilities(self):
+        for cap in ("custom_profile", "tcc_offset"):
+            self.assertIn(f"hasCap('{cap}')", self.src)
 
     def test_a_partly_writable_model_still_gets_a_banner(self):
         """The read-only banner keyed on ec_writes === 'none'. Unlocking

@@ -26,22 +26,35 @@ import os
 import time
 
 from hydroc.core import machine
-from hydroc.core.models import Change
+from hydroc.core.models import Change, Group
 from hydroc.gpu import mode as gpumode
+from hydroc.performance import fans
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
-# What a native mode takes over, listed once because apply() and drift() have
-# to agree about it.
+# What a native mode takes over where a machine's custom profile is the
+# opposite of its modes (the G1's latch; no class has it now), listed once
+# because apply() and drift() have to agree about it.
 #
-# apply() strips these from the desired settings -- a native mode owns the
-# power limits and the fan tables, and leaving them in would put the machine
-# back into custom control on the next reconcile. drift() did not strip them
-# once, so a profile holding both native_mode and cpu_pl1: 75 reported drift
-# on every poll, forever, against a value no write would ever change. That is
-# the banner that would not go away.
+# apply() strips these from the desired settings -- leaving them in would put
+# the machine back into custom control on the next reconcile. drift() did not
+# strip them once, so a profile holding both native_mode and cpu_pl1: 75
+# reported drift on every poll, forever, against a value no write would ever
+# change. That is the banner that would not go away.
+#
+# The GROUPS below are not among them: they sit on top of whichever mode is
+# in force, each with its own switch back to the system's.
 NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
-                "cpu_power_limit", "fan_mode", "fan_curve_cpu",
-                "fan_curve_gpu")
+                "cpu_power_limit")
+
+# What the user can take over from the firmware, a group at a time, in the
+# order apply() writes them: after the mode (which may reset them), CPU
+# before GPU before fans.
+GROUPS = (
+    Group("cpu_power", "cpu_power_system", ("cpu_power_w",), "release_cpu_power"),
+    Group("gpu_power", "gpu_power_system", ("gpu_ctgp_offset",), "release_gpu_power"),
+    Group("fan_curve", "fan_curve_system", ("fan_curve_cpu", "fan_curve_gpu"),
+          "release_fan_curves"),
+)
 
 # Settings that belong to a capability of the machine (hydroc/core/machine.py).
 # On a machine without it they are neither written nor reported as drift:
@@ -51,12 +64,25 @@ NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
 FEATURE_KEYS = {
     "modes": ("native_mode",),
     "fan_boost": ("fan_boost",),
+    # The G1's, which no class has: kept so a saved profile's are dropped.
     "custom_profile": ("custom_profile",),
     "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4", "cpu_power_limit"),
     "tcc_offset": ("cpu_tcc_enable", "cpu_tcc_offset"),
-    "fan_curve": ("fan_mode", "fan_curve_cpu", "fan_curve_gpu"),
-    "gpu_power": ("gpu_ctgp_offset",),
+    **{g.capability: (g.switch, *g.keys) for g in GROUPS},
 }
+
+
+def is_system(group: Group, settings: dict) -> bool:
+    """The group is the system's in `settings`: its switch is on, or unset."""
+    return settings.get(group.switch) is not False
+
+
+def same(want, have) -> bool:
+    """A desired value holds. A dict holds when each limit it names does:
+    the ones it leaves out are left as they are."""
+    if isinstance(want, dict) and isinstance(have, dict):
+        return all(have.get(k) == v for k, v in want.items())
+    return want == have
 
 
 def unsupported_keys(m: MachineProtocol | None) -> frozenset:
@@ -163,6 +189,94 @@ def driver_bound() -> bool:
     """The chassis's kernel driver is bound. False without one."""
     d = machine.driver()
     return d is not None and d.bound()
+
+
+def _apply_groups(m: MachineProtocol, desired: dict, actual: dict,
+                 previous: dict | None, stale: bool,
+                 dry_run: bool) -> list[Change]:
+    """Write what fan boost and the GROUPS ask of `m`, after the mode.
+    `stale`: the mode was just written, so `actual` may no longer hold.
+
+    Fan boost first: on some machines it lives in the mode's own register,
+    and writing that can make the firmware put back what the groups below
+    set, as a mode change does. For the same reason anything written after
+    a boost change or a release is written whatever `actual` says."""
+    out: list[Change] = []
+
+    def write(key, fn, *args, was=None):
+        ch = Change(key, actual.get(key) if was is None else was, desired.get(key))
+        if not dry_run:
+            try:
+                fn(*args)
+            except (MachineError, Unsupported, RuntimeError, OSError,
+                    ValueError) as e:
+                ch.ok, ch.error = False, str(e)
+        out.append(ch)
+
+    def wanted(key) -> bool:
+        v = desired.get(key)
+        return v is not None and (stale or key not in actual
+                                  or not same(v, actual[key]))
+
+    if m.supports("fan_boost") and wanted("fan_boost"):
+        write("fan_boost", m.set_fan_boost, bool(desired["fan_boost"]))
+        stale = stale or ("fan_boost" in actual and out[-1].ok and not dry_run)
+
+    for g in GROUPS:
+        if not m.supports(g.capability):
+            continue
+        if is_system(g, desired):
+            # Released only on the change itself, and only when the
+            # switch is in this request: a request about something else
+            # says nothing about the group.
+            if previous is not None and g.switch in desired \
+                    and not is_system(g, previous):
+                write(g.switch, getattr(m, g.release), was=False)
+                stale = stale or (out[-1].ok and not dry_run)
+            continue
+        if g.capability == "cpu_power":
+            if wanted("cpu_power_w"):
+                try:
+                    ids = {lim.id for lim in m.cpu_power().limits}
+                    watts = {k: int(v) for k, v in desired["cpu_power_w"].items()
+                             if k in ids}
+                except (AttributeError, TypeError, ValueError, *_READ_ERRORS) as e:
+                    out.append(Change("cpu_power_w", None, desired["cpu_power_w"],
+                                      ok=False, error=f"not written: {e}"))
+                    continue
+                write("cpu_power_w", m.set_cpu_power, watts)
+        elif g.capability == "gpu_power":
+            if wanted("gpu_ctgp_offset"):
+                write("gpu_ctgp_offset",
+                      lambda: m.set_gpu_power(int(desired["gpu_ctgp_offset"])))
+        elif g.capability == "fan_curve":
+            try:
+                spec = m.fan_curves()
+            except _READ_ERRORS as e:
+                out.append(Change("fan_curve_system", None, False, ok=False,
+                                  error=f"not written: {e}"))
+                continue
+            keys = [f"fan_curve_{f}" for f in spec.fans]
+            if not any(wanted(k) for k in keys):
+                continue
+            missing = [k for k in keys if desired.get(k) is None]
+            if missing:
+                out.append(Change(keys[0], None, None, ok=False,
+                                  error="a curve for every fan is needed: "
+                                        "missing " + ", ".join(missing)))
+                continue
+            try:
+                curves = {f: fans.check(desired[k], spec, f)
+                          for f, k in zip(spec.fans, keys)}
+            except fans.CurveError as e:
+                out.append(Change(keys[0], actual.get(keys[0]), desired[keys[0]],
+                                  ok=False, error=f"{e}; nothing was written"))
+                continue
+            write(keys[0], m.set_fan_curves, curves)
+            done = out[-1]       # one write for every fan: one outcome
+            out.extend(Change(k, actual.get(k), desired[k], done.ok, done.error)
+                       for k in keys[1:])
+    return out
 
 
 class Hardware:
@@ -345,7 +459,41 @@ class Hardware:
                 state["native_mode"] = m.current_mode()
             except _READ_ERRORS:
                 pass                 # degrade the reading, never the request
+        if m is not None:
+            state.update(self._read_groups(m))
         return state
+
+    @staticmethod
+    def _read_groups(m: MachineProtocol) -> dict:
+        """Fan boost and what the GROUPS hold now. A value that can't be
+        read back (CPU limits on a machine whose SMU won't say) is absent,
+        not None: None means "the firmware's own"."""
+        out: dict = {}
+        if m.supports("fan_boost"):
+            try:
+                out["fan_boost"] = m.fan_boost()
+            except _READ_ERRORS:
+                out["fan_boost"] = None
+        if m.supports("cpu_power"):
+            try:
+                if m.cpu_power().readable:
+                    out["cpu_power_w"] = m.current_cpu_power()
+            except _READ_ERRORS:
+                pass
+        if m.supports("gpu_power"):
+            try:
+                out["gpu_ctgp_offset"] = m.current_gpu_power()
+            except _READ_ERRORS:
+                pass
+        if m.supports("fan_curve"):
+            try:
+                cur = m.current_fan_curves()
+                for fan in m.fan_curves().fans:
+                    pts = (cur or {}).get(fan)
+                    out[f"fan_curve_{fan}"] = fans.as_lists(pts) if pts else None
+            except _READ_ERRORS:
+                pass
+        return out
 
     # -- apply -------------------------------------------------------------
 
@@ -361,8 +509,15 @@ class Hardware:
         """
         return dict(desired)
 
-    def apply(self, desired: dict, dry_run: bool = False) -> list[Change]:
-        """Reconcile hardware to `desired`. Only differences are written."""
+    def apply(self, desired: dict, dry_run: bool = False,
+              previous: dict | None = None) -> list[Change]:
+        """Reconcile hardware to `desired`. Only differences are written.
+
+        `previous` is the saved profile `desired` replaces, when it's a
+        change of intent: a group switched from the user's back to the
+        system's in that change is released, once. Without it (a boot, a
+        resume, Re-apply) nothing is released: a group that's the system's
+        is left to whatever is driving it."""
         changes: list[Change] = []
         # Controls this machine does not have are dropped before anything else
         # sees them -- one machine's saved PL1 means nothing to another.
@@ -418,11 +573,19 @@ class Hardware:
         #    back into custom control with nothing in the UI explaining why
         #    the mode did not stick.
         want_native = desired.get("native_mode")
+        mode_written = False
         if want_native:
             for k in NATIVE_OWNED:
                 desired.pop(k, None)
             if want_native != actual.get("native_mode"):
                 write("native_mode", m.apply_mode, want_native)
+                mode_written = changes[-1].ok
+
+        # 0b. What sits on top of the mode. A mode change may reset any of
+        #     it (the firmware sets its own limits with the mode), so after
+        #     one the user's values are written again whatever was read.
+        changes.extend(_apply_groups(m, desired, actual, previous,
+                                     mode_written, dry_run))
 
         # 1. Battery.
         if differs(CHARGE_MODE_KEY) and m.supports("charge_modes"):
@@ -466,10 +629,16 @@ class Hardware:
         if desired.get("native_mode"):
             desired = {k: v for k, v in desired.items()
                        if k not in NATIVE_OWNED}
+        # A group that's the system's is whatever the system (or other
+        # software) makes it: not drift.
+        for g in GROUPS:
+            if is_system(g, desired):
+                for k in g.keys:
+                    desired.pop(k, None)
         # Only compare settings the hardware actually reports. A key this
         # machine lacks (a charge limit the driver doesn't offer, a toggle it
         # doesn't have, a key left by a rename) would otherwise show as
         # drift forever, since no write can ever make it match.
         return {k: {"desired": v, "actual": actual.get(k)}
                 for k, v in desired.items()
-                if v is not None and k in actual and actual[k] != v}
+                if v is not None and k in actual and not same(v, actual[k])}

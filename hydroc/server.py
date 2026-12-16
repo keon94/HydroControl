@@ -9,6 +9,8 @@ a narrow JSON surface:
     GET  /api/status      what is available (driver, hwmon, EC)
     GET  /api/telemetry   live readings, ~1 Hz
     GET  /api/state       actual hardware state + drift vs saved profile
+    GET  /api/power       CPU and GPU power: limits, and whether they're the system's
+    GET  /api/fan         fan curves: limits, presets, and the curves in force
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
 
@@ -37,7 +39,7 @@ from hydroc.cli import (PROFILE_PATHS,
 from hydroc.core.hardware import Hardware
 from hydroc.core import found, machine
 from hydroc.gpu import mode as gpumode
-from hydroc.performance import presets
+from hydroc.performance import power, presets
 from hydroc.lighting import rgb
 from hydroc.performance import modes as nativemode
 from hydroc.security import apitoken
@@ -153,15 +155,19 @@ def apply_native(name: str, boost: bool | None = None) -> dict:
 
     `boost` rides along so that selecting a mode and setting boost is one
     reconcile rather than two, on a machine with fan boost; on one without
-    (every machine today) apply() drops it. Left None, the current setting
-    is untouched.
+    apply() drops it. Left None, the saved setting is put back after the
+    mode, which may have cleared it. So are the power limits and fan curves
+    the user has taken from the system: the firmware resets what the mode
+    sets.
     """
-    settings = {"native_mode": name}
+    profile, _ = load_profile()
+    settings = {"native_mode": name, **power.carried(profile)}
     if boost is not None:
         settings["fan_boost"] = bool(boost)
+    elif profile.get("fan_boost") is not None:
+        settings["fan_boost"] = profile["fan_boost"]
     changes = _hw.apply(settings)
     failed = {c.setting for c in changes if not c.ok}
-    profile, _ = load_profile()
     if "native_mode" not in failed:
         profile["native_mode"] = name
     if boost is not None and "fan_boost" not in failed:
@@ -566,11 +572,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(displayd.call({"op": "status"}))
 
         if route == "/api/fan":
-            # No machine's class offers fan curves yet. The table's shape and
-            # limits will come from the class that does, not from here.
-            return self._json({"supported": machine.supports("fan_curve"),
-                               "mode": None, "cpu": None, "gpu": None,
-                               "presets": {}})
+            # The curves' shape and limits are the machine's class's.
+            return self._json(power.fan_status(machine.get(), load_profile()[0],
+                                               _hw.read_state()))
+        if route == "/api/power":
+            return self._json(power.status(machine.get(), load_profile()[0]))
 
         if route == "/api/rgb/effects":
             return self._json(rgb.effect_params())
@@ -725,9 +731,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/apply":
             desired = payload.get("settings")
+            saved, _ = load_profile()
             if desired is None:                    # apply the saved profile
-                desired, _ = load_profile()
-            changes = _hw.apply(desired, dry_run=bool(payload.get("dry_run")))
+                desired = saved
+            # A change of intent is applied against the profile it replaces,
+            # so a group switched back to the system's is released, once.
+            changes = _hw.apply(desired, dry_run=bool(payload.get("dry_run")),
+                                previous=saved if payload.get("persist") else None)
 
             # A user changing a control is a change of INTENT, so it must be
             # recorded in the profile too -- otherwise drift() compares the new

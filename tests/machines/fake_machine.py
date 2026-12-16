@@ -22,6 +22,12 @@ Intercepted by path, so it works whichever module opens the file:
 Every EC write lands in `ec_writes` as (address, value), and the name of every
 firmware variable opened for writing in `uefi_writes`, in order.
 
+The AMD SMU is faked at ryzen_smu's file layer (Smu._write/_read, and
+whether the module is loaded): every command lands in `smu_sends` as
+(mailbox, op, first argument), answered from `smu_replies` by (mailbox, op),
+OK if not listed. `smu=False` is the module not loaded. Nothing reaches the
+real /sys/kernel/ryzen_smu_drv.
+
 The firmware model is the measured one (2026-12-15, EC 1.50, BIOS
 N.1.39ELU10): writing 0x0751 makes the firmware update its mode record at
 0x07E8, unless `follows` is False.
@@ -39,6 +45,7 @@ import tempfile
 from unittest import mock
 
 from vendors.compat import override
+from vendors.generic import ryzen_smu
 
 ACPI_CALL = "/proc/acpi/call"
 DMI = "/sys/class/dmi/id"
@@ -134,7 +141,8 @@ class FakeMachine:
 
     def __init__(self, regs: dict[int, int] | None = None,
                  dmi: dict[str, str] | None = None,
-                 gpu_mode: int = 0x00, follows: bool = True, driver: bool = False):
+                 gpu_mode: int = 0x00, follows: bool = True, driver: bool = False,
+                 smu: bool = True, smu_codename: int = 23):
         self.regs = {0x0740: 0x1A,          # project ID: G2
                      0x0741: 0x01,          # manual control, set by the driver
                      0x0751: 0x30,          # Beast
@@ -144,6 +152,11 @@ class FakeMachine:
         self.follows = follows
         self.ec_writes: list[tuple[int, int]] = []
         self.uefi_writes: list[str] = []
+        self.smu_loaded, self.smu_codename = smu, smu_codename
+        self.smu_sends: list[tuple[str, int, int]] = []
+        self.smu_replies: dict[tuple[str, int], int] = {}
+        self._smu_args = (0,) * ryzen_smu.ARGS
+        self._smu_reply = 0
         self._reply = ""
         self._tmp = tempfile.TemporaryDirectory()
         self.efivars = self._tmp.name
@@ -204,6 +217,27 @@ class FakeMachine:
                 self.regs[0x07E8] = MODE_RECORD[value]
             return "0x0"
         return "Error: AE_NOT_FOUND"
+
+    # -- the SMU, at ryzen_smu's file layer -----------------------------------
+
+    def _smu_write(self, smu, name: str, data: bytes) -> None:
+        import struct
+        if name == "smu_args":
+            self._smu_args = struct.unpack(f"<{ryzen_smu.ARGS}I", data)
+            return
+        box = {v: k for k, v in ryzen_smu.MAILBOXES.items()}[name]
+        op = struct.unpack("<I", data)[0]
+        self.smu_sends.append((box, op, self._smu_args[0]))
+        self._smu_reply = self.smu_replies.get((box, op), ryzen_smu.OK)
+
+    def _smu_read(self, smu, name: str, size: int) -> bytes:
+        return self._smu_reply.to_bytes(4, "little")[:size]
+
+    def _smu_available(self, smu) -> tuple[bool, str]:
+        return (True, "") if self.smu_loaded else (False, "the ryzen_smu module isn't loaded")
+
+    def _smu_codename(self, smu) -> int | None:
+        return self.smu_codename if self.smu_loaded else None
 
     # -- path interception ----------------------------------------------------
 
@@ -304,6 +338,13 @@ class FakeMachine:
                 (glob, "glob", self._glob),
                 (subprocess, "run", self._run)):
             p = mock.patch.object(target, attr, make(getattr(target, attr)))
+            p.start()
+            self._patches.append(p)
+        for attr, fn in (("_write", self._smu_write), ("_read", self._smu_read),
+                         ("available", self._smu_available),
+                         ("codename", self._smu_codename)):
+            p = mock.patch.object(ryzen_smu.Smu, attr,
+                                  lambda smu, *a, _fn=fn: _fn(smu, *a))
             p.start()
             self._patches.append(p)
         p = mock.patch.object(os, "geteuid", return_value=0)

@@ -588,8 +588,9 @@ async function refreshState(){
   // Defensive: this runs inside the shared state refresh, so anything that
   // throws here blanks the WHOLE app, not just the fan page. A presets map
   // without 'balanced' used to do exactly that.
+  const pw=await api('/api/power');if(pw)S.power=pw;
   const f=await api('/api/fan');
-  if(f){const fb=(f.presets&&f.presets.balanced)||{};
+  if(f){const fp=f.presets||{},fb=fp[Object.keys(fp)[0]]||{};
     S.fan=Object.assign(S.fan||{},f,
       {cpu:(S.fanDirty&&S.fan?S.fan.cpu:f.cpu)||fb.cpu||null,
        gpu:(S.fanDirty&&S.fan?S.fan.gpu:f.gpu)||fb.gpu||null});}
@@ -919,7 +920,8 @@ function vOverview(){
 // measurement that drifts with dust, altitude and fan age, so an rpm axis would
 // promise a setpoint we cannot hold. Measured rpm is overlaid read-only instead.
 const CW=520,CH=210,CPAD={l:34,r:10,t:12,b:24},TMIN=30,TMAX=105;
-function cx(t){return CPAD.l+(t-TMIN)/(TMAX-TMIN)*(CW-CPAD.l-CPAD.r);}
+// A first point below TMIN (an off band from 0 °C) sits at the left edge.
+function cx(t){t=Math.max(TMIN,Math.min(TMAX,t));return CPAD.l+(t-TMIN)/(TMAX-TMIN)*(CW-CPAD.l-CPAD.r);}
 function cy(d){return CH-CPAD.b-(d/100)*(CH-CPAD.t-CPAD.b);}
 function curveChart(fan){
   const pts=S.fan[fan]||[],floor=S.fan.min_duty||25;
@@ -945,30 +947,31 @@ function curveChart(fan){
 }
 function vFans(){
   if(!S.fan)return `<div class="card">reading fan state…</div>`;
-  if(S.state.fan_mode==='manual'&&!(S.fan.cpu&&S.fan.gpu))
+  if(!S.fan.supported)return `<div class="card"><div class="kick">Fan control</div>
+    <div class="lbl">The fans follow the machine's own curves. ${esc(S.fan.why||'')}</div></div>`;
+  const manual=!S.fan.system,floor=S.fan.min_duty||25,names=Object.keys(S.fan.presets||{});
+  if(manual&&!(S.fan.cpu&&S.fan.gpu))
     return `<div class="card"><div class="kick">Fan control</div>
-      <div class="lbl">Manual mode is on but no curve could be read. Switch to Auto
-      and back, or re-apply a preset.</div></div>`;
-  const manual=S.state.fan_mode==='manual',floor=S.fan.min_duty||25;
+      <div class="lbl">Custom curves are on but none could be read. Switch to System
+      and back.</div></div>`;
   return `
   <div class="card">
     <div class="row"><div class="kick">Fan control</div>
       <div class="seg" id="fanmode">
-        <button data-v="auto" aria-pressed="${!manual}">Auto</button>
-        <button data-v="manual" aria-pressed="${manual}">Manual</button></div></div>
-    <div class="lbl">Auto leaves the fans to the firmware. Manual writes your curve into the
-      EC's own tables, honouring duty and fall-back temperature.</div>
-    <div class="lbl">No point may go below <b>${floor}%</b>. A new duty takes a few seconds
-      to reach at about ${S.fan.slew_pct_per_s}%/s.</div>
+        <button data-v="system" aria-pressed="${!manual}">System</button>
+        <button data-v="custom" aria-pressed="${manual}">Custom</button></div></div>
+    <div class="lbl">System leaves the fans to the firmware, or to other software: nothing is
+      written here. Custom puts your curves in force, on top of the mode.</div>
+    <div class="lbl">No point but the first may go below <b>${floor}%</b>.</div>
+    ${S.fan.note?`<div class="lbl">${esc(S.fan.note)}</div>`:''}
   </div>
   ${manual?`
-  <div class="card" style="margin-top:var(--space-4)">
+  ${names.length?`<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">Load a curve</div>
-      <div class="seg" id="fanpreset">${['office','balanced','performance'].map(n=>
-        `<button data-v="${n}">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}</div></div>
-    <div class="lbl">Each power preset carries a matching curve. Picking one here loads it for
-      editing; drag any point up or down to change its duty.</div>
-  </div>
+      <div class="seg" id="fanpreset">${names.map(n=>
+        `<button data-v="${esc(n)}">${esc(n[0].toUpperCase()+n.slice(1))}</button>`).join('')}</div></div>
+    <div class="lbl">Loads it for editing; drag any point up or down to change its duty.</div>
+  </div>`:''}
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU fan</div><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
     ${curveChart('cpu')}
@@ -1009,9 +1012,12 @@ function redrawCurve(fan){
 function bindFans(){
   const mode=$('#fanmode');
   if(mode)mode.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
-    if(b.dataset.v==='manual'){
-      applySettings({fan_mode:'manual',fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});
-    }else{applySettings({fan_mode:'auto'});}
+    if(b.dataset.v==='custom'){
+      const p=(S.fan.presets||{})[Object.keys(S.fan.presets||{})[0]]||{};
+      const cpu=S.fan.cpu||p.cpu,gpu=S.fan.gpu||p.gpu;
+      if(!cpu||!gpu){S.applyResult={failed:[{setting:'fan curves',error:'no curve to start from'}]};render();return;}
+      applySettings({fan_curve_system:false,fan_curve_cpu:cpu,fan_curve_gpu:gpu});
+    }else{applySettings({fan_curve_system:true});}
     S.fanDirty=false;};
   const pre=$('#fanpreset');
   if(pre)pre.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
@@ -1020,7 +1026,7 @@ function bindFans(){
     S.fanDirty=true;render();};
   const ap=$('#fanapply');
   if(ap)ap.onclick=()=>{S.fanDirty=false;
-    applySettings({fan_mode:'manual',fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
+    applySettings({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
 
   document.querySelectorAll('[data-curve]').forEach(svg=>{
     let dragging=null;
@@ -1278,6 +1284,52 @@ function plSlider(key,label,max,armed,step){
     <input type="range" data-pl="${key}" min="0" max="${max}" step="${step||5}" value="${v||0}" ${armed?'':'disabled'}>
     ${warn?'<span class="tag tag-warn">below 25 W is sluggish</span>':''}</div>`;
 }
+// What the machine can do, from /api/status. A control for anything else
+// would be a switch the daemon drops.
+function hasCap(c){return !!((S.status.machine||{}).capabilities||{})[c];}
+// CPU and GPU power: each the system's until switched off here. While it is,
+// nothing of it is written, so other software can set it.
+function systemSwitch(id,on,label){
+  return `<div class="row" style="margin-top:var(--space-2)">
+    <button class="sw" id="${id}" aria-pressed="${on}"><i></i></button>
+    <div style="flex:1;line-height:1.25"><div style="font-size:13px">${label}</div>
+      <div class="lbl" style="font-size:11px">${on
+        ?'Left to the firmware, or to other software. Nothing is written here.'
+        :'Set here, on top of the mode. Switch back to hand it to the system.'}</div></div></div>`;
+}
+function cpuPowerCard(){
+  const g=(S.power||{}).cpu_power;if(!g||!g.supported)return '';
+  const sys=g.system,spec=g.spec,want=S.profile.cpu_power_w||{},now=S.state.cpu_power_w;
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">CPU power</div>
+    ${systemSwitch('cpusys',sys,'Use the system setting')}
+    ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
+    <div style="${sys?'opacity:.5':''}">${spec.limits.map(l=>{
+      const v=want[l.id]??l.max_w, held=now&&now[l.id];
+      return `<div style="margin-top:var(--space-3)">
+        <div class="row"><span class="lbl">${esc(l.label)}</span>
+          <span class="kv"><span id="cpuw-${esc(l.id)}">${v}</span> W${held!==undefined&&held!==null&&!sys
+            ?`<span class="lbl" style="margin-left:6px">in force ${held} W</span>`:''}</span></div>
+        <input type="range" data-cpuw="${esc(l.id)}" min="${l.min_w}" max="${l.max_w}" step="1"
+          value="${v}" ${sys?'disabled':''}>
+        ${l.description?`<div class="lbl">${esc(l.description)}</div>`:''}</div>`;}).join('')}
+    ${spec.readable?'':'<div class="lbl">The CPU can\'t report these back, so they\'re set again at every apply and after every mode change.</div>'}
+    </div></div>`;
+}
+function gpuPowerCard(){
+  const g=(S.power||{}).gpu_power;if(!g||!g.supported)return '';
+  const sys=g.system,spec=g.spec,v=S.profile.gpu_ctgp_offset??0,now=S.state.gpu_ctgp_offset;
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">GPU power</div>
+      <span class="kv">${sys||now===null||now===undefined?'firmware':'+'+now+' W'}</span></div>
+    ${systemSwitch('gpusys',sys,'Use the system setting')}
+    <div style="${sys?'opacity:.5':''}">
+      <div class="row" style="margin-top:var(--space-3)"><span class="lbl">Offset${spec.base_w
+        ?` on ${spec.base_w} W`:''}</span><span class="kv">+<span id="gpuw">${v}</span> W</span></div>
+      <input type="range" id="gpuoff" min="${spec.min_w}" max="${spec.max_w}" step="1" value="${v}"
+        ${sys?'disabled':''}>
+      ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}</div></div>`;
+}
 function vPerf(){
   const armed=!!S.state.custom_profile, pl=S.state.cpu_power_limit;
   const warn=pl&&pl<25;
@@ -1291,8 +1343,7 @@ function vPerf(){
   const cyc=S.buttonCycle==='presets'?'presets':'native';
   // Fan boost is its own feature: a machine can have the modes but not a measured
   // boost, and a switch the server drops would look like it works.
-  const feats=(S.status.model||{}).features;
-  const canBoost=!feats||feats.includes('fan_boost');
+  const canBoost=hasCap('fan_boost');
   return `<div class="card">
     <div class="row"><div class="kick">The machine's own modes</div>
       <span class="kv">${nat?esc(natM.name||nat):'not in use'}</span></div>
@@ -1335,7 +1386,8 @@ function vPerf(){
       modes; presets leave it white.</div>
     <div class="lbl" id="bcyclemsg"></div>
   </div>
-  <div class="card" style="margin-top:var(--space-4)">
+  ${cpuPowerCard()}${gpuPowerCard()}
+  ${hasCap('custom_profile')?`<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div><div class="card-title" style="font-size:14px">Custom profile mode</div>
       <div class="lbl">Required before any power-limit write takes effect.
       The profile LED beside the power button turns white.</div></div>
@@ -1350,14 +1402,8 @@ function vPerf(){
     ${plSlider('cpu_pl2','PL2 boost',125,armed)}
     ${plSlider('cpu_pl4','PL4 peak',250,armed,S.state.double_pl4?2:5)}
     ${armed?'':'<div class="lbl">Arm custom profile mode to enable.</div>'}
-  </div>
-  <div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">GPU configurable TGP offset</div>
-      <span class="kv">${num(S.state.gpu_ctgp_offset)} W</span></div>
-    <input type="range" id="ctgp" min="0" max="25" step="1" value="${S.state.gpu_ctgp_offset||0}">
-    <div class="lbl">Watts on top of base TGP. Setting the maximum leaves no headroom for Dynamic Boost.</div>
-  </div>
-  ${tccCard()}`;
+  </div>`:''}
+  ${hasCap('tcc_offset')?tccCard():''}`;
 }
 // CPU temperature limit -- the TCC offset, entered as the temperature it
 // produces. The CPU throttles at TjMax minus the offset, so on a 100 °C part
@@ -1834,8 +1880,24 @@ function bind(){
   if(armed)armed.onclick=()=>applySettings({custom_profile:!S.state.custom_profile});
   document.querySelectorAll('[data-pl]').forEach(r=>
     r.onchange=()=>applySettings({[r.dataset.pl]:+r.value}));
-  const ctgp=$('#ctgp');
-  if(ctgp)ctgp.onchange=()=>applySettings({gpu_ctgp_offset:+ctgp.value});
+  // Switching one off writes the values shown, so what the sliders say is
+  // what goes in force.
+  const cpuw=()=>{const o={};document.querySelectorAll('[data-cpuw]').forEach(r=>o[r.dataset.cpuw]=+r.value);return o;};
+  const cpusys=$('#cpusys');
+  if(cpusys)cpusys.onclick=()=>applySettings(S.power.cpu_power.system
+    ?{cpu_power_system:false,cpu_power_w:cpuw()}:{cpu_power_system:true});
+  document.querySelectorAll('[data-cpuw]').forEach(r=>{
+    r.oninput=()=>{
+      // Short is never below Sustained: the one moved pushes the other.
+      const s=document.querySelector('[data-cpuw="sustained"]'),f=document.querySelector('[data-cpuw="short"]');
+      if(s&&f&&+f.value<+s.value){if(r===s)f.value=s.value;else s.value=f.value;}
+      document.querySelectorAll('[data-cpuw]').forEach(x=>{const t=$('#cpuw-'+x.dataset.cpuw);if(t)t.textContent=x.value;});};
+    r.onchange=()=>applySettings({cpu_power_system:false,cpu_power_w:cpuw()});});
+  const gpusys=$('#gpusys'),gpuoff=$('#gpuoff');
+  if(gpusys)gpusys.onclick=()=>applySettings(S.power.gpu_power.system
+    ?{gpu_power_system:false,gpu_ctgp_offset:+gpuoff.value}:{gpu_power_system:true});
+  if(gpuoff){gpuoff.oninput=()=>{const t=$('#gpuw');if(t)t.textContent=gpuoff.value;};
+    gpuoff.onchange=()=>applySettings({gpu_power_system:false,gpu_ctgp_offset:+gpuoff.value});}
   // Turning the limit on starts from the offset already in force, so the
   // switch alone changes nothing the CPU does.
   const tccon=$('#tccon'),tccr=$('#tcc');

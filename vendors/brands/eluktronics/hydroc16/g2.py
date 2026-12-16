@@ -19,8 +19,31 @@ doesn't follow there, apply_mode() says so instead of reporting a mode that
 isn't in force.
 
 Bit 7 of the value is the Office bit here, not the G1's fan-stopping bit:
-the firmware sets it for Office itself, and the fans ran throughout. Fan
-boost (bit 6) has not been measured, so it isn't offered.
+the firmware sets it for Office itself, and the fans ran throughout.
+
+FAN BOOST
+
+Bit 6 of `mode` sends both fans to full (measured 2026-12-16 in Beast: PWM
+200 of 200, ~4,700 rpm). The firmware keeps it until it's cleared, and
+mode_record doesn't move, so a mode reads the same with it on. A mode write
+clears it; the engine sets it again after one.
+
+GPU POWER
+
+The RTX 5090's power, through the EC (measured 2026-12-16; nvidia-smi:
+base 95 W, enforced 175 W with gpu_control at 0). The EC takes the offset
+only with gpu_latch bit 6 set: without it the same writes changed nothing,
+and with it the enforced limit went to 95 + 10 = 105 W. Zeroing them all,
+latch last, put 175 W back. Taking it holds the GPU to base + offset,
+below the firmware's own 175 W (which includes Dynamic Boost), so the
+offset tops out at gpu_ctgp_max (55, i.e. 150 W).
+
+CPU POWER
+
+The CPU's limits are the SMU's, sent through ryzen_smu (measured
+2026-12-16: both at 100 W held a Beast stress test to 99.8 W from 144.7 W).
+They can't be read back, and selecting a mode puts the firmware's back,
+which is also how they're released.
 
 GPU MODE
 
@@ -39,23 +62,27 @@ from __future__ import annotations
 
 from vendors.chassis.uniwill import ec
 from vendors.compat import override
-from vendors.generic import uefi
+from vendors.generic import ryzen_smu, uefi
 from vendors.generic.models import Variable, VariableByte
-from vendors.models import GpuMode, GpuModes, Mode
+from vendors.models import CpuPower, GpuMode, GpuModes, GpuPower, Mode, PowerLimit
 from vendors.protocols import MachineError, MachineProtocol, variant
+
+_EC_ERRORS = (ec.ECUnavailable, ec.ECWriteRejected)
 
 
 @variant("eluktronics/hydroc-16/g2")
 class G2(MachineProtocol):
-    CAPABILITIES = frozenset({"modes", "gpu_mode"})
+    CAPABILITIES = frozenset({"modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power"})
 
     FOLLOW_S = 2.0                   # the firmware took 0.5 s; allow four times that
 
     def __init__(self, data, *, transport: ec.Transport | None = None,
-                 variables: uefi.Variables | None = None):
+                 variables: uefi.Variables | None = None,
+                 smu: ryzen_smu.Smu | None = None):
         super().__init__(data)
         self.ec = ec.EC(data.chassis, data.data["registers"], transport)
         self.uefi = variables or uefi.Variables()
+        self.smu = smu or ryzen_smu.Smu()
 
     # -- modes ---------------------------------------------------------------
 
@@ -71,7 +98,7 @@ class G2(MachineProtocol):
 
     @override
     def current_mode(self) -> str | None:
-        raw = self.ec.read("mode")
+        raw = self.ec.read("mode") & ~self.ec.mask("mode", "fan_boost")
         for name, m in self._mode_data().items():
             if raw == m["value"] or raw in m.get("reads", []):
                 return name
@@ -88,10 +115,172 @@ class G2(MachineProtocol):
         got = self.ec.wait_for("mode_record", mask, value & mask, self.FOLLOW_S)
         if got is not None:
             reg = self.ec.registers["mode_record"]["addr"]
+            latch = ""
+            if self.ec.read("gpu_latch") & self.ec.mask("gpu_latch", "take_gpu_power"):
+                # Modes were measured with it clear; with it set, untested.
+                latch = (". The GPU power is taken (0x0727 bit 6), which modes "
+                         "haven't been measured with: hand it back to the "
+                         "system and try again")
             raise MachineError(
                 f"wrote 0x{value:02X} ({spec['label']}) but the firmware did "
                 f"not take it: 0x{reg:04X} still reads 0x{got:02X} after "
-                f"{self.FOLLOW_S:.0f} s")
+                f"{self.FOLLOW_S:.0f} s{latch}")
+
+    # -- fan boost -------------------------------------------------------------
+
+    @override
+    def fan_boost(self) -> bool | None:
+        return bool(self.ec.read("mode") & self.ec.mask("mode", "fan_boost"))
+
+    @override
+    def set_fan_boost(self, on: bool) -> None:
+        bit = self.ec.mask("mode", "fan_boost")
+        raw = self.ec.read("mode")
+        if bool(raw & bit) == on:
+            return                     # a write of `mode` is a button press: none needed
+        try:
+            self.ec.write("mode", raw | bit if on else raw & ~bit)
+        except _EC_ERRORS as e:
+            raise MachineError(f"fan boost: {e}") from e
+
+    # -- GPU power ---------------------------------------------------------------
+
+    def _gpu_power_data(self) -> dict:
+        return self.data.data["gpu_power"]
+
+    @override
+    def gpu_power(self) -> GpuPower:
+        d = self._gpu_power_data()
+        top = d["max_w"]
+        try:
+            fw = self.ec.read("gpu_ctgp_max")
+        except _EC_ERRORS:
+            fw = 0
+        if 0 < fw < top:
+            top = fw                   # never past what this firmware says
+        return GpuPower(d["min_w"], top, d["base_w"], d.get("note", "").strip())
+
+    def _gpu_taken(self) -> bool:
+        return bool(self.ec.read("gpu_latch") & self.ec.mask("gpu_latch", "take_gpu_power")) \
+            and self.ec.read("gpu_control") != 0
+
+    @override
+    def current_gpu_power(self) -> int | None:
+        return self.ec.read("gpu_ctgp") if self._gpu_taken() else None
+
+    @override
+    def set_gpu_power(self, offset_w: int) -> None:
+        spec = self.gpu_power()
+        if not isinstance(offset_w, int) or not spec.min_w <= offset_w <= spec.max_w:
+            raise MachineError(f"GPU offset {offset_w!r} W is outside "
+                               f"{spec.min_w}..{spec.max_w} W; nothing was written")
+        if not self.ec.field("ap_oem", "manual_control"):
+            raise MachineError("the EC isn't under manual control (uniwill-laptop "
+                               "sets it as it loads), so it would ignore the "
+                               "offset; nothing was written")
+        latch = self.ec.read("gpu_latch")
+        bit = self.ec.mask("gpu_latch", "take_gpu_power")
+        # The measured order: the latch, then control, offset, TPP and boost.
+        try:
+            if not latch & bit:
+                self.ec.write("gpu_latch", latch | bit)
+            self.ec.write("gpu_control", self._gpu_power_data()["control"])
+            self.ec.write("gpu_ctgp", offset_w)
+            self.ec.write("gpu_tpp", 0)
+            self.ec.write("gpu_dynamic_boost", 0)
+        except _EC_ERRORS as e:
+            raise MachineError(f"GPU power: {e}. The GPU may be held partly "
+                               f"set; hand it back to the system to clear it") from e
+
+    @override
+    def release_gpu_power(self) -> None:
+        # What the test put back, in its order: offsets, control, latch.
+        bit = self.ec.mask("gpu_latch", "take_gpu_power")
+        try:
+            for name in ("gpu_dynamic_boost", "gpu_tpp", "gpu_ctgp", "gpu_control"):
+                if self.ec.read(name):
+                    self.ec.write(name, 0)
+            latch = self.ec.read("gpu_latch")
+            if latch & bit:
+                self.ec.write("gpu_latch", latch & ~bit)
+        except _EC_ERRORS as e:
+            raise MachineError(f"GPU power: {e}. A power cycle clears it") from e
+
+    # -- CPU power ---------------------------------------------------------------
+
+    def _cpu_power_data(self) -> dict:
+        return self.data.data["cpu_power"]
+
+    def _smu_problem(self) -> str | None:
+        ok, why = self.smu.available()
+        if not ok:
+            return why
+        want, got = self._cpu_power_data()["smu"]["codename"], self.smu.codename()
+        if got != want:
+            return (f"ryzen_smu reports CPU family {got}, not the {want} the "
+                    f"commands were measured on")
+        return None
+
+    @override
+    def cpu_power(self) -> CpuPower:
+        d = self._cpu_power_data()
+        note = d.get("note", "").strip()
+        if (why := self._smu_problem()) is not None:
+            note = f"Can't be set: {why}. " + note
+        return CpuPower(
+            limits=tuple(PowerLimit(k, v["label"], v["min_w"], v["max_w"],
+                                    v.get("description", "").strip())
+                         for k, v in d["limits"].items()),
+            readable=False, note=note)
+
+    @override
+    def current_cpu_power(self) -> dict[str, int] | None:
+        return None                   # the SMU's limits don't read back
+
+    @override
+    def set_cpu_power(self, watts: dict[str, int]) -> None:
+        limits = self._cpu_power_data()["limits"]
+        for lid, w in watts.items():
+            if lid not in limits:
+                raise MachineError(f"no CPU limit {lid!r}; nothing was sent")
+            lo, hi = limits[lid]["min_w"], limits[lid]["max_w"]
+            if not isinstance(w, int) or not lo <= w <= hi:
+                raise MachineError(f"{limits[lid]['label']} {w!r} W is outside "
+                                   f"{lo}..{hi} W; nothing was sent")
+        if "short" in watts and "sustained" in watts and watts["short"] < watts["sustained"]:
+            raise MachineError(f"Short ({watts['short']} W) is below Sustained "
+                               f"({watts['sustained']} W); nothing was sent")
+        if (why := self._smu_problem()) is not None:
+            raise MachineError(f"CPU power: {why}; nothing was sent")
+        sent = []
+        for lid in limits:              # the order config/ gives
+            if lid not in watts:
+                continue
+            choices = [(c["mailbox"], c["op"]) for c in limits[lid]["commands"]]
+            try:
+                self.smu.command(choices, watts[lid] * 1000)
+            except (ryzen_smu.SmuError, ValueError) as e:
+                done = f" ({', '.join(sent)} already set)" if sent else ""
+                raise MachineError(f"{limits[lid]['label']}: {e}{done}") from e
+            sent.append(limits[lid]["label"])
+
+    @override
+    def release_cpu_power(self) -> None:
+        """Select the mode again, through another: the firmware sends its
+        own limits with each mode it takes (measured: Balanced, then Beast).
+        Fan boost, which a mode write clears, is put back as it was."""
+        now = self.current_mode()
+        if now is None:
+            raise MachineError("the mode reads as none known, so it can't be "
+                               "selected again; pick a mode to hand the CPU's "
+                               "limits back")
+        boost = self.fan_boost()
+        order = [m.id for m in self.modes()]
+        other = order[(order.index(now) + 1) % len(order)]
+        self.apply_mode(other)
+        self.apply_mode(now)
+        if boost:
+            self.set_fan_boost(True)
 
     # -- GPU mode --------------------------------------------------------------
 

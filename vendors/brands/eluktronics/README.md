@@ -20,12 +20,25 @@ Measured on the machine:
 - **Graphics mode.** Hybrid · dGPU only, applied at the next reboot. The BIOS
   offers only these two, so the app never writes iGPU-only.
 - **Read-only.** Temperatures, fans, battery health and every other EC value.
+- **Fan boost.** Both fans to full, bit 6 of the mode register. A mode
+  change clears it; the app sets it again.
+- **GPU power.** 95 W plus an offset of 0–55 W, set through the EC. The
+  firmware's own limit is 175 W with Dynamic Boost, so taking it only ever
+  holds the GPU lower. While it's taken, the EC's latch (`0x0727` bit 6)
+  is set. The modes were measured with it clear: if one won't switch,
+  hand the GPU's power back to the system.
+- **CPU power.** Sustained and Short, 25–145 W, through the AMD SMU. This
+  needs the ryzen_smu kernel module
+  (a DKMS package; it loads on its own once installed). The SMU's limits
+  can't be read back, so they're sent again with every apply. Handing them
+  back selects the mode again, through the next one, as the button would.
+- **Read-only.** Temperatures, fans, battery health and every other EC value.
 - **Through the kernel driver.** Fn lock, Super key, AC auto-boot and the
   charging mode. What each charging mode does on the G2 has not been measured.
 
-Not yet on the G2: CPU power limits (AMD's limits sit behind the SMU), fan
-curves, fan boost and the GPU cTGP offset. HydroControl refuses every EC write
-except the performance mode until each of these is measured. The keyboard and chin bar
+Not yet on the G2: fan curves. In the write test the CPU fan followed its
+table, but the GPU fan stopped, so they stay off until that's understood.
+HydroControl refuses every EC write it hasn't measured. The keyboard and chin bar
 use the same controllers as on the G1 (`048d:600b`, `048d:7001`).
 
 ### On the HYDROC-16 G1 (retired)
@@ -98,8 +111,8 @@ established (read-only, by diffing every EFI variable across the three modes).
 **Power limits are bounded** (G1). PL1/PL2 are clamped to 15–125 W and PL4 to 250 W.
 Below about 25 W the machine is usable but sluggish; the UI warns you.
 
-**CPU power sliders greyed out.** On a G2, they are not unlocked yet (see [What works](#on-the-hydroc-16-g2)).
-On a G1, custom profile mode isn't armed. Toggle it at the top of **Performance** — EC
+**CPU power sliders greyed out.** On a G2, the card says why: usually the
+ryzen_smu module isn't installed. On a G1, custom profile mode isn't armed. Toggle it at the top of **Performance** — EC
 register `0x0727` bit 6. Without it, power-limit writes are accepted and
 silently ignored by the firmware. The profile LED beside the power button turns
 white when it's on.

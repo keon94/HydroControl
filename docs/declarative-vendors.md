@@ -677,10 +677,17 @@ its driver block's `requires`, which the doctor checks.
 
 Not built now; the design leaves room for them.
 
-- **The capability set is open.** Custom fan profiles, CPU and GPU settings
-  and so on are new methods in `protocols.py`, implemented by the classes
-  that support them, mostly composing `generic/` helpers (powercap,
-  amd-pstate, NVIDIA).
+- **The capability set is open.** A new capability is new methods in
+  `protocols.py`, implemented by the classes that support them, mostly
+  composing `generic/` helpers (powercap, amd-pstate, NVIDIA, the AMD SMU in
+  `generic/ryzen_smu.py`).
+- **Power and fan capabilities:** `fan_boost`, `fan_curve`, `cpu_power`
+  and `gpu_power`.
+  - The engine, its tests and the UI handle all four.
+  - The last three are groups the user takes from the firmware one at a
+    time. Each has a `release_*` method that hands it back.
+  - The G2 has `fan_boost`, `cpu_power` and `gpu_power` (measured
+    2026-12-16). `fan_curve` waits: under its tables the GPU fan stopped.
 - **Not everything is the laptop.** The LPP dock speaks Bluetooth LE, runs in
   its own process (`hydroc-lpp`) and needs `bleak`, which most machines
   don't have. Its frames are `vendors/brands/eluktronics/lpp.py` and its

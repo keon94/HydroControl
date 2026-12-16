@@ -52,3 +52,17 @@ class DmiVerdict:
             return self.variant.name
         return next((self.dmi[f] for f in ("product_sku", "product_name", "board_name")
                      if self.dmi.get(f)), "unknown")
+
+
+@dataclass(frozen=True)
+class Group:
+    """Settings the user can take over from the firmware, all together.
+
+    `switch` is the profile key that hands them back: True, and absent, mean
+    "the system's" -- nothing in the group is written or reported as drift,
+    so other software can drive it. `keys` hold the user's values, kept
+    while the switch is on so turning it off again restores them."""
+    capability: str
+    switch: str
+    keys: tuple[str, ...]
+    release: str                     # the capability's method that hands it back

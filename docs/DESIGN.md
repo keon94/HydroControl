@@ -442,6 +442,15 @@ name. The engine's own `EC` object writes nothing. See
    no driver path, and only through the machine's class.
 3. **The profile file is intent; the hardware is state.** Keep them separate and
    surface drift rather than hiding it.
+   - CPU power, GPU power and the fan curves are each the system's until the
+     user switches them off (`hardware.GROUPS`): `cpu_power_system`,
+     `gpu_power_system`, `fan_curve_system`.
+   - While a group's switch is on, nothing in it is written or reported as
+     drift, so other software can drive it.
+   - It's released back to the firmware once, by the request that switches it
+     on, and never by a boot, a resume or Re-apply.
+   - The user's values sit on top of whichever mode is in force, and are
+     written again after every mode change.
 4. **One owner per device.** Two processes writing the chin bar produced the
    original intermittency. The daemon owns the hardware, and clients talk only to
    the daemon.

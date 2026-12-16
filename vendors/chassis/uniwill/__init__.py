@@ -19,6 +19,7 @@ def check(variant: Mapping, where: str) -> list[str]:
     - One GPU mode per byte: a byte that read as two modes couldn't be
       shown, and writing either would be a guess.
     - Fan curves are named for modes the variant has.
+    - The GPU power's min_w is at most its max_w.
     """
     problems = []
     owner: dict[int, str] = {}
@@ -31,6 +32,9 @@ def check(variant: Mapping, where: str) -> list[str]:
     for name in variant.get("defaults", {}).get("fan_curves", {}):
         if name not in modes:
             problems.append(f"{where}/defaults/fan_curves/{name}: not one of modes")
+    gp = variant.get("gpu_power")
+    if gp and gp["min_w"] > gp["max_w"]:
+        problems.append(f"{where}/gpu_power: min_w {gp['min_w']} is above max_w {gp['max_w']}")
     return problems
 
 

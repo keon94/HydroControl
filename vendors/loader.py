@@ -29,6 +29,7 @@ The rules past the schema:
 - A register's fields fit in it and don't overlap; `width` comes with
   `endian`; a table (`length`) has no fields; no two registers share a byte.
 - A value selects or reads as one mode only; `mode_cycle` lists modes.
+- A CPU power limit's min_w is at most its max_w.
 - Patches: only for a variant with `base_firmware`; every key already in the
   variant; no firmware in two patches, twice in one, or equal to the base;
   and the variant with each patch applied passes every check above.
@@ -404,7 +405,8 @@ def _peripheral_problems(v: dict, where: str) -> list[str]:
 
 def _variant_problems(v: dict, where: str, chassis: str) -> list[str]:
     return _register_problems(v.get("registers", {}), where) + \
-        _mode_problems(v, where) + _chassis_problems(chassis, v, where) + \
+        _mode_problems(v, where) + _power_problems(v, where) + \
+        _chassis_problems(chassis, v, where) + \
         _peripheral_problems(v, where)
 
 
@@ -468,6 +470,13 @@ def _mode_problems(v: dict, where: str) -> list[str]:
             if modes and m not in modes:
                 problems.append(f"{where}/mode_cycle: {m!r} is not one of modes")
     return problems
+
+
+def _power_problems(v: dict, where: str) -> list[str]:
+    return [f"{where}/cpu_power/limits/{lid}: min_w {lim['min_w']} is above "
+            f"max_w {lim['max_w']}"
+            for lid, lim in v.get("cpu_power", {}).get("limits", {}).items()
+            if lim["min_w"] > lim["max_w"]]
 
 
 PATCH_ONLY = ("firmwares", "description")

@@ -274,6 +274,61 @@ class ChargeMode:
 
 
 @dataclass(frozen=True)
+class PowerLimit:
+    """One CPU power limit a machine lets be set, in watts: "sustained" (what
+    the CPU holds) or "short" (what it may burst to), by id."""
+    id: str
+    label: str
+    min_w: int
+    max_w: int
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class CpuPower:
+    """The CPU limits a machine sets. `readable`: whether current_cpu_power()
+    can read them back. Without that the engine writes them on every apply
+    and never reports them as drift."""
+    limits: tuple[PowerLimit, ...]
+    readable: bool
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class GpuPower:
+    """The GPU's configurable power: an offset in watts on top of `base_w`,
+    the firmware's own limit (None when unknown)."""
+    min_w: int
+    max_w: int
+    base_w: int | None = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class FanPoint:
+    """One point of a fan curve: the duty (percent) from `up_c` rising,
+    kept until the temperature falls back below `down_c`."""
+    up_c: int
+    down_c: int
+    duty: int
+
+
+@dataclass(frozen=True)
+class FanCurves:
+    """What a machine's fan curves take. Every curve has between
+    `min_points` and `max_points` points, ascending, with a duty from
+    `min_duty` to 100 that never falls as the temperature rises.
+    `presets`: named curves to start from, each {fan: points}."""
+    fans: tuple[str, ...]                        # "cpu", "gpu"
+    min_points: int
+    max_points: int
+    min_duty: int
+    max_temp_c: int
+    presets: Mapping[str, Mapping[str, tuple[FanPoint, ...]]] = field(default_factory=dict)
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class Reading:
     id: str                          # cpu_temp, gpu_temp, fan1, fan2, pwm1, pwm2
     label: str

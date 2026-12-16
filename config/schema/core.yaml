@@ -447,6 +447,75 @@ $defs:
         items:
           description: A mode name.
           type: string
+      cpu_power:
+        description: >
+          The CPU power limits the variant's class sets, through the AMD
+          SMU's mailboxes (vendors/generic/ryzen_smu.py).
+        type: object
+        additionalProperties: false
+        required: [smu, limits]
+        properties:
+          smu:
+            description: The SMU the commands were measured on.
+            type: object
+            additionalProperties: false
+            required: [codename]
+            properties:
+              codename:
+                description: >
+                  The CPU family as ryzen_smu numbers it. Command numbers
+                  differ between families, so on any other nothing is sent.
+                type: integer
+                minimum: 0
+          limits:
+            description: Each limit, by id (sustained, short), in the order they're sent.
+            type: object
+            minProperties: 1
+            propertyNames:
+              description: sustained (what the CPU holds) or short (what it may burst to).
+              enum: [sustained, short]
+            additionalProperties:
+              description: One limit.
+              type: object
+              additionalProperties: false
+              required: [label, min_w, max_w, commands]
+              properties:
+                label:
+                  description: The limit's name in the UI.
+                  type: string
+                  minLength: 1
+                min_w:
+                  description: The lowest it may be set to, watts.
+                  type: integer
+                  minimum: 1
+                max_w:
+                  description: The highest it may be set to, watts.
+                  type: integer
+                  minimum: 1
+                description:
+                  description: What the limit does, shown in the UI.
+                  type: string
+                commands:
+                  description: >
+                    The commands that set it, in milliwatts, tried in order:
+                    one the SMU doesn't know moves on to the next.
+                  type: array
+                  minItems: 1
+                  items:
+                    description: One mailbox command.
+                    type: object
+                    additionalProperties: false
+                    required: [mailbox, op]
+                    properties:
+                      mailbox:
+                        description: The mailbox it goes to.
+                        enum: [mp1, rsmu]
+                      op:
+                        description: The command number.
+                        $ref: "#/$defs/byte"
+          note:
+            description: What people should know about the limits, shown in the UI.
+            type: string
       peripherals:
         description: >
           Devices this variant has that the engine drives without an EC

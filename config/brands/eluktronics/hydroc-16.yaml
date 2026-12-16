@@ -263,7 +263,14 @@ variants:
         description: >
           The performance mode. One write does what a press of the button
           does, LED included. Bit 7 is the Office bit here, not the G1's
-          fan-stopping bit. Fan boost (bit 6) has not been measured.
+          fan-stopping bit.
+        fields:
+          fan_boost:
+            bit: 6
+            description: >
+              Both fans to full (PWM 200 of 200, ~4,700 rpm). The firmware
+              keeps it until it's cleared, and a mode write clears it.
+              mode_record doesn't change. Measured 2026-12-16 in Beast.
       mode_record:
         addr: 0x07E8
         access: ro
@@ -276,6 +283,42 @@ variants:
         access: ro
         fields:
           manual_control: { bit: 0, description: "uniwill-laptop sets it on load." }
+
+      # The GPU's power, measured 2026-12-16 on the RTX 5090 (nvidia-smi:
+      # base 95 W, enforced 175 W with all of these 0). The offset is taken
+      # only with the latch set; then the GPU is held to base + offset.
+      gpu_latch:
+        addr: 0x0727
+        access: rw
+        description: >
+          Bit 6 makes the EC take gpu_control. 0x00 on the boots measured,
+          0x40 on some others. Only bit 6 is ever changed.
+        fields:
+          take_gpu_power: { bit: 6 }
+      gpu_control:
+        addr: 0x0743
+        access: rw
+        description: >
+          0x00 is the firmware's own limit; 0x05 (general | cTGP) takes
+          gpu_ctgp. 0x07 adds Dynamic Boost, which hasn't been measured.
+      gpu_ctgp:
+        addr: 0x0744
+        access: rw
+        description: The cTGP offset, watts above the base.
+      gpu_tpp:
+        addr: 0x0745
+        access: rw
+        description: Total processor power with Dynamic Boost. Kept 0.
+      gpu_dynamic_boost:
+        addr: 0x0746
+        access: rw
+        description: Dynamic Boost watts. Kept 0.
+      gpu_ctgp_max:
+        addr: 0x0788
+        access: ro
+        description: >
+          Reads 55 here, what the base is short of 150 W (the 5090 Laptop's
+          TGP without Dynamic Boost): taken as the largest offset.
 
     modes:
       beast:
@@ -293,6 +336,39 @@ variants:
         label: Office
         description: The machine's own quiet mode. 45 W sustained, green LED.
     mode_cycle: [beast, balanced, office]   # the firmware's own order
+
+    gpu_power:
+      control: 0x05                     # general | cTGP, no Dynamic Boost
+      base_w: 95
+      min_w: 0
+      max_w: 55
+      note: >
+        Taking the GPU's power holds it to the base plus this offset, 150 W
+        at most. The firmware's own allows 175 W, with Dynamic Boost.
+
+    cpu_power:
+      # Through the ryzen_smu module. Measured 2026-12-16: with both at
+      # 100 W, a stress test in Beast drew 99.8 W instead of 144.7 W, and
+      # selecting a mode put the firmware's limit back. Only lowering was
+      # measured, so neither goes past Beast's own 145 W.
+      smu: { codename: 23 }             # Granite Ridge, as ryzen_smu numbers it
+      limits:
+        sustained:
+          label: Sustained
+          min_w: 25
+          max_w: 145
+          description: What the CPU holds under a long load.
+          commands: [{ mailbox: mp1, op: 0x5F }]
+        short:
+          label: Short
+          min_w: 25
+          max_w: 145
+          description: What it may burst to. Never below Sustained.
+          commands: [{ mailbox: mp1, op: 0x3E }]
+      note: >
+        The limits can't be read back, so they're set again after every
+        mode change, resume and boot. Taking them back selects the mode
+        again, as a press of the button would.
 
     gpu_mode:
       variables:

@@ -38,8 +38,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, FirmwareStatus, GpuModes, HealthCheck, InputKey,
-                            Mode, Reading, Toggle, VariantData)
+from vendors.models import (ChargeMode, CpuPower, FanCurves, FanPoint, FirmwareStatus,
+                            GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
+                            Toggle, VariantData)
 
 
 class Unsupported(Exception):
@@ -59,6 +60,13 @@ CAPABILITY_METHODS: dict[str, tuple[str, ...]] = {
     "charge_modes": ("charge_modes", "current_charge_mode", "set_charge_mode"),
     "charge_limit": ("charge_limit", "set_charge_limit"),
     "sensors": ("sensors",),
+    "fan_boost": ("fan_boost", "set_fan_boost"),
+    "fan_curve": ("fan_curves", "current_fan_curves", "set_fan_curves",
+                  "release_fan_curves"),
+    "cpu_power": ("cpu_power", "current_cpu_power", "set_cpu_power",
+                  "release_cpu_power"),
+    "gpu_power": ("gpu_power", "current_gpu_power", "set_gpu_power",
+                  "release_gpu_power"),
 }
 
 
@@ -138,6 +146,75 @@ class _Capabilities(ABC):
 
     def sensors(self) -> list[Reading]:
         raise self._unsupported("sensors")
+
+    # -- fan_boost: the fans run harder at the same temperature ---------------
+
+    def fan_boost(self) -> bool | None:
+        """On or off, or None if it can't be read."""
+        raise self._unsupported("fan_boost")
+
+    def set_fan_boost(self, on: bool) -> None:
+        """Set it and read it back. Writing the mode may clear it, so the
+        engine sets it after the mode."""
+        raise self._unsupported("fan_boost")
+
+    # The three groups below are each either the firmware's ("system", the
+    # default) or the user's. A release hands the group back to the
+    # firmware, as it would be with nothing set: the engine calls it once,
+    # when the user switches the group back to system, and never otherwise,
+    # since other software may be driving the group meanwhile.
+
+    # -- fan_curve: the user's fan curves in place of the firmware's -----------
+
+    def fan_curves(self) -> FanCurves:
+        """What the curves take."""
+        raise self._unsupported("fan_curve")
+
+    def current_fan_curves(self) -> dict[str, tuple[FanPoint, ...]] | None:
+        """The curves in force by fan, or None while the firmware's own run."""
+        raise self._unsupported("fan_curve")
+
+    def set_fan_curves(self, curves: dict[str, tuple[FanPoint, ...]]) -> None:
+        """Put these curves in force (every fan of fan_curves().fans), already
+        checked against fan_curves() by the engine. Checks again, and reads
+        back; MachineError says what was left in force."""
+        raise self._unsupported("fan_curve")
+
+    def release_fan_curves(self) -> None:
+        raise self._unsupported("fan_curve")
+
+    # -- cpu_power: the CPU's power limits -------------------------------------
+
+    def cpu_power(self) -> CpuPower:
+        raise self._unsupported("cpu_power")
+
+    def current_cpu_power(self) -> dict[str, int] | None:
+        """Each limit in force, in watts, by id; None if they can't be read
+        back (cpu_power().readable is False)."""
+        raise self._unsupported("cpu_power")
+
+    def set_cpu_power(self, watts: dict[str, int]) -> None:
+        """Set the limits named, in watts by id; the others are left as they
+        are. MachineError if one is out of range or refused."""
+        raise self._unsupported("cpu_power")
+
+    def release_cpu_power(self) -> None:
+        raise self._unsupported("cpu_power")
+
+    # -- gpu_power: the GPU's configurable power on top of its base ------------
+
+    def gpu_power(self) -> GpuPower:
+        raise self._unsupported("gpu_power")
+
+    def current_gpu_power(self) -> int | None:
+        """The offset in force in watts, or None while it's the firmware's."""
+        raise self._unsupported("gpu_power")
+
+    def set_gpu_power(self, offset_w: int) -> None:
+        raise self._unsupported("gpu_power")
+
+    def release_gpu_power(self) -> None:
+        raise self._unsupported("gpu_power")
 
 
 class DriverAdapter(_Capabilities):

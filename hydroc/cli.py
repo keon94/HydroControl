@@ -32,6 +32,14 @@ DEFAULT_PROFILE = {
     # own modes, as it does under Windows, and the LED follows. "presets"
     # cycles ours, on a machine where presets can be written at all.
     "button_cycle": "native",
+    # CPU power, GPU power and the fan curves, each the system's (True)
+    # until the user takes it, on a machine that offers it. While True
+    # nothing of it is written, so other software can drive it. The user's
+    # values sit beside it (cpu_power_w, gpu_ctgp_offset, fan_curve_cpu and
+    # fan_curve_gpu), kept for the next time the switch goes off.
+    "cpu_power_system": True,
+    "gpu_power_system": True,
+    "fan_curve_system": True,
     # The machine's settings -- charge mode (a `charge_modes` id), charge
     # limit (percent), and its toggles by id -- are absent until the user
     # sets one: what a machine has is its own, and an absent key leaves the

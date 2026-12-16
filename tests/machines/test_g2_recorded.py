@@ -116,7 +116,10 @@ class Modes(Recorded):
     def test_what_each_value_reads_as(self):
         seen = {0x10: "beast", 0x30: "beast", 0x00: "balanced",
                 0x20: "balanced", 0xA0: "office",
-                0x40: None, 0x80: None, 0x70: None, 0xE0: None}
+                0x80: None, 0x90: None,
+                # Bit 6 is fan boost (measured 2026-12-16): the mode under it.
+                0x70: "beast", 0x50: "beast", 0x60: "balanced",
+                0x40: "balanced", 0xE0: "office"}
         for raw, mode in seen.items():
             with self.subTest(raw=hex(raw)):
                 m = self.machine(regs={MODE: raw})
@@ -130,10 +133,11 @@ class Modes(Recorded):
                          [("native_mode", False)])
         self.assertEqual(m.ec_writes, [(MODE, 0xA0)])
 
-    def test_fan_boost_is_not_written(self):
+    def test_fan_boost_goes_on_after_the_mode(self):
+        # Bit 6, measured 2026-12-16: the mode's value first, then with it.
         m = self.machine()
         apply(engine(), {"native_mode": "office", "fan_boost": True})
-        self.assertEqual(m.ec_writes, [(MODE, 0xA0)])
+        self.assertEqual(m.ec_writes, [(MODE, 0xA0), (MODE, 0xE0)])
 
     def test_unverified_controls_write_nothing(self):
         """Settings a G1 profile carries, none measured on the G2."""
@@ -141,7 +145,7 @@ class Modes(Recorded):
         apply(engine(), {"custom_profile": True, "cpu_pl1": 50,
                          "cpu_pl2": 60, "cpu_pl4": 100,
                          "cpu_tcc_enable": True, "cpu_tcc_offset": 5,
-                         "fan_boost": True, "fan_mode": "manual",
+                         "fan_mode": "manual", "fan_curve_system": False,
                          "fan_curve_cpu": [[60, 50, 40]] * 16,
                          "fan_curve_gpu": [[60, 50, 40]] * 16})
         self.assertEqual(m.ec_writes, [])
@@ -152,6 +156,49 @@ class Modes(Recorded):
         self.assertEqual(next_mode("balanced"), "office")
         self.assertEqual(next_mode("office"), "beast")
         self.assertEqual(next_mode(None), "beast")
+
+
+class Power(Recorded):
+    """CPU and GPU power on a G2, measured 2026-12-16, through the engine."""
+
+    MINE = {"cpu_power_system": False, "cpu_power_w": {"sustained": 100, "short": 120},
+            "gpu_power_system": False, "gpu_ctgp_offset": 10}
+
+    def test_taking_both(self):
+        m = self.machine()
+        self.assertEqual(apply(engine(), self.MINE),
+                         [("cpu_power_w", True), ("gpu_ctgp_offset", True)])
+        self.assertEqual(m.smu_sends, [("mp1", 0x5F, 100_000), ("mp1", 0x3E, 120_000)])
+        self.assertEqual(m.ec_writes, [(0x0727, 0x40), (0x0743, 0x05), (0x0744, 10),
+                                       (0x0745, 0), (0x0746, 0)])
+        state = engine().read_state()
+        self.assertEqual(state["gpu_ctgp_offset"], 10)
+        self.assertNotIn("cpu_power_w", state)        # the SMU's don't read back
+
+    def test_again_the_cpu_is_sent_and_the_gpu_is_not(self):
+        m = self.machine()
+        apply(engine(), self.MINE)
+        m.ec_writes.clear(), m.smu_sends.clear()
+        apply(engine(), self.MINE)
+        self.assertEqual(len(m.smu_sends), 2)
+        self.assertEqual(m.ec_writes, [])
+
+    def test_the_systems_are_never_touched(self):
+        m = self.machine()
+        apply(engine(), {"cpu_power_system": True, "cpu_power_w": {"sustained": 100},
+                         "gpu_power_system": True, "gpu_ctgp_offset": 10})
+        self.assertEqual((m.ec_writes, m.smu_sends), ([], []))
+
+    def test_handing_both_back(self):
+        m = self.machine()
+        apply(engine(), self.MINE)
+        m.ec_writes.clear(), m.smu_sends.clear()
+        back = {"cpu_power_system": True, "gpu_power_system": True}
+        changes = [(c.setting, c.ok) for c in engine().apply(back, previous=self.MINE)]
+        self.assertEqual(changes, [("cpu_power_system", True), ("gpu_power_system", True)])
+        self.assertEqual(m.ec_writes, [(MODE, 0x20), (MODE, 0x30),        # Beast again
+                                       (0x0744, 0), (0x0743, 0), (0x0727, 0x00)])
+        self.assertEqual(m.smu_sends, [])
 
 
 class GpuMode(Recorded):

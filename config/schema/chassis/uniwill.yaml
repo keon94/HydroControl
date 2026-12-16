@@ -322,6 +322,34 @@ $defs:
                     vendor. Used where bus presence can't tell modes apart.
                   enum: [amd, intel, nvidia]
 
+      gpu_power:
+        description: >
+          The discrete GPU's configurable power (cTGP), set through the EC
+          as an offset on the GPU's base.
+        type: object
+        additionalProperties: false
+        required: [control, base_w, min_w, max_w]
+        properties:
+          control:
+            description: What the control register holds while the offset is taken.
+            $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+          base_w:
+            description: The GPU's base power, watts, that the offset adds to.
+            type: integer
+            minimum: 1
+          min_w:
+            description: The smallest offset, watts.
+            type: integer
+            minimum: 0
+          max_w:
+            description: >
+              The largest offset, watts. Never one that would take the GPU
+              past what the firmware's own allows.
+            $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+          note:
+            description: What people should know about it, shown in the UI.
+            type: string
+
       defaults:
         description: >
           Starting values for settings the app offers, measured or read off

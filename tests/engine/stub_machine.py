@@ -12,7 +12,8 @@ from __future__ import annotations
 from vendors.compat import override
 from dataclasses import replace
 
-from vendors.models import Detected, GpuMode, GpuModes, Mode, VariantData
+from vendors.models import (CpuPower, Detected, FanCurves, FanPoint, GpuMode, GpuModes,
+                            GpuPower, Mode, PowerLimit, VariantData)
 from vendors.protocols import MachineError, MachineProtocol
 
 MODES = [Mode("fast", "Fast", "all of it"), Mode("even", "Even"),
@@ -104,3 +105,103 @@ class StubGpu(MachineProtocol):
         self.writes.append(mode)
         self.stored = mode
         return True
+
+
+CPU_LIMITS = (PowerLimit("sustained", "Sustained", 15, 120),
+              PowerLimit("short", "Short", 15, 150))
+CURVE = ((0, 0, 0), (45, 40, 30), (60, 55, 50), (75, 70, 80), (90, 85, 100))
+
+
+class StubPower(StubMachine):
+    """Modes, plus fan boost and the three groups, held in memory. A group
+    in None is the firmware's. `readable` says whether the CPU limits read
+    back; `fail` (from StubMachine) makes every write refuse. `log` is each
+    write and release, in order."""
+
+    CAPABILITIES = frozenset({"modes", "fan_boost", "cpu_power", "gpu_power", "fan_curve"})
+    KEY = "stub/machine/power"
+
+    def __init__(self, readable: bool = True):
+        super().__init__()
+        self.readable = readable
+        self.boost: bool | None = False
+        self.cpu: dict[str, int] | None = None
+        self.gpu: int | None = None
+        self.curves: dict | None = None
+        self.log: list[tuple] = []
+
+    def _do(self, *entry):
+        if self.fail:
+            raise MachineError(self.fail)
+        self.log.append(entry)
+
+    @override
+    def apply_mode(self, mode: str) -> None:
+        super().apply_mode(mode)
+        self.log.append(("mode", mode))
+        self.boost, self.cpu = False, None       # what a mode resets, here
+
+    @override
+    def fan_boost(self) -> bool | None:
+        return self.boost
+
+    @override
+    def set_fan_boost(self, on: bool) -> None:
+        self._do("boost", on)
+        self.boost = on
+
+    @override
+    def cpu_power(self) -> CpuPower:
+        return CpuPower(CPU_LIMITS, self.readable)
+
+    @override
+    def current_cpu_power(self) -> dict[str, int] | None:
+        return dict(self.cpu) if self.readable and self.cpu else None
+
+    @override
+    def set_cpu_power(self, watts: dict[str, int]) -> None:
+        self._do("cpu", dict(watts))
+        self.cpu = {**(self.cpu or {}), **watts}
+
+    @override
+    def release_cpu_power(self) -> None:
+        self._do("release cpu")
+        self.cpu = None
+
+    @override
+    def gpu_power(self) -> GpuPower:
+        return GpuPower(0, 25, 95)
+
+    @override
+    def current_gpu_power(self) -> int | None:
+        return self.gpu
+
+    @override
+    def set_gpu_power(self, offset_w: int) -> None:
+        self._do("gpu", offset_w)
+        self.gpu = offset_w
+
+    @override
+    def release_gpu_power(self) -> None:
+        self._do("release gpu")
+        self.gpu = None
+
+    @override
+    def fan_curves(self) -> FanCurves:
+        pts = tuple(FanPoint(*p) for p in CURVE)
+        return FanCurves(("cpu", "gpu"), 3, 11, 25, 100,
+                         presets={"quiet": {"cpu": pts, "gpu": pts}})
+
+    @override
+    def current_fan_curves(self) -> dict | None:
+        return self.curves
+
+    @override
+    def set_fan_curves(self, curves: dict) -> None:
+        self._do("curves", {f: tuple(c) for f, c in curves.items()})
+        self.curves = dict(curves)
+
+    @override
+    def release_fan_curves(self) -> None:
+        self._do("release curves")
+        self.curves = None
