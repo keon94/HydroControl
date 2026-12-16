@@ -2,7 +2,7 @@
 """Presets, and the invariant that keeps them applicable.
 
 Presets are ours to define -- no shipped Windows config defines per-mode power
-limits (DESIGN.md §3.7). But a preset whose PL4 is odd can never be matched once
+limits (G1 FINDINGS.md §3.7). But a preset whose PL4 is odd can never be matched once
 applied, because the register stores PL4 at half scale and reads back the even
 value. match() would then report 'custom' immediately after a successful apply.
 """

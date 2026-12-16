@@ -11,7 +11,7 @@ intel_tcc_cooling driver exposes that as a cooling device of type
 unlocked, so its presence is itself a capability check.
 
 This module only reads. The setting goes through the EC, as Windows does it;
-comparing the two is how tcc_survival_probe.py tells what the EC enforces.
+comparing the two is how tools/diagnostics/hydroc16_g1/tcc_survival_probe.py tells what the EC enforces.
 
     /sys/class/thermal/cooling_device*/type       "TCC Offset"
     /sys/class/thermal/cooling_device*/cur_state  offset in degrees

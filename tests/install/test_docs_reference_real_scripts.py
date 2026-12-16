@@ -71,7 +71,8 @@ class ExistsTest(unittest.TestCase):
             if "*" in block:
                 continue
             names += re.findall(r'(?<![/\w])([A-Za-z0-9_-]+\.py)', block)
-        self.assertTrue(names, "the diagnostics list moved")
+        self.assertIn('for f in "$DIR"/tools/*.py', src,
+                      "the diagnostics no longer ship as all of tools/")
         missing = [n for n in names
                    if not os.path.exists(os.path.join(_ROOT, n))]
         self.assertEqual(missing, [], f"make-bundle.sh lists: {missing}")
@@ -79,7 +80,9 @@ class ExistsTest(unittest.TestCase):
     def test_readme_commands_name_scripts_that_exist(self):
         """Code blocks only. Prose may name a retired tool while explaining
         what it established."""
-        self.check("README.md (bash blocks)", bash_blocks(read("README.md")))
+        for doc in ("README.md", "tools/README.md",
+                    "tools/diagnostics/hydroc16_g1/README.md"):
+            self.check(f"{doc} (bash blocks)", bash_blocks(read(doc)))
 
     def test_the_retired_probes_are_not_offered_anywhere(self):
         retired = ("fan_characterise.py", "lb_effect_probe.py",
@@ -89,7 +92,7 @@ class ExistsTest(unittest.TestCase):
         for name in INSTALLER + ("make-bundle.sh",):
             offered |= scripts_in(read(name))
         offered |= scripts_in(bash_blocks(read("README.md")))
-        back = sorted(set(retired) & offered)
+        back = sorted(set(retired) & {os.path.basename(s) for s in offered})
         self.assertEqual(back, [], f"retired and still offered: {back}")
 
     def test_the_detector_would_notice(self):
@@ -103,12 +106,12 @@ class SurvivorsTest(unittest.TestCase):
     than having answered a question once."""
 
     def test_the_kept_lightbar_tools_are_still_here(self):
-        for name in ("lb_set_color.py", "lb_user_mode.py"):
+        for name in ("tools/lb_set_color.py", "tools/diagnostics/hydroc16_g1/lb_user_mode.py"):
             self.assertTrue(os.path.exists(os.path.join(_ROOT, name)), name)
 
     def test_the_monitored_fan_tool_is_still_here(self):
         self.assertTrue(
-            os.path.exists(os.path.join(_ROOT, "fan_characterise_safe.py")))
+            os.path.exists(os.path.join(_ROOT, "tools/diagnostics/hydroc16_g1/fan_characterise_safe.py")))
 
 
 if __name__ == "__main__":

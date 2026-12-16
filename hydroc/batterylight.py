@@ -23,7 +23,7 @@ off; dim re-sends the saved profile at reduced brightness; AC re-sends the
 saved profile as is.
 
 Measured on the development machine, idle on battery (2026-10-06), but the
-figures were not recorded with it. power_saver_probe.py cannot price the
+figures were not recorded with it. tools/power_saver_probe.py cannot price the
 lights either -- hydroc-server owns the keyboard -- so the saving is unquantified
 in this repository (CHANGELOG 0.9.6).
 """

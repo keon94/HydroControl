@@ -1,19 +1,42 @@
 # HydroControl
 
-[![CI](https://github.com/Gumwars/HydroControl/actions/workflows/ci.yml/badge.svg)](https://github.com/Gumwars/HydroControl/actions/workflows/ci.yml)
+[![CI](https://github.com/keon94/HydroControl/actions/workflows/ci.yml/badge.svg)](https://github.com/keon94/HydroControl/actions/workflows/ci.yml)
 
-A Linux replacement for the Eluktronics Control Center, for the **HYDROC-16 G1**
-(i9-14900HX / RTX 4090). Fans, temperatures, CPU power limits, GPU cTGP,
-battery charging policy, keyboard and chin bar RGB — in a browser UI backed by a
-small privileged daemon.
+A Linux replacement for the Eluktronics Control Center on HYDROC-16 laptops
+(Uniwill chassis): performance modes, GPU mode, fans and temperatures, battery
+charging policy, keyboard and chin bar RGB. It runs as a browser UI and a
+desktop app on one small privileged daemon.
+
+| Machine | Status |
+|---|---|
+| **HYDROC-16 G2** (Ryzen 9 9955HX3D / RTX 5090) | Developed on. Partly supported: each EC control is unlocked only after it has been measured on this machine. See [below](#on-the-hydroc-16-g2). |
+| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target, and fully supported by the code today. Nobody working on the project has one any more, so its support is being retired ([design/declarative-vendors.md](design/declarative-vendors.md)). Its research record is in [tools/diagnostics/hydroc16_g1/](tools/diagnostics/hydroc16_g1/README.md). |
 
 > **v0.9.11 — beta.** This writes to your laptop's embedded controller. Read
-> [Safety](#safety) before you start. It is validated on **one** machine model
+> [Safety](#safety) before you start. It is validated on the two machines above
 > and the installer refuses to run on anything else, by design.
 
 ---
 
 ## What works
+
+### On the HYDROC-16 G2
+
+Measured on the machine:
+- **Performance modes.** Beast · Balanced · Office are the firmware's own modes,
+  set with one EC write. They measured 157 / 85 / 45 W.
+- **Graphics mode.** Hybrid · dGPU only, applied at the next reboot. The BIOS
+  offers only these two, so the app never writes iGPU-only.
+- **Read-only.** Temperatures, fans, battery health and every other EC value.
+- **Through the kernel driver.** Fn lock, Super key, AC auto-boot and the
+  charging mode. What each charging mode does on the G2 has not been measured.
+
+Not yet on the G2: CPU power limits (AMD's limits sit behind the SMU), fan
+curves, fan boost and the GPU cTGP offset. HydroControl refuses every EC write
+except the performance mode until each of these is measured. The keyboard and chin bar
+use the same controllers as on the G1 (`048d:600b`, `048d:7001`).
+
+### On the HYDROC-16 G1
 
 | | |
 |---|---|
@@ -37,11 +60,12 @@ dock's auto mode, all of which the Windows app has. Also not yet: switching to
 iGPU-only *without* a reboot — the firmware path always needs one, but there is
 an ACPI method that ejects the dGPU at runtime that nothing here uses.
 
-The profile button beside the power key cycles the presets, but only when the
-BIOS has it set to performance modes rather than fan profiles. It works by
-listening for the key event the firmware emits; the EC has no performance modes
-of its own, so the presets are power-limit bundles and the profile LED stays
-white throughout. See [DESIGN.md](DESIGN.md) §3.7.
+On the G1, the profile button beside the power key cycles the presets, but
+only when the BIOS has it set to performance modes rather than fan profiles. It
+works by listening for the key event the firmware emits. The G1's EC has no
+performance modes of its own, so the presets are power-limit bundles and the
+profile LED stays white throughout. See
+[FINDINGS.md](tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.7.
 
 ---
 
@@ -138,8 +162,9 @@ Two things are unavoidable on this hardware:
 USB. Neither is available unprivileged. The daemon holds root; the UI in your
 browser does not.
 
-**A daemon.** The EC keeps the charging profile, the custom-profile latch, and
-the CPU power limits in **volatile memory**. They revert to factory defaults on
+**A daemon.** The EC keeps most settings in **volatile memory**: the
+performance mode on the G2, and on the G1 also the charging profile, the
+custom-profile latch and the CPU power limits. They revert to factory defaults on
 every power cycle. Windows solves this with a background service; so do we.
 Without it, nothing you configure survives a reboot.
 
@@ -180,7 +205,8 @@ DKMS-managed", and Repair registers it properly.
 
 ### CPU power sliders greyed out
 
-Custom profile mode isn't armed. Toggle it at the top of **Performance** — EC
+On a G2, they are not unlocked yet (see [What works](#on-the-hydroc-16-g2)).
+On a G1, custom profile mode isn't armed. Toggle it at the top of **Performance** — EC
 register `0x0727` bit 6. Without it, power-limit writes are accepted and
 silently ignored by the firmware. The profile LED beside the power button turns
 white when it's on.
@@ -265,9 +291,9 @@ for modes that misbehaved) was retired once the protocol moved into
 machine; a bar that disagrees with the table above would be a firmware
 difference worth reporting.
 
-### `compat_probe.py` — is a different Uniwill laptop close enough?
+### `tools/compat_probe.py` — is a different Uniwill laptop close enough?
 
-The installer refuses to run on anything but a HYDROC-16 G1, and it should:
+The installer refuses to run on anything but a HYDROC-16 G1 or G2, and it should:
 EC register layouts differ between chassis, and the same address that sets a
 power limit here could mean something else on another board.
 
@@ -279,13 +305,13 @@ boards. This gathers the evidence to decide, without writing anything.
 On a working HYDROC-16, make a reference:
 
 ```bash
-sudo python3 compat_probe.py --save hydroc16.json
+sudo python3 tools/compat_probe.py --save hydroc16.json
 ```
 
 On the other machine, compare:
 
 ```bash
-sudo python3 compat_probe.py --compare hydroc16.json
+sudo python3 tools/compat_probe.py --compare hydroc16.json
 ```
 
 It needs only `acpi_call` — not the kernel module, and not an install. It
@@ -297,27 +323,34 @@ then says whether the layouts look like the same family.
 A good result is a reason to investigate further and add the board to the DMI
 allowlist deliberately. It is **not** a reason to bypass the guard.
 
-### `lb_set_color.py` — set the chin bar from a script
+### `tools/lb_set_color.py` — set the chin bar from a script
 
 A minimal one-shot setter with no dependencies on the rest of the app — useful
 for confirming the bar responds at all without starting the daemon, and for
 driving it from your own scripts:
 
 ```bash
-sudo python3 lb_set_color.py FF8800          # solid colour
-sudo python3 lb_set_color.py FF8800 40       # solid colour, brightness 40/100
-sudo python3 lb_set_color.py --breathe 5 100 8CBF73   # speed, brightness, colour
-sudo python3 lb_set_color.py --off
-sudo python3 lb_set_color.py --test          # walk through colours interactively
+sudo python3 tools/lb_set_color.py FF8800          # solid colour
+sudo python3 tools/lb_set_color.py FF8800 40       # solid colour, brightness 40/100
+sudo python3 tools/lb_set_color.py --breathe 5 100 8CBF73   # speed, brightness, colour
+sudo python3 tools/lb_set_color.py --off
+sudo python3 tools/lb_set_color.py --test          # walk through colours interactively
 ```
 
 ---
 
 ## GPU mode — iGPU / dGPU / Dynamic
 
-Set this from **System → Graphics mode** in the app, or in the BIOS. Both write
-the same two firmware variables, and either way the BIOS applies the change at
-the next boot — **a reboot is always required**. There is a command-line
+Set this from **System → Graphics mode** in the app, or in the BIOS. Either way
+the BIOS applies the change at the next boot, so **a reboot is always
+required**.
+
+**On the G2**, the mode is one byte in the `OemMagicVariable` UEFI variable,
+unlocked through `OemMagicDoor`. The BIOS offers **Hybrid** and **dGPU only**,
+and so does the app. In dGPU only, the Radeon iGPU stays on the PCI bus and the
+panel moves to the RTX.
+
+**On the G1**, the BIOS and the app both write the same two firmware variables. There is a command-line
 equivalent too:
 
 ```bash
@@ -325,7 +358,7 @@ sudo python3 gpu_mode.py              # show the current mode
 sudo python3 gpu_mode.py --set dynamic
 ```
 
-Three modes:
+The G1's three modes:
 
 | Mode | What actually happens |
 |---|---|
@@ -370,7 +403,7 @@ iGPU-only here genuinely powers down the discrete GPU, which is why the battery
 saving should be larger than any software-only approach — though nobody has yet
 put a number on it, and it would be worth measuring rather than assuming.
 
-**Where it lives.** The mode is a single byte, mirrored in two EFI variables, and
+**Where it lives on the G1.** The mode is a single byte, mirrored in two EFI variables, and
 the BIOS applies it at POST:
 
 | Mode | `UniWillVariable[0x62]` | `TpvSetup[0x01]` |
@@ -383,7 +416,7 @@ The mode is applied at POST, so a reboot is required however you set it,
 including from Windows, where Control Center writes these same variables and
 asks you to restart. The firmware does carry NVIDIA's display-switching table,
 which a Windows tool can use for Advanced Optimus, but NVIDIA's Linux driver has
-no live switching, so on Linux the reboot is the only way. See [DESIGN.md](DESIGN.md) §7.7 for how this was
+no live switching, so on Linux the reboot is the only way. See [FINDINGS.md](tools/diagnostics/hydroc16_g1/FINDINGS.md) §7.7 for how this was
 established (read-only, by diffing every EFI variable across the three modes).
 
 **This is a firmware setting, and that makes it different.** Everything else this
@@ -396,7 +429,7 @@ variables from userspace and then asks you to restart; that is what its
 "restart required" warning is. Doing it from Linux is the same mechanism, not a
 workaround for a missing one.
 
-The app only ever writes the three values the firmware itself produced, refuses
+The app only ever writes values the firmware itself produced, refuses
 to act if the two variables disagree or hold anything it does not recognise, and
 backs both up before writing. It asks for confirmation because the change
 outlives a power cycle, not because it is unsafe.
@@ -480,7 +513,7 @@ undoes it.
 chassis. The same address that sets a power limit here could mean something else
 entirely on another board. Don't bypass the DMI check.
 
-**Power limits are bounded.** PL1/PL2 are clamped to 15–125 W and PL4 to 250 W.
+**Power limits are bounded** (G1). PL1/PL2 are clamped to 15–125 W and PL4 to 250 W.
 Below about 25 W the machine is usable but sluggish; the UI warns you.
 
 **Writes are verified.** Every EC write is read back and confirmed. The firmware
@@ -576,9 +609,9 @@ the chin bar effect table under [Diagnostic scripts](#diagnostic-scripts).
 
 Particularly interested in:
 
-- Whether the **charging modes** do anything observable. On the development
-  machine none of them visibly caps charging, and we don't know why. Long-run
-  battery observations are genuinely valuable.
-- Whether **PL2/PL4** behave as expected under sustained load.
-- Anything that differs from the development machine — same model, but firmware
-  revisions vary.
+- On a G2: what the **charging modes** do, measured over a full cycle. On the
+  G1 it took months to establish (FINDINGS.md §3.2), so long-run battery
+  observations are genuinely valuable.
+- Anything that differs from what `config/` says about your model, with your EC
+  and BIOS versions. Firmware revisions vary, and the config records which ones
+  were verified.

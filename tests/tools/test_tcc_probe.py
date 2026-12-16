@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""tcc_survival_probe.py follows quietly, and stops cleanly.
+"""tools/diagnostics/hydroc16_g1/tcc_survival_probe.py follows quietly, and stops cleanly.
 
 It logs a row only when something changes, so after the first change a 60 s
 follow says nothing -- which read as a hang, and Ctrl+C then landed in the
@@ -14,7 +14,9 @@ import time
 import unittest
 from unittest import mock
 
-import tcc_survival_probe as probe
+from tests import load_script
+
+probe = load_script("tools/diagnostics/hydroc16_g1/tcc_survival_probe.py")
 
 
 def _row(label, applied=5):

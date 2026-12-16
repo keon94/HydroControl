@@ -135,7 +135,7 @@ variants:
     # base_firmware: { ec: "1.17", bios: N.1.09ELUK }
     #   Left unset on purpose, so the loader recognises a G1 and refuses it.
     #   The G1 was measured on EC 1.17, but the BIOS is uncertain:
-    #   FIRMWARE-118-PLAN.md says N.1.09ELUK, while BIOS-SETUP-OFFSETS.md was
+    #   tools/diagnostics/hydroc16_g1/FIRMWARE-118-PLAN.md says N.1.09ELUK, while tools/diagnostics/hydroc16_g1/BIOS-SETUP-OFFSETS.md was
     #   extracted from N.1.11ELU08. Nobody here has a G1 to check. What
     #   follows is a record of what was measured, not a promise it is safe.
 

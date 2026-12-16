@@ -59,7 +59,7 @@ class ScaleTest(unittest.TestCase):
 
     def test_the_measured_extremes_land_on_the_track(self):
         """3.387 V/cell at the end of the discharge, 4.1753 at the CV
-        plateau -- both from discharge-newpack.csv."""
+        plateau -- both from tools/diagnostics/hydroc16_g1/discharge-newpack.csv."""
         for v in (3.387, 4.1753):
             self.assertGreater(pos(v), 0)
             self.assertLess(pos(v), 100)

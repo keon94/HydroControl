@@ -19,7 +19,7 @@ import unittest
 _SPEC = importlib.util.spec_from_file_location(
     "baseline_capture",
     os.path.join(REPO_ROOT,
-                 "baseline_capture.py"))
+                 "tools/baseline_capture.py"))
 
 
 def load():

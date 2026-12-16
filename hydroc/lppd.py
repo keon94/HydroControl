@@ -10,7 +10,7 @@ Why this is a separate process rather than part of `hydroc.server`:
   * The dock is optional hardware. Most owners do not have one, and `bleak`
     should not become a hard import for a machine that will never use it.
   * One owner per device. A single process holds the BLE connection, the same
-    rule the chin bar follows (DESIGN.md §"One owner per device").
+    rule the chin bar follows (DESIGN.md §6, "One owner per device").
 
 The UI reaches it through `hydroc.server`, which proxies /api/lpp/* to the
 Unix socket below. If this daemon is not running, the UI hides the section --

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Userspace fan curves, via the EC's universal-fan-control tables.
 
-Verified on hardware 2026-08-30 (DESIGN.md §3.6). The EC honours both the duty
-and the hysteresis written into 0x0F00-0x0F5F, `SPLIT_TABLES` gives the GPU fan
+Verified on the G1 2026-08-30 (tools/diagnostics/hydroc16_g1/FINDINGS.md
+§3.6). The EC honours both the duty and the hysteresis written into 0x0F00-0x0F5F, `SPLIT_TABLES` gives the GPU fan
 its own table, and `ENABLE_UNIVERSAL_FAN_CTRL` is reversible.
 
 Three facts shape everything here:
@@ -52,7 +52,7 @@ PWM_MAX = 200                      # the register scale; duty% * 2
 # 0x0F00 always holds the LARGER value, and across the whole table
 # 0x0F00[i] equals 0x0F10[i+1] (Beast) or one less (Office) -- so 0x0F10 opens
 # a band and 0x0F00 closes it. That is rise and fall, and it matches what
-# DESIGN.md already documented ("CPU temp start / end | 0x0F10 / 0x0F00",
+# the G1 findings already documented ("CPU temp start / end | 0x0F10 / 0x0F00",
 # "each point is {UpT, DownT, Duty} -- rise threshold, fall threshold").
 #
 # Stored curves do not change meaning: a point is still [up_t, down_t, duty]
@@ -125,7 +125,7 @@ def validate(curve: list[list[int]], label: str = "curve") -> None:
     found by reading Control Center's own per-mode tables off this machine:
 
     **The off band.** Point 0 is `up=55, down=0, duty=0` -- fans stopped below
-    the first threshold. DESIGN.md measured that independently: at idle both
+    the first threshold. The G1 findings (§3.6) measured that independently: at idle both
     fans sit at 0 rpm until ~55 C, and that is correct stock behaviour, not a
     stall. A blanket duty floor makes the machine louder than stock for no
     thermal benefit, so duty 0 is allowed at index 0 and nowhere else.
@@ -196,8 +196,8 @@ def validate(curve: list[list[int]], label: str = "curve") -> None:
 # Opt-in, not the default. Scripts and tests that call read_curve() directly
 # want the registers, not a memory of them; only read_state() asks for the
 # cached value. Writes invalidate, so the daemon always sees its own changes
-# immediately, and the TTL bounds how long an outside writer -- fan_curve.py,
-# fan_recover.py -- can stay invisible.
+# immediately, and the TTL bounds how long an outside writer -- tools/diagnostics/hydroc16_g1/fan_curve.py,
+# tools/diagnostics/hydroc16_g1/fan_recover.py -- can stay invisible.
 CURVE_TTL_S = 5.0
 _curve_cache: dict[str, tuple[float, list[list[int]]]] = {}
 _curve_lock = threading.Lock()

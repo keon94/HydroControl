@@ -28,7 +28,7 @@ from unittest import mock
 _SPEC = importlib.util.spec_from_file_location(
     "shadow_probe",
     os.path.join(REPO_ROOT,
-                 "shadow_probe.py"))
+                 "tools/shadow_probe.py"))
 
 
 def load():
@@ -112,7 +112,7 @@ class UnmappedTest(unittest.TestCase):
     """0xFF is not a value on this EC.
 
     0x087F reads 0xFF on the HYDROC-16 G1 -- unmapped space, recorded in
-    DESIGN.md 3.2 on 2026-08-27, before this probe existed. The first run of
+    DESIGN.md 3.2 (now G1 FINDINGS.md §3.2) on 2026-08-27, before this probe existed. The first run of
     this file read 255 and reported "the routine did not run", which is the
     0x0984 mistake again: unmapped space has every bit set and says nothing.
 
@@ -132,7 +132,7 @@ class UnmappedTest(unittest.TestCase):
              mock.patch.object(self.m, "ec_read", side_effect=[0x50, shadow]), \
              mock.patch.object(self.m, "write_threshold",
                                side_effect=lambda v: wrote.append(v)), \
-             mock.patch.object(self.m.sys, "argv", ["shadow_probe.py"]):
+             mock.patch.object(self.m.sys, "argv", ["tools/shadow_probe.py"]):
             with self.assertRaises(SystemExit) as cm:
                 self.m.main()
         return str(cm.exception), wrote
@@ -153,7 +153,7 @@ class UnmappedTest(unittest.TestCase):
              mock.patch.object(self.m, "ec_read", return_value=0xFE), \
              mock.patch.object(self.m, "write_threshold", return_value=None), \
              mock.patch.object(self.m.time, "sleep", side_effect=KeyboardInterrupt), \
-             mock.patch.object(self.m.sys, "argv", ["shadow_probe.py"]):
+             mock.patch.object(self.m.sys, "argv", ["tools/shadow_probe.py"]):
             with self.assertRaises(KeyboardInterrupt):
                 self.m.main()
 
@@ -173,7 +173,7 @@ class RestoreTest(unittest.TestCase):
                                side_effect=lambda v: wrote.append(v)), \
              mock.patch.object(self.m.time, "sleep",
                                side_effect=KeyboardInterrupt), \
-             mock.patch.object(self.m.sys, "argv", ["shadow_probe.py"]):
+             mock.patch.object(self.m.sys, "argv", ["tools/shadow_probe.py"]):
             with self.assertRaises(KeyboardInterrupt):
                 self.m.main()
         self.assertEqual(wrote[-1], 80, "must put the user's threshold back")

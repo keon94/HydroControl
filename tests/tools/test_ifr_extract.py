@@ -19,7 +19,7 @@ _ROOT = REPO_ROOT
 
 
 def _mod():
-    path = os.path.join(_ROOT, "ifr_extract.py")
+    path = os.path.join(_ROOT, "tools/ifr_extract.py")
     spec = importlib.util.spec_from_file_location("ifr_extract", path)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)

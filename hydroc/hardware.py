@@ -163,7 +163,7 @@ def _charge_threshold_exposed() -> bool:
     """Does the driver offer a charge threshold at all?
 
     Only if the loaded driver claims BATTERY_CHARGE_LIMIT. The HYDROC-16 EC
-    enforces the threshold below its fixed ~4.175 V/cell ceiling (DESIGN.md
+    enforces the threshold below its fixed ~4.175 V/cell ceiling (G1 FINDINGS.md
     §3.2), but driver builds from before that was measured do not claim it.
     apply() and drift() both key on this, so a saved threshold can neither
     fail a write nor raise a banner on a machine with no control for it.
@@ -601,7 +601,7 @@ class Hardware:
         #     NATIVE_OWNED: Control Center writes it in every mode.
         #
         #     The EC puts 0x0786 into the CPU only when the byte changes
-        #     (TCC-OFFSET-TESTS.md, T2/T3), and a boot resets the CPU to the
+        #     (tools/diagnostics/hydroc16_g1/TCC-OFFSET-TESTS.md, T2/T3), and a boot resets the CPU to the
         #     mode default (T4). So an EC byte that already matches proves
         #     nothing: if the CPU is not running the enabled offset, the byte is
         #     dropped to 0 and set again, giving the EC the change it acts on.
@@ -644,7 +644,7 @@ class Hardware:
 
         # The driver only exposes this when the descriptor claims
         # BATTERY_CHARGE_LIMIT, which older builds for this chassis do not
-        # (DESIGN.md §3.2). A saved profile may still carry the key, so skip it
+        # (G1 FINDINGS.md §3.2). A saved profile may still carry the key, so skip it
         # rather than reporting a failed write on every boot. Absent hardware
         # is not an error.
         if differs("charge_threshold") and not _charge_threshold_exposed():

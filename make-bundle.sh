@@ -43,13 +43,10 @@ done
 # docs
 copy README.md; copy DESIGN.md; copy LICENSE
 
-# diagnostics testers are asked to run -- see "Diagnostic scripts" in README.md
-for f in lb_set_color.py compat_probe.py ec_state_capture.py \
-         charge_path_probe.py ec_image_scan.py shadow_probe.py ec_disasm.py \
-         kb_identity.py \
-         baseline_capture.py; do
-  [[ -e "$DIR/$f" ]] && copy "$f"
-done
+# diagnostics testers are asked to run -- see "Diagnostic scripts" in README.md.
+# Everything directly in tools/ ships, the same way the package does: a list
+# of names went stale once. tools/diagnostics/ is research and stays home.
+for f in "$DIR"/tools/*.py; do copy "tools/$(basename "$f")"; done
 
 find "$OUT" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
 find "$OUT" -name '*.pyc' -delete 2>/dev/null || true

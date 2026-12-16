@@ -1,0 +1,98 @@
+# UI principles
+
+These rules are for the interface, whatever renders it: the browser page, the
+desktop window, or a shell widget. They come from the brief the original
+frontend was designed against. The parts specific to the G1 and to that one
+prototype have been dropped, and these remain. The UI split into
+`ui/{client,common,web,app}` (migration step 6) should keep them.
+
+## Show the hardware, and show drift
+
+**Almost nothing this app configures survives a reboot.** The EC keeps most
+settings in volatile memory, and a daemon re-applies them at boot (DESIGN.md §5).
+
+So there are two truths: what the user asked for (the saved profile) and what
+the hardware is doing right now. They can disagree, and when they do, the user
+needs to see it. A panel that shows a stored preference as if it were live state
+will confidently display one mode while the hardware sits in another.
+
+Show live state as primary. Mark it when it differs from the saved profile, and
+offer a one-click re-apply. Re-apply does not change the profile; a user
+changing a control does.
+
+A control that cannot take effect yet should look unavailable and say why. It
+must not silently do nothing. For example, a limit that needs a mode armed first
+is unavailable until it is armed.
+
+A machine that is only partly supported says so. Controls this model may not
+operate are hidden or read-only, not offered and then refused.
+
+## States to design for
+
+The app talks to hardware through a privileged daemon, which will not always be
+healthy.
+
+| State | What the user should see |
+|---|---|
+| **Normal** | Live values, everything interactive |
+| **Daemon not running** | Clear and actionable, because the daemon is what applies settings. Offer to start it. Telemetry is unavailable. |
+| **Kernel module not loaded** | Most controls are unavailable. This is distinct from the daemon being down, and the message says which. |
+| **Settings drifted** | The hardware differs from the saved profile (typical after a reboot, before the daemon runs). Show both and offer re-apply. |
+| **Applying** | EC writes take up to a second and some need a verify read. Show a brief pending state, so the UI never looks frozen. |
+| **Write rejected** | Some writes are silently ignored by the hardware, and the daemon verifies by reading back. Surface a genuine failure rather than showing success. |
+| **Read-only** | The client cannot read the API token. Show values and disable changes, with the reason. |
+
+Error copy says what happened and what to do. No apologies, no vagueness.
+
+## Tone
+
+This is a utility for people who reverse-engineer their own laptops. It should
+feel **precise and instrumented**: real numbers, live data, nothing rounded
+away. It should be closer to a well-made diagnostic tool than a consumer
+settings app.
+
+Avoid marketing language and gamer aesthetics (RGB gradients everywhere, angular
+panels, "BEAST MODE"). Avoid oversized empty hero areas, and don't hide numbers
+behind vague labels.
+
+Favour:
+- legible data density;
+- monospace for numeric readouts;
+- restraint in colour, so that a status colour actually means something;
+- charts that reward looking at them.
+
+Temperature and power over a rolling window tell more than instantaneous numbers.
+
+Status colours are fixed and never themed (see the matugen note in HANDOFF.md).
+A wallpaper must not decide what "danger" looks like on a panel whose controls
+can overheat a machine.
+
+## Honest labels
+
+Name things by what they do, as measured, not by what the vendor implies. For
+example, the G1's charging modes were never shown to cap charge, so they are
+described as usage patterns and never as percentage caps.
+
+Offer only the inputs the hardware accepts. Keyboard effects take a palette
+index, not RGB, so a colour wheel there would offer colours that do not work.
+
+When two settings cannot both be on, present one choice, not two switches that
+can reach an invalid state. AC auto-boot and USB powershare are one three-way
+choice.
+
+## The per-key keyboard editor
+
+Its layout is a fixed unit grid that is never stretched (1u is one keycap,
+roughly square). The geometry lives in the code, not here.
+
+- **Interaction:**
+  - click to select and paint;
+  - Shift+click to multi-select;
+  - Alt+click to select a row;
+  - drag a rectangle;
+  - Ctrl+A to select all;
+  - Esc to clear.
+- **Selection and colour are two different visual jobs.** A key painted near-black
+  or near-white must still show clearly whether it is selected. Use an outline
+  or ring that reads against any fill, not a tint.
+- Legends stay readable on any key colour.

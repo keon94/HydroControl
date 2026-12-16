@@ -29,7 +29,7 @@ from unittest import mock
 _SPEC = importlib.util.spec_from_file_location(
     "wmi_ec_probe",
     os.path.join(REPO_ROOT,
-                 "wmi_ec_probe.py"))
+                 "tools/diagnostics/hydroc16_g1/wmi_ec_probe.py"))
 
 
 def load():

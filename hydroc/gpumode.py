@@ -2,7 +2,7 @@
 """Firmware GPU mode — read, and optionally set.
 
 One byte mirrored in two EFI variables, applied by the BIOS at POST
-(DESIGN.md §7.7). The BIOS applies it at POST, so a reboot is required however
+(tools/diagnostics/hydroc16_g1/FINDINGS.md §7.7). A reboot is required however
 it is set -- including from Windows, where Control Center writes these same
 variables. (SSDT13's NVIDIA display switch, MXDM / DPMF, is a separate thing:
 Advanced Optimus under Windows, and nothing NVIDIA's Linux driver acts on.)

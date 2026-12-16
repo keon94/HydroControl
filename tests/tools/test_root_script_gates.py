@@ -16,7 +16,7 @@ which is the likelier mistake of the two.
 
 fan_characterise.py polled EC registers for fan state during a deliberate
 heat soak. DESIGN.md 4.2 records what that does: starving the EC of its 6 ms
-between accesses stopped the fans at 0 rpm. fan_characterise_safe.py reads
+between accesses stopped the fans at 0 rpm. tools/diagnostics/hydroc16_g1/fan_characterise_safe.py reads
 hwmon instead and adds a monitor thread, a panic key and a duty floor. Two
 scripts for one job, and the one without the safety net was the shorter name.
 """
@@ -91,19 +91,20 @@ class FanCharacteriseTest(unittest.TestCase):
 
     def test_only_the_monitored_variant_remains(self):
         self.assertFalse(
-            os.path.exists(os.path.join(_ROOT, "fan_characterise.py")),
+            any(os.path.exists(os.path.join(_ROOT, d, "fan_characterise.py"))
+                for d in ("", "tools", "tools/diagnostics/hydroc16_g1")),
             "the unmonitored variant is back; it polls the EC for fan state "
             "during a heat soak, which DESIGN.md 4.2 records as stopping the "
             "fans")
         self.assertTrue(
-            os.path.exists(os.path.join(_ROOT, "fan_characterise_safe.py")))
+            os.path.exists(os.path.join(_ROOT, "tools/diagnostics/hydroc16_g1/fan_characterise_safe.py")))
 
     def test_the_survivor_reads_rpm_through_the_driver(self):
-        src = source("fan_characterise_safe.py")
+        src = source("tools/diagnostics/hydroc16_g1/fan_characterise_safe.py")
         self.assertIn("find_hwmon", src)
 
     def test_the_survivor_can_put_the_fans_back(self):
-        self.assertIn("def restore_fans", source("fan_characterise_safe.py"))
+        self.assertIn("def restore_fans", source("tools/diagnostics/hydroc16_g1/fan_characterise_safe.py"))
 
 
 if __name__ == "__main__":

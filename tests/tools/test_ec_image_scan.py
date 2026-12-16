@@ -30,7 +30,7 @@ import unittest
 _SPEC = importlib.util.spec_from_file_location(
     "ec_image_scan",
     os.path.join(REPO_ROOT,
-                 "ec_image_scan.py"))
+                 "tools/ec_image_scan.py"))
 
 
 def load():

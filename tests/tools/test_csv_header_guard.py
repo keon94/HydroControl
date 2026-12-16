@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: MIT
 """A log must not append under a header it did not write.
 
-battery_watch.py wrote its header only when the output file did not exist,
+tools/diagnostics/hydroc16_g1/battery_watch.py wrote its header only when the output file did not exist,
 so a run against a CSV from an older version of the script appended 13
 columns under an 11-column header. csv.DictReader reads by position: the
 columns up to current_ma survive, and everything after shifts one name to
 the left, so `profile` reads the voltage.
 
-battery_summary.py segments a run whenever profile or status changes. A
+tools/diagnostics/hydroc16_g1/battery_summary.py segments a run whenever profile or status changes. A
 value that moves every sample turns every sample into its own segment, which
 destroys the analysis without producing an error.
 
 The damage lands on the run being collected, not the next one -- it is found
-after the experiment, if at all. charge_profile_probe.py was given this
+after the experiment, if at all. tools/diagnostics/hydroc16_g1/charge_profile_probe.py was given this
 guard after the same thing happened there; this script never got it.
 """
 
@@ -25,7 +25,7 @@ import tempfile
 import unittest
 
 _ROOT = REPO_ROOT
-_WATCH = os.path.join(_ROOT, "battery_watch.py")
+_WATCH = os.path.join(_ROOT, "tools/diagnostics/hydroc16_g1/battery_watch.py")
 
 
 def header_const():

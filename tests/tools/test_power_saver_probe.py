@@ -5,7 +5,9 @@ import os
 import tempfile
 import unittest
 
-import power_saver_probe as probe
+from tests import load_script
+
+probe = load_script("tools/power_saver_probe.py")
 
 
 def _dev(root, name, vendor, cls, drm=()):

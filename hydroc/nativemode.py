@@ -9,7 +9,7 @@ latch, selects the mode in `0x0751`, and lets the EC apply limits it already
 holds.
 
 Established 2026-09-30 by decompiling Control Center and reading the registers
-back through each mode on the hardware (`TCC-SERVICE-FINDINGS.md`,
+back through each mode on the hardware (`tools/diagnostics/hydroc16_g1/TCC-SERVICE-FINDINGS.md`,
 `ec-mode-*.json`). The vendor service does exactly four things per mode: load
 the fan table, clear the latch, write `0x0751`, and set the power limits to 0
 meaning "use your own defaults".
@@ -321,7 +321,7 @@ def apply(ec, mode: str, *, boost: bool = False, curve: bool = True,
     """Select a native mode, the way Control Center does it.
 
     Order is the vendor's and matters at two points. The fan table goes first,
-    because HANDOFF.md's rule is populate-then-enable and because Office's
+    because the rule is populate-then-enable (G1 FINDINGS.md §3.6) and because Office's
     precondition is that a table exists. The power limits are zeroed before
     the latch comes down, because `set_power_limit` is silently ignored with
     it clear -- zeroing afterwards would leave a previous preset's numbers in

@@ -5,7 +5,7 @@ hydroc.presets — named performance profiles, and the physical button that cycl
 The machine's performance modes are not firmware state. The profile button raises
 WMI 0xB0, uniwill-laptop turns that into KEY_F14 on the "Uniwill WMI hotkeys" input
 device, and nothing else happens -- on Windows the OEM service is what decides the
-mode and applies it. See DESIGN.md §3.7.
+mode and applies it. See tools/diagnostics/hydroc16_g1/FINDINGS.md §3.7.
 
 So a preset here is just a named bundle of settings we already drive, applied through
 the same verified path as any other change. Nothing exotic:
@@ -42,7 +42,7 @@ then applies per-mode limits it already holds:
 So the presets below are not the machine's native modes -- they are Custom with
 chosen numbers, which is a legitimate thing to offer but is not the same thing,
 and it is why the LED never changes. Native mode support is a separate feature;
-see TCC-SERVICE-FINDINGS.md. The hazard there is 0x0751 bit 7, which Office
+see tools/diagnostics/hydroc16_g1/TCC-SERVICE-FINDINGS.md. The hazard there is 0x0751 bit 7, which Office
 sets: it is the bit that stopped the fans once on this machine, and Windows only
 ever sets it with the fan tables already populated.
 """

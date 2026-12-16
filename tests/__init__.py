@@ -12,4 +12,17 @@ from hydroc import model as _model
 # moving a test between tests/ui, tests/machines, ... never changes it.
 REPO_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 
+
+def load_script(relpath: str):
+    """A script under tools/ as a module, by its path from the repository
+    root. The scripts aren't a package, and the ones in tools/diagnostics/
+    share names with nothing, so each is loaded from its file."""
+    import importlib.util
+    path = _os.path.join(REPO_ROOT, relpath)
+    name = _os.path.splitext(_os.path.basename(path))[0]
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
 _model.pin(_model.G1)

@@ -17,7 +17,7 @@ import os
 import unittest
 
 _SRC = os.path.join(REPO_ROOT,
-                    "kb_identity.py")
+                    "tools/kb_identity.py")
 
 
 class ReadOnlyTest(unittest.TestCase):

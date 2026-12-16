@@ -2,7 +2,7 @@
 """A feature the hardware does not have is not a failed write.
 
 The EC enforces the charge threshold below a fixed ~4.175 V/cell ceiling
-(DESIGN.md §3.2), and hydroc16g1_descriptor claims BATTERY_CHARGE_LIMIT. Driver
+(G1 FINDINGS.md §3.2), and hydroc16g1_descriptor claims BATTERY_CHARGE_LIMIT. Driver
 builds from between 2026-08-30 and that correction do not, so the attribute
 can be missing while a saved profile still carries charge_threshold. apply()
 must skip it rather than reporting a failed write on every boot -- noise that

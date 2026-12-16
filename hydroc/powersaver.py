@@ -10,7 +10,7 @@ Driven by hydroc-server's power watcher, beside battery lighting.
 
 WHAT IT DOES, AND WHAT EACH PART WAS MEASURED TO BE WORTH
 
-power_saver_probe.py, on battery, 2026-10-19 (idle / video playing):
+tools/power_saver_probe.py, on battery, 2026-10-19 (idle / video playing):
 
     audio codec power save   snd_hda_intel power_save 0 -> 1 -1.0 / -0.2 W *
     wi-fi power save         iw ... set power_save on        -1.0 / -0.7 W

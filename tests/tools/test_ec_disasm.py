@@ -25,7 +25,7 @@ import unittest
 _SPEC = importlib.util.spec_from_file_location(
     "ec_disasm",
     os.path.join(REPO_ROOT,
-                 "ec_disasm.py"))
+                 "tools/ec_disasm.py"))
 
 
 def load():

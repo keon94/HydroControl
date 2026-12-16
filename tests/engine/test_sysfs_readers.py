@@ -108,7 +108,7 @@ class SeamsPreservedTest(unittest.TestCase):
     seam along with the duplication."""
 
     def test_the_patched_names_still_exist(self):
-        with open(os.path.join(_ROOT, "charge_ctrl_watch.py"),
+        with open(os.path.join(_ROOT, "tools/diagnostics/hydroc16_g1/charge_ctrl_watch.py"),
                   encoding="utf-8") as fh:
             src = fh.read()
         self.assertIn("def sysfs(", src)

@@ -63,7 +63,7 @@ class ValidateTest(unittest.TestCase):
 
     def test_zero_duty_in_the_off_band_is_allowed(self):
         """Point 0 is 'below the first threshold'. The vendor's own curves
-        stop the fans there, and DESIGN.md measured that as correct stock
+        stop the fans there, and the G1 findings (§3.6) measured that as correct stock
         behaviour -- 0 rpm until ~55 C, not a stall."""
         ok = [list(p) for p in GOOD]
         ok[0] = [ok[0][0], 0, 0]

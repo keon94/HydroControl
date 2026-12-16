@@ -4,7 +4,7 @@ hydroc.hotkeys — the profile button, delivered as an input event.
 
 `uniwill-laptop` maps WMI event 0xB0 to KEY_F14 on the "Uniwill WMI hotkeys"
 input device. That is the only trace the profile button leaves: no EC register
-changes, and the LED does not move (DESIGN.md §3.7). Being the thing that
+changes, and the LED does not move (G1 FINDINGS.md §3.7). Being the thing that
 listens for it is what makes the button work at all.
 
 Runs as a daemon thread inside `hydroc.server`. It reads evdev directly rather

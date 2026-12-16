@@ -197,7 +197,7 @@ def keyboard_available() -> tuple[bool, str]:
 # (Liteon glossy / cloudy / CIE, Everlight), read from EC 0x073D, 0x0742 and
 # 0x078E. Those fields are declared and never read anywhere in GCUService:
 # selection is `m_ITE_KB_Type` alone, and of the four bytes we dumped only
-# 0x073C decides anything. kb_identity.py reports it.
+# 0x073C decides anything. tools/kb_identity.py reports it.
 CHEAT_RGB: dict[tuple[int, int, int], tuple[int, int, int]] = {
     (0xFF, 0xFF, 0xFF): (0x7D, 0xFF, 0xB9),
     (0xFF, 0xA5, 0x00): (0xFF, 0x7D, 0x00),

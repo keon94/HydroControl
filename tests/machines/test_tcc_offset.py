@@ -2,7 +2,7 @@
 """The CPU temperature limit -- the TCC offset.
 
 Control Center's SetCpuTccOffset(offset, enable) writes EC 0x0786 =
-0x80|offset, or 0 when disabled, and nothing else (TCC-OFFSET-TESTS.md). The
+0x80|offset, or 0 when disabled, and nothing else (tools/diagnostics/hydroc16_g1/TCC-OFFSET-TESTS.md). The
 offset the CPU actually runs is read back through the kernel's "TCC Offset"
 cooling device. These pin the byte, the read-back, and how the profile keys
 apply and drift.

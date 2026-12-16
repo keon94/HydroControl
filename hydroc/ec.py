@@ -52,7 +52,7 @@ REG_PL4_SETTING    = 0x0785     # NOTE: half-scale when double-PL4 is set
 # SetCpuTccOffset(offset, enable) writes 0x80|offset, or 0 when disabled, here
 # and nowhere else -- never the CPU's MSR. ADDR_TimAP_TccOffset_Setting in its
 # RamFan1p5 map; the generic map reuses 0x0786 for a fan PWM default, but this
-# machine runs MyFanManager_RamFan1p5 (TCC-SERVICE-FINDINGS.md).
+# machine runs MyFanManager_RamFan1p5 (tools/diagnostics/hydroc16_g1/TCC-SERVICE-FINDINGS.md).
 REG_TCC_OFFSET     = 0x0786
 TCC_ENABLE         = 0x80
 TCC_OFFSET_MAX     = 63         # the MSR field is 6 bits; the kernel agrees
@@ -182,7 +182,7 @@ class EC:
             # and applies usleep_range() after every ECRR and ECRW. We did not,
             # and back-to-back reads STOPPED THE FANS: the EC services our ACPI
             # calls on the same firmware loop that runs its fan control, and
-            # hammering it starves that loop. `fan_recover.py --report` does ten
+            # hammering it starves that loop. `tools/diagnostics/hydroc16_g1/fan_recover.py --report` does ten
             # reads and killed the fans with no write involved at all.
             #
             # This is also the likeliest explanation for the intermittent
@@ -377,7 +377,7 @@ class EC:
 
         0 hands the limit back to the firmware. What the EC then applies, and
         whether it re-applies its own value on its own, is what
-        tcc_survival_probe.py measures.
+        tools/diagnostics/hydroc16_g1/tcc_survival_probe.py measures.
         """
         if enabled:
             if not 0 <= offset <= TCC_OFFSET_MAX:

@@ -26,7 +26,7 @@ from unittest import mock
 _SPEC = importlib.util.spec_from_file_location(
     "lowec_probe",
     os.path.join(REPO_ROOT,
-                 "lowec_probe.py"))
+                 "tools/diagnostics/hydroc16_g1/lowec_probe.py"))
 
 
 def load():
@@ -158,7 +158,7 @@ class MailboxDecodeTest(unittest.TestCase):
     bytes held 0x01 and 0x00 for all 140 samples and match nothing, while
     0x8A/0x8B held 0xA6/0x07 -- the address of the charging profile register,
     the one register that run was writing -- and 0x8D held 0x20, the stationary
-    bit pattern. ec_dump.py had already mapped the same block at 0x048A in the
+    bit pattern. tools/ec_dump.py had already mapped the same block at 0x048A in the
     extended window.
 
     Pinned because the wrong version was plausible enough to survive review
@@ -184,5 +184,5 @@ class MailboxDecodeTest(unittest.TestCase):
     def test_the_low_and_extended_views_agree_with_ec_dump(self):
         """0x8A here is 0x048A there -- same SFR block, two windows."""
         self.assertIn("0x048A", open(
-            os.path.join(os.path.dirname(_SPEC.origin), "ec_dump.py"),
+            os.path.join(REPO_ROOT, "tools", "ec_dump.py"),
             encoding="utf-8").read())

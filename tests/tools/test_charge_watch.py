@@ -24,7 +24,7 @@ import unittest
 _SPEC = importlib.util.spec_from_file_location(
     "charge_ctrl_watch",
     os.path.join(REPO_ROOT,
-                 "charge_ctrl_watch.py"))
+                 "tools/diagnostics/hydroc16_g1/charge_ctrl_watch.py"))
 
 
 def run_cycle(caps, thresholds=None, status="Charging", argv=()):

@@ -24,7 +24,7 @@ from unittest import mock
 _SPEC = importlib.util.spec_from_file_location(
     "charge_profile_probe",
     os.path.join(REPO_ROOT,
-                 "charge_profile_probe.py"))
+                 "tools/diagnostics/hydroc16_g1/charge_profile_probe.py"))
 
 
 def load():
@@ -419,7 +419,7 @@ class Oem6ConfirmTest(unittest.TestCase):
 class WmiDoorTest(unittest.TestCase):
     """The other way into the EC.
 
-    Both doors set the byte -- wmi_ec_probe.py confirmed agreement on seven
+    Both doors set the byte -- tools/diagnostics/hydroc16_g1/wmi_ec_probe.py confirmed agreement on seven
     registers. Whether both make the EC *act* is the open question, and the
     reason this path exists at all.
     """
@@ -445,6 +445,7 @@ class WmiDoorTest(unittest.TestCase):
 
     def test_write_encoding_puts_data_in_byte_2(self):
         calls=[]
+        self.m._g1_confirmed = True     # the encoding, not the machine check
         with mock.patch.object(self.m, "_call",
                                side_effect=lambda e: calls.append(e) or "{0,0,0,0}"):
             self.m._wmi(0x07A6, 0x20)
@@ -731,8 +732,8 @@ class TriggerAnsweredTest(unittest.TestCase):
 
     It was built to test whether the EC evaluates the ceiling on write rather
     than by polling. The experiment had already been run twice before the
-    function existed -- ceiling-test.csv wrote Stationary at 85% and 98%, and
-    phantom-check.csv at 86%, all with the threshold at 80, all still charging
+    function existed -- tools/diagnostics/hydroc16_g1/ceiling-test.csv wrote Stationary at 85% and 98%, and
+    tools/diagnostics/hydroc16_g1/phantom-check.csv at 86%, all with the threshold at 80, all still charging
     afterwards. A single write above the threshold does nothing.
 
     Pinned because the cost of rebuilding it is a charge cycle, and because
@@ -750,13 +751,13 @@ class TriggerAnsweredTest(unittest.TestCase):
 
     def test_it_cites_the_captures_that_answered_it(self):
         d = self.m.trigger_run.__doc__
-        for cap in ("ceiling-test.csv", "phantom-check.csv"):
+        for cap in ("tools/diagnostics/hydroc16_g1/ceiling-test.csv", "tools/diagnostics/hydroc16_g1/phantom-check.csv"):
             self.assertIn(cap, d)
         for pct in ("85%", "86%", "98%"):
             self.assertIn(pct, d)
 
     def test_it_records_the_reached_sample_as_a_glitch(self):
-        """phantom-check.csv has one reached=1. Someone will find it and think
+        """tools/diagnostics/hydroc16_g1/phantom-check.csv has one reached=1. Someone will find it and think
         it is the breakthrough; the docstring has to get there first."""
         d = self.m.trigger_run.__doc__
         self.assertIn("glitch", d)
@@ -833,7 +834,7 @@ class Le16Test(unittest.TestCase):
     """0xFFFF is unmapped space, not a number.
 
     0x03xx and 0x05xx have never been read on this machine. 0x08xx is known to
-    be outside the ECRR window -- 0x087F reads 0xFF, and shadow_probe.py was
+    be outside the ECRR window -- 0x087F reads 0xFF, and tools/shadow_probe.py was
     built on that address and reported a verdict about the EC from it before
     anyone checked. These columns exist to correlate a charge target against
     voltage and current, and a column of 65535 would correlate with nothing
