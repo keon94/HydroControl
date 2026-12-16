@@ -98,6 +98,9 @@ class LookupTest(unittest.TestCase):
             self.assertEqual(cp.ethernet_mac(d), "B025AA71AEEC")
 
 
+URL = "http://icc.example/api/"
+
+
 class FetchTest(unittest.TestCase):
 
     def test_falls_back_from_serial_to_mac(self):
@@ -106,19 +109,19 @@ class FetchTest(unittest.TestCase):
         def get(url, timeout):
             asked.append(url)
             return icc() if url.endswith("_MAC") else None
-        name, data, header = cp.fetch("BOE0B87", "SN1", "MAC", get=get)
-        self.assertEqual(asked, [cp.SERVER + "BOE0B87_SN1", cp.SERVER + "BOE0B87_MAC"])
+        name, data, header = cp.fetch("BOE0B87", "SN1", "MAC", URL, get=get)
+        self.assertEqual(asked, [URL + "BOE0B87_SN1", URL + "BOE0B87_MAC"])
         self.assertEqual(name, "BOE0B87_MAC")
         self.assertEqual(header["description"], "factory")
 
     def test_unknown_machine_is_an_error_not_an_empty_profile(self):
         with self.assertRaises(cp.ColorProfileError):
-            cp.fetch("BOE0B87", "SN1", "MAC", get=lambda u, t: None)
+            cp.fetch("BOE0B87", "SN1", "MAC", URL, get=lambda u, t: None)
 
     def test_an_error_page_is_never_accepted(self):
         page = b"<html><body>Service Unavailable</body></html>" * 4
         with self.assertRaises(cp.ColorProfileError):
-            cp.fetch("BOE0B87", "SN1", None, get=lambda u, t: page)
+            cp.fetch("BOE0B87", "SN1", None, URL, get=lambda u, t: page)
 
     def test_a_consistent_size_alone_does_not_make_a_profile(self):
         fake = bytearray(icc())

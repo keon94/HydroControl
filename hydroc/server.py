@@ -35,7 +35,6 @@ from vendors.compat import override
 from hydroc.cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
 from hydroc.core.hardware import Hardware
-from hydroc.fans import curve as fancurve
 from hydroc.core import found, machine
 from hydroc.gpu import mode as gpumode
 from hydroc.performance import presets
@@ -127,18 +126,9 @@ def apply_preset(name: str) -> dict:
     identically -- the button is not a second, subtly different way to change
     the machine.
     """
-    settings = presets.settings_for(name)
+    settings = presets.settings_for(machine.get(), name)
     if settings is None:
         return {"ok": False, "error": f"unknown preset {name!r}"}
-    # A preset carries a fan curve too, but only push it if the user is
-    # actually in manual mode -- picking a power preset must not quietly take
-    # the fans off firmware control. In auto, the curve is stored as intent and
-    # lands the moment they switch to manual.
-    fan = presets.fan_for(name)
-    if fan and _hw.read_state().get("fan_mode") == "manual":
-        settings = dict(settings, fan_mode="manual",
-                        fan_curve_cpu=fan["cpu"], fan_curve_gpu=fan["gpu"])
-
     changes = _hw.apply(settings)
     failed = {c.setting for c in changes if not c.ok}
     profile, _ = load_profile()
@@ -154,7 +144,7 @@ def apply_preset(name: str) -> dict:
     except OSError:
         pass
     state = _hw.read_state()
-    return {"ok": not failed, "preset": name, "active": presets.match(state),
+    return {"ok": not failed, "preset": name, "active": presets.match(machine.get(), state),
             "changes": [c.__dict__ for c in changes], "state": state}
 
 
@@ -198,18 +188,19 @@ def _on_profile_button() -> None:
     button does under Windows -- and the LED follows it, which it never could
     before: every preset arms the custom latch, and the EC drives the LED
     white for the whole time that bit is up. `button_cycle: "presets"` in the
-    profile keeps the old behaviour -- where presets can be written at all.
-    A machine without the custom profile cycles modes whatever the
-    setting says: a preset there is refused, and a press that does nothing
-    is the bug this function exists to fix. A machine without modes of its
-    own does nothing.
+    profile cycles presets instead, on a machine that has them. Anywhere
+    else it cycles modes whatever the setting says: a press that does
+    nothing is the bug this function exists to fix. A machine without modes
+    of its own does nothing.
     """
     state = _hw.read_state()
     profile, _ = load_profile()
-    if (profile.get("button_cycle") == "presets"
-            and machine.supports("custom_profile")):
-        apply_preset(presets.next_in_cycle(presets.match(state)))
-        return
+    m = machine.get()
+    if profile.get("button_cycle") == "presets":
+        nxt = presets.next_in_cycle(m, presets.match(m, state))
+        if nxt is not None:
+            apply_preset(nxt)
+            return
     # Mode only: the button cycles modes, and carrying boost here would
     # make a mode change silently also change the fan setting.
     nxt = nativemode.next_in_cycle(machine.get(), state.get("native_mode"))
@@ -447,14 +438,18 @@ def set_lock(payload: dict) -> tuple[dict, int]:
 def icc_fetch() -> dict:
     """POST /api/icc/fetch: the Windows app's "Restore", done by the daemon
     because the system serial is readable only by root."""
+    source = machine.peripherals().panel
+    if source is None:
+        return {"ok": False, "error": "this machine has no factory colour profile "
+                                      "server in config/"}
     panel = colorprofile.internal_panel()
     if not panel:
         return {"ok": False, "error": "built-in panel not found"}
     try:
         _, data, _ = colorprofile.fetch(panel["panel_id"],
                                         colorprofile.system_serial(),
-                                        colorprofile.ethernet_mac())
-        colorprofile.store(panel["panel_id"], data, "Uniwill ICC server")
+                                        colorprofile.ethernet_mac(), source.url)
+        colorprofile.store(panel["panel_id"], data, source.source)
     except (colorprofile.ColorProfileError, OSError) as e:
         return {"ok": False, "error": str(e), "icc": colorprofile.status()}
     return {"ok": True, "icc": colorprofile.status()}
@@ -541,8 +536,8 @@ class Handler(BaseHTTPRequestHandler):
             state = _hw.read_state()
             profile, _ = load_profile()
             return self._json({
-                "presets": presets.describe(),
-                "active": presets.match(state),
+                "presets": presets.describe(machine.get()),
+                "active": presets.match(machine.get(), state),
                 # The machine's own modes, listed beside ours because they
                 # are a different kind of thing: these hand control to the
                 # EC, the presets above keep it here.
@@ -571,20 +566,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(displayd.call({"op": "status"}))
 
         if route == "/api/fan":
-            state = _hw.read_state()
-            return self._json({
-                "mode": state.get("fan_mode"),
-                "split": state.get("fan_split"),
-                "cpu": state.get("fan_curve_cpu"),
-                "gpu": state.get("fan_curve_gpu"),
-                "presets": {n: presets.fan_for(n) for n in presets.CYCLE},
-                "min_duty": fancurve.MIN_DUTY,
-                "points": fancurve.TABLE_LEN,
-                # Measured, not assumed: the EC ramps toward a new duty at a
-                # fixed rate, so the UI can tell the user why the fans have not
-                # reacted yet instead of letting them think it failed.
-                "slew_pct_per_s": 1.66,
-            })
+            # No machine's class offers fan curves yet. The table's shape and
+            # limits will come from the class that does, not from here.
+            return self._json({"supported": machine.supports("fan_curve"),
+                               "mode": None, "cpu": None, "gpu": None,
+                               "presets": {}})
 
         if route == "/api/rgb/effects":
             return self._json(rgb.effect_params())
@@ -908,22 +894,6 @@ def main() -> int:
         srv.serve_forever()
     except KeyboardInterrupt:
         print("\nstopped")
-    finally:
-        # A curve outliving the process that set it is the failure mode that
-        # could actually hurt someone: nothing would then be watching
-        # temperatures, and the EC would keep running whatever we last wrote.
-        # Firmware control is the safe resting state, and this is cheap.
-        try:
-            # Only where we can have set a curve. On a machine without the
-            # fan_curve capability the enable bit may be the firmware's own
-            # (the maker's Windows tools may set it at start-up), and is
-            # not ours to clear.
-            if (machine.supports("fan_curve")
-                    and fancurve.is_enabled(_hw.ec)):
-                print("returning fans to firmware control")
-                fancurve.disable(_hw.ec)
-        except Exception:                                  # noqa: BLE001
-            pass
     return 0
 
 

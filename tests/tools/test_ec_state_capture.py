@@ -29,9 +29,9 @@ def _load(name):
     return mod
 
 
-# USB transports: their 0x0xxx literals are vendor and product IDs
-# (0x048D is ITE), and nothing in them reaches the EC.
-NOT_EC = {"ite.py"}
+# USB transports: their 0x0xxx literals would be USB IDs, and nothing in
+# them reaches the EC. (The IDs themselves now come from config/.)
+NOT_EC = {"keyboard.py"}
 
 
 def daemon_addresses():

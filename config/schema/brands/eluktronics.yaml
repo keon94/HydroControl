@@ -1,18 +1,64 @@
 # SPDX-License-Identifier: MIT
 #
-# The Eluktronics brand level. Nothing yet: everything an Eluktronics file
-# holds today is core or Uniwill. This is where the LPP dock's section goes
-# when it becomes an accessory. See config/schema/core.yaml for how the
-# levels combine.
+# The Eluktronics brand level: what the brand makes for a family beyond the
+# laptop. vendors/brands/eluktronics/ reads it. See config/schema/core.yaml
+# for how the levels combine.
 
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:hydrocontrol:schema:brand:eluktronics
 title: Eluktronics
-description: >
-  What only Eluktronics machines have, outside their variants. Nothing yet.
+description: What only Eluktronics machines have, outside their variants.
 type: object
+properties:
+  dock:
+    description: >
+      The LPP liquid-cooling dock the family takes. It speaks Bluetooth LE;
+      vendors/brands/eluktronics/lpp.py builds its frames.
+    type: object
+    additionalProperties: false
+    required: [ble, pump_modes]
+    properties:
+      ble:
+        description: How it is found and written over Bluetooth LE.
+        type: object
+        additionalProperties: false
+        required: [name, tx, rx]
+        properties:
+          name:
+            description: What it advertises as, matched as a substring.
+            type: string
+            minLength: 1
+          tx:
+            description: The characteristic frames are written to.
+            $ref: "#/$defs/uuid"
+          rx:
+            description: The characteristic it notifies on.
+            $ref: "#/$defs/uuid"
+      pump_modes:
+        description: >
+          The pump's modes, lowest to highest, each with the code the dock
+          takes. The codes need not be in order: the dock's aren't.
+        type: array
+        minItems: 1
+        items:
+          description: One mode.
+          type: object
+          additionalProperties: false
+          required: [name, code]
+          properties:
+            name:
+              description: What the engine and the interfaces call the mode.
+              $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+            code:
+              description: The byte the pump frame carries for it.
+              $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
 
 $defs:
+  uuid:
+    description: A Bluetooth UUID, lower case.
+    type: string
+    pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+
   variant:
     description: What only Eluktronics variants have. Nothing yet.
     type: object

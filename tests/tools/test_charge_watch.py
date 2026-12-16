@@ -54,7 +54,7 @@ def run_cycle(caps, thresholds=None, status="Charging", argv=()):
     #
     # `cw.time` IS the time module, so assigning through it replaced
     # time.sleep and time.monotonic for the whole process and never put them
-    # back. hydroc.core.ec paces every EC access with time.sleep(), so any later
+    # back. vendors.chassis.uniwill.ec paces every EC access with time.sleep(), so any later
     # test that reached that path got this function instead and died of a
     # KeyboardInterrupt raised on another test's behalf. It depended on
     # ordering and on how fast the machine was, so it passed here and failed

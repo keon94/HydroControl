@@ -228,6 +228,142 @@ $defs:
       not:
         enum: [name, cpu, match, base_firmware, patches]
 
+  usb_id:
+    description: A USB device's vendor and product ids, as lsusb prints them (048d:600b).
+    type: object
+    additionalProperties: false
+    required: [vendor, product]
+    properties:
+      vendor:
+        description: The vendor id.
+        type: integer
+        minimum: 0
+        maximum: 65535
+      product:
+        description: The product id.
+        type: integer
+        minimum: 0
+        maximum: 65535
+
+  colour:
+    description: An RGB colour, "#RRGGBB".
+    type: string
+    pattern: "^#[0-9A-Fa-f]{6}$"
+
+  key_row:
+    description: One visual row of keys, and where the keyboard's matrix has them.
+    type: object
+    additionalProperties: false
+    required: [matrix_row, columns]
+    properties:
+      matrix_row:
+        description: The row in the keyboard's matrix.
+        type: integer
+        minimum: 0
+      columns:
+        description: >
+          The matrix columns of the row's keys, in the order the UI lists
+          them: the main block left to right, then the numpad left to right.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          description: One matrix column.
+          type: integer
+          minimum: 0
+      main:
+        description: How many of the columns are the main block; the rest are the numpad. All, left out.
+        type: integer
+        minimum: 0
+
+  peripherals:
+    description: The devices of a variant that sit outside the EC.
+    type: object
+    additionalProperties: false
+    properties:
+      keyboard:
+        description: A per-key RGB keyboard.
+        type: object
+        additionalProperties: false
+        required: [controller, usb, layout]
+        properties:
+          controller:
+            description: >
+              What drives it. ite8291: the ITE 8291 per-key controller,
+              through the ite8291r3-ctl library.
+            enum: [ite8291]
+          usb:
+            description: The USB ids it may enumerate as.
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: { $ref: "#/$defs/usb_id" }
+          layout:
+            description: >
+              How the UI's key ids (f<i>, m<row>_<i>, p<row>_<i>) map to the
+              keyboard's matrix. Measured by lighting each cell in turn.
+            type: object
+            additionalProperties: false
+            required: [function_row, rows]
+            properties:
+              function_row:
+                description: The function keys, Esc first.
+                $ref: "#/$defs/key_row"
+              rows:
+                description: The other rows, from the number row down to the bottom row.
+                type: array
+                minItems: 1
+                items: { $ref: "#/$defs/key_row" }
+          white_balance:
+            description: >
+              Colours sent in place of others, exact matches only: hand-tuned
+              per colour for appearance, so nothing is interpolated between
+              them. A colour not listed goes through untouched.
+            type: array
+            items:
+              description: One colour and its replacement.
+              type: object
+              additionalProperties: false
+              required: [request, send]
+              properties:
+                request:
+                  description: The colour asked for.
+                  $ref: "#/$defs/colour"
+                send:
+                  description: What the keyboard is sent instead.
+                  $ref: "#/$defs/colour"
+      lightbar:
+        description: A one-colour light bar.
+        type: object
+        additionalProperties: false
+        required: [controller, usb]
+        properties:
+          controller:
+            description: >
+              What drives it. ite8233: the ITE 8233, over hidraw
+              (vendors/components/ite8233.py).
+            enum: [ite8233]
+          usb:
+            description: Its USB ids.
+            $ref: "#/$defs/usb_id"
+
+  panel_profile:
+    description: Where the panel's factory colour calibration (an ICC profile) is fetched from.
+    type: object
+    additionalProperties: false
+    required: [url, source]
+    properties:
+      url:
+        description: >
+          The lookup URL, to which <PANEL>_<SERIAL> or <PANEL>_<MAC> is
+          appended (hydroc/display/colorprofile.py).
+        type: string
+        pattern: "^https?://.+/$"
+      source:
+        description: What a stored profile says it came from, for people.
+        type: string
+        minLength: 1
+
   variant:
     description: The core part of one variant.
     type: object
@@ -311,3 +447,10 @@ $defs:
         items:
           description: A mode name.
           type: string
+      peripherals:
+        description: >
+          Devices this variant has that the engine drives without an EC
+          register in between. config/ says which there are and what they
+          enumerate as; the code that speaks to each names it as its
+          controller.
+        $ref: "#/$defs/peripherals"

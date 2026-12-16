@@ -35,8 +35,8 @@ import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.core.ec import EC, ECUnavailable, ECWriteRejected
-from hydroc.core.hardware import find_hwmon
+from tools.diagnostics.hydroc16_g1.g1.ec import EC, ECUnavailable, ECWriteRejected
+from tools.diagnostics.hydroc16_g1.g1.ec import find_hwmon
 
 REG_MANUAL_FAN_CTRL = 0x0751
 REG_PWM_1, REG_PWM_2 = 0x075B, 0x075C

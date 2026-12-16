@@ -32,7 +32,7 @@ import time
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))  # the repository root
 sys.path.insert(0, HERE)
 
-from hydroc.lighting.rgb import COLUMN_ORDER          # noqa: E402
+from hydroc.core import machine                       # noqa: E402
 
 ROWS, COLS = 6, 21
 BRIGHT = (255, 255, 255)
@@ -41,8 +41,9 @@ RESTORE = (0x8C, 0xBF, 0x73)
 HOLD = 3
 
 
-def spare_cells() -> list[tuple[int, int]]:
-    used = {(r, c) for r, cl in COLUMN_ORDER.items() for c in cl}
+def spare_cells(layout) -> list[tuple[int, int]]:
+    used = {(row.matrix_row, c) for row in (layout.function_row, *layout.rows)
+            for c in row.columns}
     return sorted({(r, c) for r in range(ROWS) for c in range(COLS)} - used)
 
 
@@ -62,13 +63,17 @@ def main() -> int:
         print("needs root for raw USB: sudo python3 tools/diagnostics/hydroc16_g1/kb_matrix_sweep.py")
         return 1
 
-    from hydroc.lighting.ite import HardwareDriver
-    drv = HardwareDriver()
+    from hydroc.lighting.keyboard import Keyboard
+    spec = machine.peripherals().keyboard
+    if spec is None:
+        print("config/ gives this machine no keyboard (peripherals.keyboard)")
+        return 1
+    drv = Keyboard(spec)
     if not drv.connected():
         print(f"keyboard not connected: {drv.error}")
         return 1
 
-    spare = spare_cells()
+    spare = spare_cells(spec.layout)
     print(f"{len(spare)} matrix cells map to no key:")
     by_row: dict[int, list[int]] = {}
     for r, c in spare:

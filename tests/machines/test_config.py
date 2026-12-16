@@ -151,31 +151,21 @@ class Descriptions(unittest.TestCase):
 
 
 class G1Agrees(unittest.TestCase):
-    """config/ against the G1 code that migration step 5 removes."""
+    """config/ against the G1's frozen register code (tools/diagnostics/hydroc16_g1/g1)."""
 
     def setUp(self):
         self.v = _config().variants["eluktronics/hydroc-16/g1"].data
 
     def test_modes_and_fan_curves(self):
-        from hydroc.performance import modes as nativemode
+        from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode
         self.assertEqual({k: m["value"] for k, m in self.v["modes"].items()},
                          nativemode.G1.writes)
         self.assertEqual(tuple(self.v["mode_cycle"]), nativemode.G1.cycle)
         self.assertEqual(self.v["defaults"]["fan_curves"], nativemode.CURVES)
 
-    def test_presets(self):
-        from hydroc.performance import presets
-        for key, p in self.v["defaults"]["presets"].items():
-            want = presets.PRESETS[key]
-            self.assertEqual((p["label"], p["description"]), (want["name"], want["desc"]))
-            self.assertEqual({"cpu_pl1": p["pl1"], "cpu_pl2": p["pl2"], "cpu_pl4": p["pl4"],
-                              "gpu_ctgp_offset": p["gpu_ctgp_offset"], "custom_profile": True},
-                             want["settings"])
-        self.assertEqual(sorted(self.v["defaults"]["presets"]), sorted(presets.PRESETS))
-
     def test_registers(self):
-        from hydroc.core import ec
-        from hydroc.performance import modes as nativemode
+        from tools.diagnostics.hydroc16_g1.g1 import ec
+        from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode
         r = self.v["registers"]
         same = {
             "mode": nativemode.REG_FAN_MODE, "custom_profile": ec.REG_CUSTOM_PROFILE,

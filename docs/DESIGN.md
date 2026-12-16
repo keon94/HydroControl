@@ -262,7 +262,7 @@ must never be read as "we can connect to it".
 
 **Credit.** The frame layout, service UUIDs and pump encoding were established by
 [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP) (MIT, Copyright (c) 2024 sra),
-which reverse-engineered them from the maker's Windows app. `hydroc/lpp/protocol.py` is an
+which reverse-engineered them from the maker's Windows app. the dock's adapter in `vendors/` is an
 independent implementation against those facts, not a copy of that code, but the
 knowledge is theirs and this project would not otherwise have had it.
 
@@ -360,7 +360,7 @@ feature is discoverable, but confident wrong advice costs the user real time.
 ### 4.4 How the daemon is started changes what it can import
 
 `ite8291r3-ctl` lives in a pipx venv under the user's home. `kbctrl.hardware`
-(now `hydroc/lighting/ite.py`) found it by searching `$HOME` and `~$SUDO_USER` — which works under `sudo`, and
+(now `hydroc/lighting/keyboard.py`) found it by searching `$HOME` and `~$SUDO_USER` — which works under `sudo`, and
 fails under systemd, where `HOME=/root` and `SUDO_USER` is unset.
 
 Nothing about the machine changed. The *launch path* changed: the desktop app
@@ -415,9 +415,10 @@ As built:
 
 **Where things live.** `hydroc/` is the engine, one subpackage per thing a
 user can control: `performance` (the machine's modes, presets, the profile
-button), `cpu`, `gpu`, `fans`, `battery`, `lighting`, `keyboard`, `display`,
-`lpp`; plus `core` (which machine, the settings surface, the EC), `security`
-and `support`. `hydroc/cli.py` and `hydroc/server.py` stay at the top: they
+button), `gpu`, `battery`, `lighting`, `keyboard`, `display`, `lpp`; plus
+`core` (which machine, the settings surface), `security` and `support`.
+`cpu` and `fans` come back with the first machine whose class offers power
+limits or fan curves. `hydroc/cli.py` and `hydroc/server.py` stay at the top: they
 serve every feature. `ui/` holds the interfaces — `ui/web` (the page the
 daemon serves) and `ui/app` (the desktop window, `python -m ui.app`, and the
 shell plugins in `ui/app/plugins/`). `install/` installs all of it, the units

@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.core.ec -- the EC as the engine uses it today.
+g1.ec -- the G1's EC registers and helpers (frozen, see __init__).
 
-The transport (acpi_call, the 6 ms gap, the locks, reply parsing) lives in
-vendors/chassis/uniwill/ec.py and is re-exported here, so the probe scripts
-that import hydroc.core.ec keep working. What stays here until the engine moves to
-vendors/ (docs/declarative-vendors.md, steps 4 and 5):
-
-* a write guard that refuses everything: since step 4 the engine writes
-  through the machine's class (hydroc.core.machine), whose EC is guarded by
-  register name in vendors/chassis/uniwill/ec.py, and never by address;
-* the G1's register addresses and helpers (power limits, the custom latch,
-  the TCC offset), read-only now, which step 5 removes.
+The transport (acpi_call, the 6 ms gap, the locks, reply parsing) is
+vendors/chassis/uniwill/ec.py, re-exported here. The EC object below refuses
+every write: the G1 is refused at run time, and these helpers are kept as a
+record of what was measured and for the scripts that read it.
 
 Two windows matter, both reached through the same accessors:
 
@@ -22,6 +16,8 @@ Two windows matter, both reached through the same accessors:
 
 from __future__ import annotations
 
+import glob
+import os
 import time
 
 from vendors.chassis.uniwill.ec import (  # noqa: F401 -- re-exported
@@ -93,11 +89,8 @@ class EC(Transport):
 
     @override
     def refusal(self, addr: int) -> str:
-        from hydroc.core import machine
-        d = machine.current()
-        return (f"0x{addr:04X}: not written -- the engine writes no EC register "
-                f"itself; {d.name}'s writes go through its class in vendors/"
-                f"{' (' + d.why + ')' if d.why else ''}")
+        return (f"0x{addr:04X}: not written -- the G1 is refused, and its "
+                f"register code here is read-only")
 
     # -- capability -------------------------------------------------------
 
@@ -236,3 +229,16 @@ class EC(Transport):
     def get_charge_cycles(self) -> int:
         """True cycle count. sysfs cycle_count reports 0 on this machine."""
         return self.read(REG_CYCLE_LO) | (self.read(REG_CYCLE_HI) << 8)
+
+
+def find_hwmon(name: str = "uniwill") -> str | None:
+    """The driver's hwmon directory. Its index is assigned at probe order,
+    so it is resolved by name, never by index."""
+    for d in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        try:
+            with open(os.path.join(d, "name")) as fh:
+                if fh.read().strip() == name:
+                    return d
+        except OSError:
+            continue
+    return None

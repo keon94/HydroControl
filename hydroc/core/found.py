@@ -9,7 +9,7 @@ ever taken after a boot was taken *after* we had already overwritten whatever
 the hardware came up with.
 
 That made a real question unanswerable. Asked on 2026-09-24 whether the charging
-profile at 0x07A6 persists across a reboot, the honest answer was that we could
+profile persists across a reboot, the honest answer was that we could
 not tell, because our own boot service writes it before anything reads it. When
 the profile was seen back on Stationary after a reboot, attributing that to
 "the daemon re-applied it" was a guess; the EC could equally have held it.
@@ -36,8 +36,8 @@ FOUND_PATH = os.path.join(STATE_DIR, "found-at-boot.json")
 
 # Keys that are live readings rather than settings. Comparing them against
 # stored intent would report a difference on every boot and teach everyone to
-# ignore the whole record.
-IGNORE = {"custom_profile"}
+# ignore the whole record. None today: read_state() reports settings only.
+IGNORE: frozenset[str] = frozenset()
 
 
 def differences(found: dict, intent: dict) -> list[dict]:

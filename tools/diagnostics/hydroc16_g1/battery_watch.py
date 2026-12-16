@@ -43,10 +43,10 @@ import time
 # One correct reader, not nine. Each of these scripts hand-rolled the
 # /proc/acpi/call read as fh.read().strip().rstrip("\x00"), which cannot see
 # a null in the MIDDLE of the buffer -- so a short reply followed by the tail
-# of a longer previous one came through as e.g. '0x3e\x00alled'. hydroc.core.ec
+# of a longer previous one came through as e.g. '0x3e\x00alled'. vendors.chassis.uniwill.ec
 # was fixed for this; these were the copies that were not.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.core.ec import parse_reply                                # noqa: E402
+from vendors.chassis.uniwill.ec import parse_reply                          # noqa: E402
 
 B = "/sys/class/power_supply/BAT0"
 AC = "/sys/class/power_supply/AC0/online"

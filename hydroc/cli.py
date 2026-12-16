@@ -24,33 +24,18 @@ PROFILE_PATHS = ["/etc/hydroc/profile.json",
                  os.path.expanduser("~/.config/hydroc/profile.json")]
 
 DEFAULT_PROFILE = {
-    # None means the custom-profile path below: our numbers, latch armed.
-    # "office" / "balanced" / "beast" hand the machine to the EC instead --
-    # its own power limits, its own fan curve, and the stock LED colour. The
-    # two are mutually exclusive and `Hardware.apply` drops the custom keys
-    # when a native mode is set.
+    # One of the machine's own performance modes (its `modes`), which hands
+    # it its own power limits, fan curve and LED colour. None leaves it be.
+    # `Hardware.apply` drops the custom keys when a native mode is set.
     "native_mode": None,
     # What the physical profile button cycles. "native" walks the machine's
-    # own Office/Balanced/Beast, as it does under Windows, and the LED
-    # follows. "presets" keeps the old behaviour of cycling ours.
+    # own modes, as it does under Windows, and the LED follows. "presets"
+    # cycles ours, on a machine where presets can be written at all.
     "button_cycle": "native",
-    "charge_profile": "stationary",
-    "charge_threshold": 100,
-    "custom_profile": True,
-    "cpu_pl1": 75,
-    "cpu_pl2": 75,
-    "cpu_pl4": 124,          # even: PL4 is stored at half scale, odd watts round down
-    "gpu_ctgp_offset": 0,
-    # CPU temperature limit (TCC offset): the CPU throttles at TjMax minus the
-    # offset. Written to the EC at 0x0786 as the Windows app does; enable False
-    # hands it back to the firmware's per-mode default. None leaves it alone.
-    "cpu_tcc_enable": None,
-    "cpu_tcc_offset": None,
-    "fn_lock": False,
-    "super_key_enable": True,
-    "touchpad_toggle_enable": True,
-    "ac_auto_boot": False,
-    "usb_powershare_high": False,
+    # The machine's settings -- charge mode (a `charge_modes` id), charge
+    # limit (percent), and its toggles by id -- are absent until the user
+    # sets one: what a machine has is its own, and an absent key leaves the
+    # hardware as it is.
     # Lock keys on the built-in keyboard: True / False, or None to leave them
     # to the desktop. Not EC state and never drift -- see hydroc/keyboard/lockkeys.py.
     "numlock_default": None,
@@ -129,14 +114,14 @@ REPAIR_MODPROBE = "modprobe"  # the module exists, it just is not loaded
 REPAIR_RELOAD   = "reload"    # the module is bound but the EC is not listening
 
 
-def _acpi_call_hint() -> str:
+def _module_hint(name: str) -> str:
     """The installer's own advice for this distribution (install/), so doctor
     and `make check` say the same thing."""
     try:
         from install.install import detect
-        return detect().acpi_call_hint()
+        return getattr(detect(), f"{name}_hint")()
     except Exception:                     # noqa: BLE001 -- a hint, never fatal
-        return "acpi_call (acpi_call-dkms, or from source with DKMS)"
+        return f"{name} (from your distribution, or from source with DKMS)"
 
 
 def diagnose(hw) -> list[dict]:
@@ -217,9 +202,14 @@ def diagnose(hw) -> list[dict]:
         "HYDROC_ASSUME_SUPPORTED=1 if you are certain this is the right "
         "machine.")
 
-    # 2. kernel module built for the RUNNING kernel
+    # 2. The chassis's kernel driver, built for the RUNNING kernel. Named by
+    #    the machine's chassis (config/), found by DMI so this still runs on
+    #    a machine that can't be identified yet. A chassis without one skips
+    #    this whole section.
     running = os.uname().release
-    kos = glob.glob(f"/lib/modules/{running}/**/uniwill-laptop.ko*", recursive=True)
+    drv = machine.driver()
+    mod = drv.module if drv is not None else None
+    kos = glob.glob(f"/lib/modules/{running}/**/{mod}.ko*", recursive=True) if mod else []
     vermagics = set()
     for ko in kos:
         try:
@@ -232,12 +222,13 @@ def diagnose(hw) -> list[dict]:
             pass
     bound = hw.driver_bound()
     dkms_managed = False
-    try:
-        r = subprocess.run(["dkms", "status", "-m", "uniwill-laptop"],
-                           capture_output=True, text=True, timeout=5).stdout
-        dkms_managed = running in r
-    except Exception:
-        pass
+    if mod:
+        try:
+            r = subprocess.run(["dkms", "status", "-m", mod],
+                               capture_output=True, text=True, timeout=5).stdout
+            dkms_managed = running in r
+        except Exception:
+            pass
 
     # 1b. Has a kernel upgrade removed the running kernel's modules? Nothing
     #     is broken while they stay resident, but nothing can be reloaded
@@ -254,83 +245,74 @@ def diagnose(hw) -> list[dict]:
         "still resident -- but it cannot be reloaded, and reload repairs are "
         "disabled, until you reboot.")
 
-    if bound and dkms_managed:
-        add("uniwill-laptop bound", True, "driver attached, DKMS-managed")
+    label = f"{mod} bound"
+    if mod is None:
+        pass
+    elif bound and dkms_managed:
+        add(label, True, "driver attached, DKMS-managed")
     elif bound and _pending:
         # DKMS reports per-kernel, so while a reboot is pending it lists the
         # kernel we will boot next and not the one running. Reading that as
         # "not DKMS-managed" recommends a rebuild that is neither needed nor
-        # possible -- confident wrong advice, the §4.3 failure mode.
-        add("uniwill-laptop bound", True,
+        # possible -- confident wrong advice, the DESIGN.md §4.3 failure mode.
+        add(label, True,
             "driver attached; DKMS has built for a newer kernel than the running one",
             "Not a fault. The kernel was upgraded since boot; reboot to load the "
             "module DKMS has already built. No rebuild is needed.")
-    elif bound and kmod.in_tree("uniwill-laptop"):
+    elif bound and kmod.in_tree(mod):
         # The kernel's own driver knows this machine: nothing to build, and
         # every future kernel ships it too.
-        add("uniwill-laptop bound", True, "driver attached, the kernel's own")
+        add(label, True, "driver attached, the kernel's own")
     elif bound:
-        add("uniwill-laptop bound", True,
+        add(label, True,
             "driver attached, but NOT DKMS-managed",
             "It will break on the next kernel update. Repair registers it with "
             "DKMS so future updates rebuild it automatically.",
             repair=REPAIR_MODULE)
     elif vermagics and running not in vermagics:
-        add("uniwill-laptop bound", False,
+        add(label, False,
             f"module was built for {sorted(vermagics)[0]}, running {running}",
             "The kernel changed and the module was not rebuilt for it. This is "
             "the usual cause of everything going quiet after a system update.",
             repair=REPAIR_MODULE)
     else:
-        add("uniwill-laptop bound", False, "not loaded",
+        add(label, False, "not loaded",
             "The driver is not attached, so fans, temperatures, battery modes "
             "and platform toggles are all unavailable. After a kernel update "
             "installed offline, DKMS couldn't fetch the driver's source: "
             "Repair builds it now.",
             repair=REPAIR_MODULE)
 
-    # 2b. Is the EC accepting host control at all?
-    #     This sits above everything else: with 0x0741 bit 0 clear, the
-    #     custom-profile latch still reads armed and power-limit writes are
-    #     still accepted, but the EC ignores the lot. Nothing else in this list
-    #     shows it, which is exactly why it went undiagnosed for a whole
-    #     session.
-    if bound and os.geteuid() == 0:
-        try:
-            from hydroc.core.ec import EC
-            live = EC().manual_control_enabled()
-            add("EC accepting host control", live,
-                "0x0741 bit 0 set" if live else "0x0741 bit 0 CLEAR",
-                None if live else
-                "The EC is ignoring everything this app writes -- power limits "
-                "will be accepted and silently discarded. The platform driver "
-                "sets this bit when it loads and clears it when it unloads, so a "
-                "module reload restores it.",
-                repair=None if (live or _pending) else REPAIR_RELOAD,
-                needs_root=True)
-        except Exception:
-            pass
+    # 2b. Checks only the driver can fail (its health()): on a chassis whose
+    #     EC has a host-control switch, whether the EC is listening at all.
+    #     Everything else in this list can read healthy while it isn't.
+    for c in (drv.health() if drv is not None and bound else []):
+        add(c.name, c.ok, c.detail, c.remedy,
+            repair=REPAIR_RELOAD if c.reload_fixes and not _pending else None,
+            needs_root=c.needs_root)
 
-    # 3. acpi_call -- "missing" has two very different causes and only one of
-    #    them is something this application can fix.
-    acpi = os.path.exists("/proc/acpi/call")
-    if acpi:
-        add("acpi_call loaded", True, "present")
-    else:
+    # 3. The other modules the chassis needs (its driver's requires()) --
+    #    "missing" has two very different causes and only one of them is
+    #    something this application can fix.
+    for mod in (drv.requires() if drv is not None else []):
+        if os.path.isdir(os.path.join("/sys/module", mod.replace("-", "_"))):
+            add(f"{mod} loaded", True, "present")
+            continue
         installed = False
         try:
-            installed = subprocess.run(["modinfo", "acpi_call"],
+            installed = subprocess.run(["modinfo", mod],
                                        capture_output=True,
                                        timeout=5).returncode == 0
         except Exception:
             pass
         if installed:
-            add("acpi_call loaded", False, "installed but not loaded",
+            add(f"{mod} loaded", False, "installed but not loaded",
                 "The module is present, it just is not loaded yet.",
                 repair=REPAIR_MODPROBE)
         else:
-            add("acpi_call loaded", False, "not installed",
-                "This is how the daemon reaches the EC. Install " + _acpi_call_hint())
+            add(f"{mod} loaded", False, "not installed",
+                f"The {drv.module} chassis needs it to reach its hardware. "
+                "Install " + _module_hint(mod))
 
     # 4. root
     root = os.geteuid() == 0
@@ -339,14 +321,13 @@ def diagnose(hw) -> list[dict]:
         "EC reads/writes and keyboard RGB need root. Start the daemon with sudo, "
         "or launch the desktop app which asks for authentication.")
 
-    # 5. hwmon
-    from hydroc.core.hardware import find_hwmon
-    h = find_hwmon()
-    add("hwmon sensors", h is not None, h or "absent",
+    # 5. sensors and 6. battery modes, as the machine (or, unidentified, its
+    #    driver) offers them.
+    from hydroc.core.hardware import reader
+    h = reader("sensors") is not None
+    add("hwmon sensors", h, "present" if h else "absent",
         None if h else "Follows from the driver not being bound -- fix that first.")
-
-    # 6. battery attributes
-    ct = os.path.exists("/sys/class/power_supply/BAT0/charge_types")
+    ct = reader("charge_modes") is not None
     add("battery charge modes", ct, "available" if ct else "absent",
         None if ct else "Follows from the driver not being bound.")
 
@@ -361,7 +342,8 @@ def diagnose(hw) -> list[dict]:
         kb_why or "connected", None if kb_ok else
         "Keyboard lighting only. If this names a version, ite8291r3-ctl changed "
         "its API -- 0.3 and 0.4 are supported.", needs_root=True)
-    add("chin bar (ITE 8233)", cb_ok, cb_why or "found",
+    bar = machine.peripherals().lightbar
+    add(f"chin bar: {bar}" if bar is not None else "chin bar", cb_ok, cb_why or "found",
         None if cb_ok else "Chin bar lighting only.", needs_root=True)
 
     # 7b. bleak, asked the way the sidecar asks it. Importing it here would
@@ -470,8 +452,7 @@ def main(argv=None) -> int:
                   "  modes and toggles are all unavailable until it loads.",
                   file=sys.stderr)
         if not st["ec_available"]:
-            print(f"\n  EC unavailable: {st['ec_error']}\n"
-                  "  CPU power limits need root and acpi_call.", file=sys.stderr)
+            print(f"\n  Nothing will be written: {st['ec_error']}", file=sys.stderr)
         return 0
 
     if args.command == "telemetry":
@@ -533,7 +514,7 @@ def main(argv=None) -> int:
             print(f"  {c}")
 
     # The chin bar is not an EC setting, so Hardware.apply() cannot reach it --
-    # it is hidraw, via hydroc.lighting.ite. Without this it comes up dark after every power
+    # it is the light bar's own adapter. Without this it comes up dark after every power
     # cycle and nothing ever restores it.
     chin_ok = True
     if not args.dry_run:
@@ -607,11 +588,15 @@ def icc_command(argv: list[str], as_json: bool) -> int:
         if os.geteuid() != 0:
             raise SystemExit("fetch needs root: the system serial number is "
                              "readable only by root")
-        print(f"asking {cp.SERVER} for the {p['panel_id']} factory profile ...")
+        from hydroc.core import machine
+        source = machine.peripherals().panel
+        if source is None:
+            raise SystemExit("this machine has no factory colour profile server in config/")
+        print(f"asking {source.url} for the {p['panel_id']} factory profile ...")
         try:
             name, data, header = cp.fetch(p["panel_id"], cp.system_serial(),
-                                          cp.ethernet_mac())
-            path = cp.store(p["panel_id"], data, "Uniwill ICC server")
+                                          cp.ethernet_mac(), source.url)
+            path = cp.store(p["panel_id"], data, source.source)
         except cp.ColorProfileError as e:
             raise SystemExit(f"fetch failed: {e}")
         by = "serial" if name.endswith(cp.system_serial() or "\0") else "MAC"

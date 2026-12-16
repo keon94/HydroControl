@@ -49,7 +49,8 @@ import re
 from typing import Callable, Mapping
 
 from vendors.models import (Config, Detected, Firmware, FirmwareStatus, Identity,
-                            RegisterSet, Resolved, Schemas, Variant, VariantData)
+                            KeyboardSpec, PanelProfile, Peripherals, RegisterSet,
+                            Resolved, Schemas, Variant, VariantData)
 
 CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           "config")
@@ -306,6 +307,8 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
         raise ConfigError(problems)
 
     variant_schema = _validator(schemas, _combined(*(f"{lv}#/$defs/variant" for lv in levels)))
+    shared = {k: v for k, v in doc.items() if k != "variants"}
+    problems += _dock_problems(brand_dir, shared, rel)
     out = []
     for key, data in doc["variants"].items():
         where = f"{rel}: variants/{key}"
@@ -318,7 +321,8 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
             problems += found
             continue
         out.append(Variant(key=f"{slug(brand)}/{slug(family)}/{key}", path=rel,
-                           brand=brand, family=family, chassis=chassis, data=data))
+                           brand=brand, family=family, chassis=chassis, data=data,
+                           family_data=shared))
     if problems:
         raise ConfigError(problems)
     return out
@@ -374,15 +378,34 @@ def _driver_files(variants: dict[str, Variant], chassis_files: dict,
                                         merge(v.data, body).get("registers", {})))
             problems += pkg.problems(machine, driver, v.data, sets, rel)
             out[key] = Variant(v.key, v.path, v.brand, v.family, v.chassis, v.data,
-                               driver_file=path, driver_flags=machine.flags)
+                               driver_file=path, driver_flags=machine.flags,
+                               family_data=v.family_data)
     return out, problems
 
 
 # -- the rules past the schema -------------------------------------------------
 
+def _dock_problems(brand: str, shared: dict, where: str) -> list[str]:
+    """The brand package's rules for the family's dock, if it has one."""
+    if "dock" not in shared:
+        return []
+    try:
+        check = importlib.import_module(f"vendors.brands.{brand}").dock_problems
+    except (ImportError, AttributeError):
+        return [f"{where}: dock: vendors/brands/{brand}/ has no dock code"]
+    return check(shared["dock"], f"{where}: dock")
+
+
+def _peripheral_problems(v: dict, where: str) -> list[str]:
+    from vendors import components
+    bar = v.get("peripherals", {}).get("lightbar")
+    return components.lightbar_problems(bar, f"{where}: peripherals/lightbar") if bar else []
+
+
 def _variant_problems(v: dict, where: str, chassis: str) -> list[str]:
     return _register_problems(v.get("registers", {}), where) + \
-        _mode_problems(v, where) + _chassis_problems(chassis, v, where)
+        _mode_problems(v, where) + _chassis_problems(chassis, v, where) + \
+        _peripheral_problems(v, where)
 
 
 def _chassis_problems(chassis: str, v: dict, where: str) -> list[str]:
@@ -668,6 +691,21 @@ def driver_adapter(chassis_name: str, chassis: Mapping, sys_root: str = "/"):
     return pkg.Driver(block, root=sys_root)
 
 
+def peripherals(v: Variant, chassis: Mapping) -> Peripherals:
+    """What variant `v` has besides its EC, with an adapter for each device
+    whose code is in vendors/. `chassis` is its chassis file."""
+    from vendors import components
+    p = v.data.get("peripherals", {})
+    pp = chassis.get("panel_profile")
+    dock = v.family_data.get("dock")
+    return Peripherals(
+        keyboard=KeyboardSpec.of(p["keyboard"]) if "keyboard" in p else None,
+        lightbar=components.lightbar(p["lightbar"]) if "lightbar" in p else None,
+        panel=PanelProfile(pp["url"], pp["source"]) if pp else None,
+        dock=(importlib.import_module(f"vendors.brands.{slug(v.brand)}").dock(dock)
+              if dock is not None else None))
+
+
 def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
            read_chassis: Callable[[str], Mapping | None] | None = None,
            classes: Mapping[str, type] | None = None,
@@ -706,7 +744,8 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
         data = VariantData(
             key=v.key, name=v.name, chassis=config.chassis[v.chassis], data=resolved.data,
             firmware=FirmwareStatus(resolved.status, resolved.running, resolved.note),
-            driver=driver_adapter(v.chassis, config.chassis[v.chassis], sys_root))
+            driver=driver_adapter(v.chassis, config.chassis[v.chassis], sys_root),
+            peripherals=peripherals(v, config.chassis[v.chassis]))
         machine = cls(data)
     except Exception as e:                       # noqa: BLE001 -- read-only, with the reason
         return Detected(None, v, f"{cls.__qualname__} could not be built",

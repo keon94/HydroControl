@@ -30,5 +30,10 @@ class Sensor:
     """One hwmon channel the driver creates, and how to read it."""
     id: str                          # what a Reading is called: cpu_temp
     stem: str                        # the hwmon file stem: temp1 -> temp1_input
-    unit: str                        # "°C" or "RPM"
+    unit: str                        # "°C", "RPM" or "PWM"
     scale: int = 1                   # the raw value divided by this: millidegrees
+    file: str = ""                   # the file, when it isn't <stem>_input: pwm1
+
+    @property
+    def path(self) -> str:
+        return self.file or f"{self.stem}_input"

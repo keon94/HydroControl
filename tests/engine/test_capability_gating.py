@@ -17,16 +17,13 @@ from tests.engine.stub_machine import NoModes, StubMachine, detected
 
 
 class _Stub:
+    """Enough of Hardware for apply() and drift() without reading hardware."""
+
     def __init__(self, actual):
         self._actual = actual
-        self.ec = mock.MagicMock()
-        self.ec.quantize_power_limit.side_effect = lambda w, x: int(x)
 
     def read_state(self):
         return dict(self._actual)
-
-    def driver_bound(self):
-        return True
 
     def normalize(self, desired):
         return Hardware.normalize(self, desired)
@@ -53,16 +50,10 @@ class ModesTest(Pinned):
         self.m = self.pin(StubMachine())
 
     def test_apply_writes_only_the_mode(self):
-        stub = _Stub(ACTUAL)
-        with mock.patch.object(hardware.fancurve, "disable") as fd:
-            changes = Hardware.apply(stub, dict(G1_PROFILE, native_mode="fast"))
+        changes = Hardware.apply(_Stub(ACTUAL), dict(G1_PROFILE, native_mode="fast"))
         self.assertEqual([c.setting for c in changes], ["native_mode"])
         self.assertTrue(changes[0].ok)
         self.assertEqual(self.m.applied, ["fast"])
-        for name in ("set_custom_profile", "set_power_limit", "set_tcc_offset",
-                     "write", "update_bits"):
-            getattr(stub.ec, name).assert_not_called()
-        fd.assert_not_called()
 
     def test_the_current_mode_is_not_reapplied(self):
         self.assertEqual(Hardware.apply(_Stub(ACTUAL), {"native_mode": "even"}), [])
@@ -80,38 +71,16 @@ class ModesTest(Pinned):
         self.assertEqual(Hardware.apply(stub, dict(G1_PROFILE)), [])
         self.assertEqual(self.m.applied, [])
 
-    def test_driver_backed_settings_still_apply(self):
-        stub = _Stub({"fn_lock": False})
-        with mock.patch.object(hardware, "_write", return_value="") as w:
-            changes = Hardware.apply(stub, {"fn_lock": True, "cpu_pl1": 75})
-        self.assertEqual([c.setting for c in changes], ["fn_lock"])
-        w.assert_called_once()
-
     def test_g1_keys_are_not_drift(self):
         self.assertEqual(Hardware.drift(_Stub(ACTUAL), G1_PROFILE, ACTUAL), {})
 
     def test_read_state_reports_the_mode_and_nothing_g1(self):
-        hw = Hardware.__new__(Hardware)
-        hw.ec = mock.MagicMock()
-        with mock.patch.object(hardware.EC, "available",
-                               return_value=(True, "")), \
-             mock.patch.object(hardware.gpumode, "status", return_value={}), \
-             mock.patch.object(hardware.fancurve, "is_enabled",
-                               return_value=False), \
-             mock.patch.object(hardware.fancurve, "is_split",
-                               return_value=True), \
-             mock.patch.object(hardware.tcc, "applied") as applied:
-            hw.ec.get_power_limits.return_value = {
-                k: 0 for k in ("pl1_setting", "pl2_setting", "pl4_setting",
-                               "double_pl4", "pl1_live", "pl2_live",
-                               "pl4_live")}
-            state = Hardware.read_state(hw)
-        hw.ec.get_tcc_offset.assert_not_called()
-        hw.ec.custom_profile_enabled.assert_not_called()
-        applied.assert_not_called()
+        with mock.patch.object(hardware.gpumode, "status", return_value={}):
+            state = Hardware().read_state()
         self.assertEqual(state["native_mode"], "even")
-        for k in ("cpu_tcc_enable", "cpu_tcc_offset", "cpu_tcc_applied",
-                  "cpu_tjmax", "fan_boost", "custom_profile"):
+        for k in ("cpu_pl1", "cpu_tcc_enable", "cpu_tcc_offset", "cpu_tcc_applied",
+                  "cpu_tjmax", "fan_boost", "fan_mode", "custom_profile",
+                  "charge_cycles"):
             self.assertNotIn(k, state)
 
     def test_only_the_mode_is_supported(self):
@@ -133,53 +102,52 @@ class NoCapabilityTest(Pinned):
         self.assertEqual(Hardware.apply(_Stub(ACTUAL), {"native_mode": "fast"}), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class UnexposedAttributeTest(unittest.TestCase):
-    """The G2 driver entry claims no touchpad toggle, USB powershare or cTGP,
-    and the built-in profile sets all three. A missing attribute must be
-    neither a failed write on every apply nor drift that never clears."""
+    """The G2 driver entry claims no touchpad toggle or USB powershare, and
+    an older saved profile sets both. A missing attribute must be neither a
+    failed write on every apply nor drift that never clears. Driven through
+    a faked G2, so the class and the driver adapter run for real."""
+
+    PROFILE = {"fn_lock": True, "touchpad_toggle_enable": True,
+               "usb_powershare_high": False, "gpu_ctgp_offset": 0}
 
     def setUp(self):
-        import tempfile
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        for name in ("fn_lock", "super_key_enable", "ac_auto_boot"):
-            open(f"{self.tmp.name}/{name}", "w").close()
-        for p in (mock.patch.object(hardware, "PLATFORM", self.tmp.name),
-                  mock.patch.object(hardware.Hardware, "driver_bound",
-                                    return_value=True)):
-            p.start()
-            self.addCleanup(p.stop)
+        from tests.machines.fake_machine import FakeMachine
+        machine.pin(None)
+        self.addCleanup(machine.pin, machine.UNIDENTIFIED)
+        self.fake = FakeMachine(driver=True).start()
+        self.addCleanup(self.fake.stop)
 
-    def test_only_the_missing_ones(self):
-        self.assertEqual(hardware._unexposed_platform_keys(),
-                         {"touchpad_toggle_enable", "usb_powershare_high",
-                          "gpu_ctgp_offset"})
+    def test_only_what_the_driver_has_is_in_the_state(self):
+        state = Hardware().read_state()
+        self.assertIn("fn_lock", state)
+        for k in ("touchpad_toggle_enable", "usb_powershare_high", "gpu_ctgp_offset"):
+            self.assertNotIn(k, state)
 
     def test_apply_does_not_try_them(self):
-        stub = _Stub({"fn_lock": False, "touchpad_toggle_enable": None,
-                      "gpu_ctgp_offset": None})
-        with mock.patch.object(hardware, "_write", return_value="") as w:
-            changes = Hardware.apply(stub, {"fn_lock": True,
-                                            "touchpad_toggle_enable": True,
-                                            "gpu_ctgp_offset": 0})
-        self.assertEqual([c.setting for c in changes], ["fn_lock"])
-        w.assert_called_once()
+        changes = Hardware().apply(dict(self.PROFILE))
+        self.assertEqual([(c.setting, c.ok) for c in changes], [("fn_lock", True)])
+        with open(self.fake.sys_path("INOU0000:00/fn_lock")) as fh:
+            self.assertEqual(fh.read().strip(), "1")
 
     def test_they_are_not_drift(self):
-        actual = {"touchpad_toggle_enable": None, "gpu_ctgp_offset": None,
-                  "usb_powershare_high": None}
-        self.assertEqual(Hardware.drift(_Stub(actual),
-                                        {"touchpad_toggle_enable": True,
-                                         "gpu_ctgp_offset": 0,
-                                         "usb_powershare_high": False},
-                                        actual), {})
+        hw = Hardware()
+        self.assertEqual(list(hw.drift(dict(self.PROFILE), hw.read_state())),
+                         ["fn_lock"])
 
-    def test_an_unbound_driver_hides_nothing(self):
-        # apply() reports "module not loaded" once instead.
-        with mock.patch.object(hardware.Hardware, "driver_bound",
-                               return_value=False):
-            self.assertEqual(hardware._unexposed_platform_keys(), frozenset())
+    def test_an_unbound_driver_is_said_once(self):
+        import os
+        os.unlink(self.fake.sys_path("INOU0000:00/driver"))
+        changes = Hardware().apply(dict(self.PROFILE))
+        self.assertEqual(len(changes), 1)
+        self.assertFalse(changes[0].ok)
+        self.assertIn("fn_lock", changes[0].error)
+
+    def test_nothing_is_said_when_nothing_of_the_drivers_was_asked(self):
+        import os
+        os.unlink(self.fake.sys_path("INOU0000:00/driver"))
+        self.assertEqual(Hardware().apply({"gpu_ctgp_offset": 0}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

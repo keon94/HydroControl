@@ -25,7 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
-from hydroc.core.ec import EC, ECUnavailable      # noqa: E402
+from vendors.chassis.uniwill.ec import ECUnavailable, Transport as EC  # noqa: E402
 
 SINGLES = [
     (0x0740, "PROJECT_ID   (0x19 = HYDROC-16 G1, 0x1A = G2)", {}),

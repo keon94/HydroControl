@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Mapping
 
 if TYPE_CHECKING:
-    from vendors.protocols import DriverAdapter, MachineProtocol
+    from vendors.protocols import DockAdapter, DriverAdapter, LightbarAdapter, MachineProtocol
 
 
 # -- firmware ------------------------------------------------------------------
@@ -62,6 +62,7 @@ class Variant:
     data: dict = field(repr=False)               # the variant as written, patches included
     driver_file: str | None = None               # its file in patches/brands/, absolute
     driver_flags: frozenset | None = None        # the flags that file claims
+    family_data: dict = field(default_factory=dict, repr=False)  # the file outside its variants
 
     @property
     def name(self) -> str:
@@ -142,6 +143,84 @@ class Detected:
         return self.variant.name if self.variant is not None else "unidentified machine"
 
 
+# -- what a variant has besides its EC -----------------------------------------
+#
+# Devices the engine drives without a register in between: config/ says
+# which this variant has and what they enumerate as; the code that speaks
+# to each is in vendors/ (an adapter) or, for a library's device, the
+# engine's (hydroc.lighting.keyboard).
+
+@dataclass(frozen=True)
+class UsbId:
+    vendor: int
+    product: int
+
+    @classmethod
+    def of(cls, data: Mapping) -> UsbId:
+        """From a config/ entry: {vendor, product}."""
+        return cls(data["vendor"], data["product"])
+
+    def __str__(self) -> str:
+        return f"{self.vendor:04x}:{self.product:04x}"         # as lsusb prints it
+
+
+@dataclass(frozen=True)
+class KeyRow:
+    """One visual row of keys, as the keyboard's matrix has it."""
+    matrix_row: int
+    columns: tuple[int, ...]         # matrix columns, in the order the UI lists the keys
+    main: int = 0                    # how many of them are the main block; the rest are the numpad
+
+
+@dataclass(frozen=True)
+class KeyboardLayout:
+    function_row: KeyRow             # the UI's f<i> keys
+    rows: tuple[KeyRow, ...]         # the UI's m<row>_<i> and p<row>_<i>, number row first
+
+    @classmethod
+    def of(cls, data: Mapping) -> KeyboardLayout:
+        def row(r: Mapping) -> KeyRow:
+            return KeyRow(r["matrix_row"], tuple(r["columns"]), r.get("main", len(r["columns"])))
+        return cls(row(data["function_row"]), tuple(row(r) for r in data["rows"]))
+
+
+Rgb = tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class KeyboardSpec:
+    """A per-key RGB keyboard."""
+    controller: str                  # which code drives it: "ite8291" (ite8291r3-ctl)
+    usb: tuple[UsbId, ...]           # what it may enumerate as
+    layout: KeyboardLayout
+    white_balance: Mapping[Rgb, Rgb] = field(default_factory=dict)  # exact colours only
+
+    @classmethod
+    def of(cls, data: Mapping) -> KeyboardSpec:
+        def rgb(h: str) -> Rgb:
+            h = h.lstrip("#")
+            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+        return cls(data["controller"], tuple(UsbId.of(u) for u in data["usb"]),
+                   KeyboardLayout.of(data["layout"]),
+                   {rgb(w["request"]): rgb(w["send"]) for w in data.get("white_balance", [])})
+
+
+@dataclass(frozen=True)
+class PanelProfile:
+    """Where the panel's factory colour calibration is fetched from."""
+    url: str                         # the lookup name is appended
+    source: str                      # what the stored profile says it came from
+
+
+@dataclass(frozen=True)
+class Peripherals:
+    """Everything here may be absent: a variant has what config/ gives it."""
+    keyboard: KeyboardSpec | None = None
+    lightbar: LightbarAdapter | None = None
+    panel: PanelProfile | None = None
+    dock: DockAdapter | None = None
+
+
 # -- what a class is built from ------------------------------------------------
 
 @dataclass(frozen=True)
@@ -152,6 +231,7 @@ class VariantData:
     data: Mapping = field(repr=False)        # the variant, patch applied
     firmware: FirmwareStatus = FirmwareStatus("unverified", None)
     driver: DriverAdapter | None = None      # None: the chassis declares no driver
+    peripherals: Peripherals = Peripherals()
 
 
 # -- what capabilities return --------------------------------------------------
@@ -195,7 +275,29 @@ class ChargeMode:
 
 @dataclass(frozen=True)
 class Reading:
-    id: str                          # cpu_temp, gpu_temp, fan1, fan2
+    id: str                          # cpu_temp, gpu_temp, fan1, fan2, pwm1, pwm2
     label: str
-    unit: str                        # "°C" or "RPM"
+    unit: str                        # "°C", "RPM", or "PWM" (the raw duty, 0-255)
     value: float | None              # None: unreadable, which is not zero
+
+
+# -- what a driver adapter reports beyond the capabilities ---------------------
+
+@dataclass(frozen=True)
+class HealthCheck:
+    """One check of the driver's own, for the doctor: something only this
+    chassis's driver can be wrong about."""
+    name: str
+    ok: bool
+    detail: str
+    remedy: str | None = None        # for people, when not ok
+    reload_fixes: bool = False       # reloading the driver module restores it
+    needs_root: bool = False         # unknown, not failed, without root
+
+
+@dataclass(frozen=True)
+class InputKey:
+    """A key the driver reports on an input device, found by the device's
+    name: event numbers move between boots."""
+    device: str                      # the name in /proc/bus/input/devices
+    code: int                        # the key code: KEY_F14 is 184

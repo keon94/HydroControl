@@ -73,6 +73,28 @@ class Toggles(G2DriverTest):
         with self.assertRaises(Unsupported):
             g.set_toggle("usb_powershare_high", True)
 
+    def test_the_two_the_driver_refuses_together(self):
+        """ac_auto_boot and usb_powershare_high can't both be on: the adapter
+        says so before writing, rather than leaving the driver's EINVAL."""
+        self.m = FakeMachine().start()
+        self.addCleanup(self.m.stop)
+        self.m.bind_driver({"INOU0000:00/ac_auto_boot": "1",
+                            "INOU0000:00/usb_powershare_high": "0"})
+        g = loader.detect().machine
+        with self.assertRaises(MachineError) as cm:
+            g.set_toggle("usb_powershare_high", True)
+        self.assertIn("nothing was written", str(cm.exception))
+        self.assertEqual(self.read("INOU0000:00/usb_powershare_high"), "0")
+        g.set_toggle("ac_auto_boot", False)
+        g.set_toggle("usb_powershare_high", True)
+        self.assertEqual(self.read("INOU0000:00/usb_powershare_high"), "1")
+
+    def test_known_toggles_do_not_need_the_driver(self):
+        g = self.g2()
+        self.assertEqual(g.toggles() if g.supports("toggles") else [], [])
+        self.assertIn("usb_powershare_high",
+                      [t.id for t in g.data.driver.known_toggles()])
+
     def test_without_root(self):
         g = self.g2(driver=True)
         os.chmod(self.m.sys_path("INOU0000:00/fn_lock"), 0o444)
@@ -131,6 +153,45 @@ class Sensors(G2DriverTest):
         with open(self.m.sys_path("hwmon/hwmon7/fan2_input"), "w") as fh:
             fh.write("garbage\n")
         self.assertIsNone(g.sensors()[-1].value)
+
+
+class Duty(G2DriverTest):
+
+    def test_pwm_is_reported_raw(self):
+        self.m = FakeMachine().start()
+        self.addCleanup(self.m.stop)
+        files = {"hwmon/hwmon7/name": "uniwill", "hwmon/hwmon7/pwm1": "87",
+                 "hwmon/hwmon7/pwm2": "90"}
+        self.m.bind_driver(files)
+        g = loader.detect().machine
+        self.assertEqual([(r.id, r.unit, r.value) for r in g.sensors()],
+                         [("pwm1", "PWM", 87), ("pwm2", "PWM", 90)])
+
+
+class Engine(G2DriverTest):
+    """What the engine asks the driver for, beyond capabilities."""
+
+    def test_the_profile_button(self):
+        g = self.g2(driver=True)
+        key = g.data.driver.profile_button()
+        self.assertEqual((key.device, key.code), ("Uniwill WMI hotkeys", 184))
+
+    def test_health_reads_the_host_control_bit(self):
+        g = self.g2(driver=True)
+        [c] = g.data.driver.health()
+        self.assertTrue(c.ok)
+        self.assertFalse(c.reload_fixes)
+        self.assertEqual(self.m.ec_writes, [])
+
+    def test_health_says_when_the_ec_stopped_listening(self):
+        g = self.g2(driver=True, regs={0x0741: 0x00})
+        [c] = g.data.driver.health()
+        self.assertFalse(c.ok)
+        self.assertTrue(c.reload_fixes and c.needs_root)
+        self.assertIn("reload", c.remedy)
+
+    def test_no_health_without_the_driver(self):
+        self.assertEqual(self.g2().data.driver.health(), [])
 
 
 if __name__ == "__main__":

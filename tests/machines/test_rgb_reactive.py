@@ -1,20 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Reactive keyboard effects, and the EC bit they need.
+"""Reactive keyboard effects, and the keyboard's white balance.
 
 kbctrl has accepted a `reactive` flag since it was written and puts it in the
-keyboard packet. Two things were missing and neither was visible from the UI:
-`hydroc.lighting.rgb.apply_effect` did not pass the flag down at all, and nothing in
-either package ever wrote EC 0x0741 bit 3 -- ITE_KBD_EFFECT_REACTIVE, the bit
-that has the EC forward key presses to the keyboard controller.
-
-So the option existed, could be ticked, and did nothing. Control Center sets
-that bit for exactly four effects and clears it for the rest; all four Windows
-mode dumps read 0x0741 = 0x81, bit 3 clear.
-
-The register is shared with ENABLE_MANUAL_CTRL at bit 0, the master switch the
-kernel driver owns. Every write here is read-modify-write for that reason --
-clobbering bit 0 would stop the EC accepting host control at all, which is a
-far worse failure than a keyboard effect not reacting.
+keyboard packet, but `hydroc.lighting.rgb.apply_effect` did not pass it down.
+Reacting also needs the EC to forward key presses (the rgb_reactive
+capability), which no machine's class offers yet: nothing here touches the EC.
 """
 
 from tests import REPO_ROOT
@@ -23,6 +13,7 @@ import unittest
 from unittest import mock
 
 from hydroc.lighting import rgb
+from tests.machines import peripherals
 
 
 class FakeKeyboard:
@@ -46,30 +37,18 @@ class ReactiveTest(unittest.TestCase):
 
     def run_effect(self, name, reactive, fail=False):
         kb = FakeKeyboard(fail=fail)
-        bits = []
-        with mock.patch.object(rgb, "_keyboard", return_value=kb), \
-             mock.patch.object(rgb, "_set_reactive_bit",
-                               side_effect=lambda on: bits.append(on)):
+        with mock.patch.object(rgb, "_keyboard", return_value=kb):
             res = rgb.apply_effect(name, reactive=reactive)
-        return res, kb, bits
+        return res, kb
 
-    def test_a_reactive_effect_sets_the_bit(self):
-        res, kb, bits = self.run_effect("ripple", True)
+    def test_a_reactive_effect_reaches_the_keyboard_reactive(self):
+        res, kb = self.run_effect("ripple", True)
         self.assertTrue(res["reactive"])
-        self.assertEqual(bits, [True])
         self.assertTrue(kb.calls[0][1]["reactive"])
 
-    def test_a_non_reactive_effect_clears_the_bit(self):
-        """Control Center clears it too. Leaving it set forwards key presses
-        to a keyboard with no use for them."""
-        res, _kb, bits = self.run_effect("rainbow", False)
-        self.assertFalse(res["reactive"])
-        self.assertEqual(bits, [False])
-
     def test_asking_for_reactive_on_an_effect_without_it_is_not_silent(self):
-        res, kb, bits = self.run_effect("rainbow", True)
+        res, kb = self.run_effect("rainbow", True)
         self.assertFalse(res["reactive"])
-        self.assertEqual(bits, [False])
         self.assertIn("no reactive mode", res["note"])
         self.assertFalse(kb.calls[0][1]["reactive"])
 
@@ -77,63 +56,16 @@ class ReactiveTest(unittest.TestCase):
         self.assertEqual(rgb.REACTIVE_EFFECTS,
                          {"random", "ripple", "aurora", "fireworks"})
 
-    def test_a_failed_effect_leaves_the_ec_alone(self):
-        """Arming key forwarding for a pattern that is not running is worse
-        than doing nothing."""
-        res, _kb, bits = self.run_effect("ripple", True, fail=True)
+    def test_a_failed_effect_is_reported(self):
+        res, _kb = self.run_effect("ripple", True, fail=True)
         self.assertFalse(res["ok"])
-        self.assertEqual(bits, [])
+        self.assertIn("device busy", res["error"])
 
-    def test_the_flag_reaches_the_keyboard_packet(self):
-        """The half that was missing before the EC bit: apply_effect did not
-        pass `reactive` down, so kbctrl never saw it either."""
-        _res, kb, _bits = self.run_effect("aurora", True)
-        self.assertIn("reactive", kb.calls[0][1])
-
-
-class RegisterSafetyTest(unittest.TestCase):
-
-    def test_no_machine_has_it_yet_so_nothing_is_written(self):
-        """Not measured on the G2: the capability is no machine's, and the
-        bit is left as the firmware has it."""
-        import hydroc.core.ec as ec_mod
-        with mock.patch.object(ec_mod, "EC", side_effect=AssertionError("EC built")):
-            self.assertIsNone(rgb._set_reactive_bit(True))
-
-    def test_where_it_is_supported_it_is_a_read_modify_write_on_the_right_bit(self):
-        writes = []
-
-        class FakeEC:
-            _lock = None
-
-            def update_bits(self, addr, mask, value):
-                writes.append((addr, mask, value))
-
-        import hydroc.core.ec as ec_mod
-        from hydroc.core import machine
-        with mock.patch.object(ec_mod, "EC", FakeEC), \
-             mock.patch.object(machine, "supports", return_value=True):
-            rgb._set_reactive_bit(True)
-            rgb._set_reactive_bit(False)
-        self.assertEqual(writes, [(0x0741, 0x08, 0x08), (0x0741, 0x08, 0x00)])
-
-    def test_it_never_writes_the_whole_register(self):
-        """Bit 0 is ENABLE_MANUAL_CTRL and the kernel driver owns it."""
+    def test_the_engine_writes_no_ec_bit_for_it(self):
         import inspect
-        src = inspect.getsource(rgb._set_reactive_bit)
-        self.assertIn("update_bits", src)
-        self.assertNotIn(".write(", src)
-
-    def test_an_unavailable_ec_is_reported_not_raised(self):
-        with mock.patch.object(rgb, "_keyboard", return_value=FakeKeyboard()), \
-             mock.patch.object(rgb, "_set_reactive_bit", return_value="no acpi_call"):
-            res = rgb.apply_effect("ripple", reactive=True)
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["reactive_bit_error"], "no acpi_call")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        src = inspect.getsource(rgb)
+        self.assertNotIn("update_bits", src)
+        self.assertNotIn("0x0741", src)
 
 
 class ColourCorrectionTest(unittest.TestCase):
@@ -150,7 +82,16 @@ class ColourCorrectionTest(unittest.TestCase):
     to 0.49; orange leaves red at 1.00. The entries are tuned per colour for
     appearance rather than being a colorimetric transform, so anything not in
     the table has to pass through untouched -- which is what Windows does.
+
+    The table is config/'s (the keyboard's `white_balance`); these pin the
+    G2's entry and that the engine applies it exactly.
     """
+
+    def setUp(self):
+        p = peripherals.pinned()
+        p.start()
+        self.addCleanup(p.stop)
+        self.table = peripherals.of().keyboard.white_balance
 
     def test_white_is_the_one_that_matters(self):
         self.assertEqual(rgb.correct_rgb((0xFF, 0xFF, 0xFF)),
@@ -173,14 +114,14 @@ class ColourCorrectionTest(unittest.TestCase):
     def test_yellow_is_absent_rather_than_guessed(self):
         """Its blue byte was not recovered from the service. A guess would
         make yellow wrong in a new way while looking authoritative."""
-        self.assertNotIn((0xFF, 0xFF, 0x00), rgb.CHEAT_RGB)
+        self.assertNotIn((0xFF, 0xFF, 0x00), self.table)
 
     def test_the_table_is_not_a_uniform_transform(self):
         """Pinned because the obvious 'improvement' is to derive channel
         gains from the white point and apply them everywhere. The entries
         contradict that, so doing it would diverge from the hardware."""
-        w_in, w_out = (0xFF, 0xFF, 0xFF), rgb.CHEAT_RGB[(0xFF, 0xFF, 0xFF)]
-        o_in, o_out = (0xFF, 0xA5, 0x00), rgb.CHEAT_RGB[(0xFF, 0xA5, 0x00)]
+        w_in, w_out = (0xFF, 0xFF, 0xFF), self.table[(0xFF, 0xFF, 0xFF)]
+        o_in, o_out = (0xFF, 0xA5, 0x00), self.table[(0xFF, 0xA5, 0x00)]
         self.assertNotAlmostEqual(w_out[0] / w_in[0], o_out[0] / o_in[0],
                                   places=2)
 
@@ -255,3 +196,7 @@ class UIWiringTest(unittest.TestCase):
         ui = self._ui()
         i = ui.index('id="kbcorrect"')
         self.assertIn("white and orange only", ui[i:i + 600])
+
+
+if __name__ == "__main__":
+    unittest.main()

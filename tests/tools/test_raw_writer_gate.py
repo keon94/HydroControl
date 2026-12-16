@@ -1,6 +1,6 @@
-"""The scripts under tools/ that write the EC without hydroc.core.ec.
+"""The scripts under tools/ that write the EC without vendors.chassis.uniwill.ec.
 
-hydroc/core/ec.py refuses writes the current model does not allow. A script that
+vendors/chassis/uniwill/ec.py refuses writes the current model does not allow. A script that
 sends ECRW, WKBC or a WMI write through /proc/acpi/call itself goes around
 that check, and every such script under tools/ was written against the G1.
 These tests hold each of them to one rule: no write until the EC's project ID

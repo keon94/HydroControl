@@ -42,11 +42,11 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.core.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
+from tools.diagnostics.hydroc16_g1.g1.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.core.hardware import (                                    # noqa: E402
-    battery_int, battery_text, find_hwmon, read_int)
+from hydroc.core.hardware import battery_int, battery_text, read_int  # noqa: E402
+from tools.diagnostics.hydroc16_g1.g1.ec import find_hwmon             # noqa: E402
 
 REG_AP_OEM = 0x0741
 REG_MANUAL_FAN_CTRL = 0x0751

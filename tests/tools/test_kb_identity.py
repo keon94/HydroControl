@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Which keyboard panel this is, and whether the vendor's table applies.
 
-hydroc.lighting.rgb.CHEAT_RGB was read off Control Center for HIDKeyboard3 panels
+The keyboard's white_balance in config/ was read off Control Center for HIDKeyboard3 panels
 (type 21). The vendor picks that table by firmware version and uses a
 different one, or none, for other panels -- so applying it blind is as likely
 to make colours worse as better, which is what "white looks purplish after

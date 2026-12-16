@@ -1,12 +1,12 @@
 # Declarative vendors
 
-**Status:** proposed 2026-12-15. Steps 1 to 3 of the migration (below) are
-done: the schemas, the loader, the data, `loader.detect()` and the G2's class
-exist. The engine doesn't use them yet, except that `hydroc/core/ec.py` now takes
-its transport from `vendors/chassis/uniwill/ec.py`. Step 3b, the kernel
-driver built from `patches/` (see [The kernel driver](#the-kernel-driver)),
-was added and done 2026-12-16; DKMS building it at kernel install is
-emulated in tests but not yet run as root on the G2.
+**Status:** proposed 2026-12-15. Steps 1 to 5 of the migration (below) are
+done: the engine identifies the machine through `loader.detect()`, drives it
+through its class and the driver adapter, and imports nothing from vendors/
+but the loader, the protocols and the records. Step 3b, the kernel driver
+built from `patches/` (see [The kernel driver](#the-kernel-driver)), was
+added and done 2026-12-16; DKMS building it at kernel install is emulated
+in tests but not yet run as root on the G2.
 
 ## Why
 
@@ -65,6 +65,10 @@ vendors/
   generic/                  standards, not a vendor
     uefi.py                 UEFI variables
     models.py
+  components/               parts many makers fit: a protocol per controller,
+                            built from config/'s `peripherals:`
+    ite8233.py              the ITE 8233 light bar (hidraw feature reports)
+    models.py
   chassis/
     uniwill/
       ec.py                 EC transport: acpi_call, ECRR/ECRW, the 6 ms gap,
@@ -76,7 +80,8 @@ vendors/
       hydroc16/
         g2.py               @variant("eluktronics/hydroc-16/g2"); uses
                             chassis.uniwill and generic.uefi
-      lpp.py                later: the LPP dock is Eluktronics' own
+      lpp.py                the LPP dock's frames (a DockAdapter), from the
+                            family's `dock:`
 
 config/
   schema/
@@ -526,12 +531,11 @@ class G2(MachineProtocol):
 `ec.write(name, value)` resolves `name` through the merged `registers:` map
 and refuses anything that isn't `access: rw`. Writing by address is not
 offered to classes. This replaced `Model.ec_writable` and the check by
-model in `EC.write()` (step 4); `hydroc/core/ec.py`'s own `EC` now writes nothing. The transport underneath checks too: its allow-list is
-the addresses of the variant's `rw` registers, and a transport built without
-one is read-only. Diagnostic scripts keep a narrow raw route by address
-with their own allow-list, as `tmp/` probes do now, and `hydroc/core/ec.py`
-stays as a thin re-export for the scripts that import it until the
-migration ends.
+model in `EC.write()` (step 4). The transport underneath checks too: its
+allow-list is the addresses of the variant's `rw` registers, and a transport
+built without one is read-only. Diagnostic scripts keep a narrow raw route
+by address with their own allow-list, as `tmp/` probes do now. The engine
+has no EC object of its own (step 5).
 
 ## The kernel driver
 
@@ -644,7 +648,30 @@ if m is not None and m.supports("modes"):
   into the vendor class.
 - A test enforces that nothing under `hydroc/` imports anything under
   `vendors/` except `vendors.protocols`, `vendors.loader`, the records in
-  `vendors.models`, and `vendors.compat`.
+  `vendors.models`, and `vendors.compat`. It also fails on a vendor name, a
+  USB id or UUID string, or a hex number wider than a byte in the engine's
+  code: those belong in `config/` or `vendors/`.
+
+### Peripherals
+
+The devices beside the EC come from `config/` too, through
+`machine.peripherals()` (a `Peripherals` record on `VariantData`):
+
+| Field | From | What the engine gets |
+|---|---|---|
+| `keyboard` | the variant's `peripherals.keyboard` | a `KeyboardSpec`: USB ids, the matrix layout, the white-balance table. The ITE 8291 driver stays in the engine (`hydroc/lighting/keyboard.py`, from kbctrl) and is handed the spec |
+| `lightbar` | the variant's `peripherals.lightbar` | a `LightbarAdapter` from `vendors/components/` for its `controller` |
+| `panel` | the chassis's `panel_profile` | a `PanelProfile`: the ICC server's URL and what to call it |
+| `dock` | the family's `dock` | a `DockAdapter` from the brand's package (`vendors.brands.<brand>.dock()`) |
+
+A machine that `config/` has no entry for gets none of them, so its
+keyboard lighting, chin bar and dock are off. Before the machine is
+identified (the chin bar is restored at boot, maybe before acpi_call
+loads), `machine.peripherals()` falls back to the one variant its DMI
+strings name, unless that variant is refused.
+
+The modules a chassis needs besides its driver (acpi_call for Uniwill) are
+its driver block's `requires`, which the doctor checks.
 
 ## Later: accessories and new capabilities
 
@@ -656,10 +683,9 @@ Not built now; the design leaves room for them.
   amd-pstate, NVIDIA).
 - **Not everything is the laptop.** The LPP dock speaks Bluetooth LE, runs in
   its own process (`hydroc-lpp`) and needs `bleak`, which most machines
-  don't have. `protocols.py` gets a common device base with a machine
-  interface and a cooler interface; the dock becomes
-  `vendors/brands/eluktronics/lpp.py` with its data in the brand schema,
-  detected by its own process.
+  don't have. Its frames are `vendors/brands/eluktronics/lpp.py` and its
+  data the family's `dock:` (done); the link stays the engine's. A second
+  dock, or one shared between brands, would move to `vendors/components/`.
 
 ## Testing
 
@@ -696,13 +722,13 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    also checks the YAML says what today's code says, until the code goes
    (the G2's went in step 4, the G1's go in step 5).
 3. `vendors/`: `protocols.py`, `chassis/uniwill/ec.py` (today's `EC` class
-   moves here; `hydroc/core/ec.py` re-exports it), `generic/uefi.py`, and the
+   moves here; `hydroc/core/ec.py` re-exported it until step 5), `generic/uefi.py`, and the
    G2's class with modes and GPU mode. The Uniwill package also checks what
    its schema can't: one GPU mode per byte, and `fan_curves` naming modes.
    *Done.* As built: the transport moved as `Transport`, and `EC` is the
-   by-name view over it. `hydroc/core/ec.py` keeps a subclass of `Transport` with
-   today's guard by model and the G1's helpers, for step 4 and step 5 to
-   remove. `loader.detect()` also landed here (identify, resolve firmware,
+   by-name view over it. `hydroc/core/ec.py` kept a subclass of `Transport` with
+   the guard by model and the G1's helpers, which steps 4 and 5
+   removed. `loader.detect()` also landed here (identify, resolve firmware,
    check the classes, build one), so step 4 only has to call it.
 3b. The kernel driver from `patches/` (see above): the chassis `driver:`
    block, the patches tree, the brand-file checks in the loader, the
@@ -725,7 +751,27 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    register code in `fancurve.py`, `presets.py`'s values, power limits, the
    TCC offset and the EC part of `rgb.py`, and the G1 tests that drive them
    with stand-in ECs.
-   The generic concepts stay, as above.
+   The generic concepts stay, as above. *Done.* As built:
+   - `hydroc/core/ec.py`, `hydroc/cpu/tcc.py`, the fan-table register code
+     and the G1 mode sequence moved, frozen and read-only, to
+     `tools/diagnostics/hydroc16_g1/g1/` for the research scripts beside
+     it. `tests/machines/test_config.py` still checks the G1's YAML against
+     them.
+   - The fan-table validator is the EC's table format, so it went to
+     `vendors/chassis/uniwill/fancurve.py`. No machine has `fan_curve`, so
+     `/api/fan` reports it unsupported.
+   - `presets.py` reads a variant's `defaults.presets`, and offers them only
+     on a machine with `power_limits`, which none has. `modes.py` asks the
+     machine's class.
+   - What the engine read off the driver by path (the platform device's
+     attributes, hwmon by name, the module's name, the hotkey device, the
+     doctor's host-control check) is the driver adapter's: `toggles`,
+     `sensors`, `profile_button()` and `health()`. Unidentified, the engine
+     still reads through the adapter `config/` names by DMI
+     (`machine.driver()`), and writes nothing.
+   - `tests/engine/test_vendor_boundary.py` holds `hydroc/` to it: no
+     vendor import beyond the loader, the protocols, the records and
+     compat, and no vendor name or EC-window number in its code.
 
 6. The UI, split into `ui/web/{client,common,web,app}`:
    - `client/`: talking to the daemon: the API client, the token, and the

@@ -104,6 +104,87 @@ register `0x0727` bit 6. Without it, power-limit writes are accepted and
 silently ignored by the firmware. The profile LED beside the power button turns
 white when it's on.
 
+## Keyboard white balance
+
+`peripherals.keyboard.white_balance` in `config/brands/eluktronics/hydroc-16.yaml`
+is applied when the UI asks for it (`correct`). Where the table came from, and
+why it is used here when the Windows app doesn't use it for this keyboard:
+
+The Windows app runs requested colours through WKDColor.cheatRGB_* before
+sending them, for HIDKeyboard3-type panels. Read off the service:
+
+    white   FF FF FF  ->  7D FF B9      pinkish uncorrected
+    orange  FF A5 00  ->  FF 7D 00
+    red     FF 00 00  ->  FF 00 00      unchanged, so no entry
+    yellow  FF FF 00  ->  D2 FF ??      blue byte not recovered
+
+It is an exact-match lookup, not a transform, and the entries disagree with
+each other on purpose: white scales red to 0.49 while orange leaves red at
+1.00. So it cannot be extrapolated -- these are hand-tuned per colour for
+appearance, not a colorimetric correction. A colour that is not in the table
+goes through untouched, which is what Windows does too.
+
+Yellow is deliberately absent rather than guessed. Its blue byte was not
+recovered from the service, and inventing one would make yellow wrong in a
+new way while looking authoritative.
+
+The chin bar is a different device type and gets NO correction -- raw RGB,
+as we already send it. This applies to the keyboard only.
+
+**Why it is on here, though windows does not do it.**
+
+This panel is type 7: firmware 34.3.0.0 (Ver_High 0x22) with KBID at EC
+0x073C = 0x18. `HID_Set_Color_14H` is a switch on `m_ITE_KB_Type`, and the
+branches are:
+
+    5, 6             cheatRGB_2ndME
+    11, 12, 13, 14   cheatRGB_2p1ndME        MEZone_2p1ndSeries
+    17, 18, 19, 20   cheatRGB_2p2ndME        MEZone_2p2ndSeries
+    21, 22           cheatRGB_HIDKeyboard3   MEZone_3ndSeries    <- table below
+    2, 3             cheatRGB_4Zone
+    16 / 23 / 24     cheatRGB_HIDLightbar / _HIDLightbar2 / _HIDLightbar3
+    25               none                                        (the chin bar)
+    7, 8, 9, 10      none                    MEZone_3p1ndSeries
+
+The constructor defines MEZone_3p1ndSeries = {7, 8, 9, 10} and the
+dispatcher never tests it, so type 7 falls through to the default and goes
+out raw. The Windows app does not correct this keyboard.
+
+We do it anyway, because the two questions are different: what Windows
+sends, and what looks white. Raw FF FF FF reads pink on this panel. Striped
+A/B on the hardware -- rows of 7D FF B9 between rows of FF FF FF, same
+request, same brightness -- the corrected rows are visibly less pink. So
+Windows' white is pink here too; the Windows app simply does not fix it for
+this type. The table does, and it is the vendor's own measured data.
+
+**What it does not cover.**
+
+Two entries. Only exact FF FF FF and FF A5 00 change; everything else goes
+through untouched, so a near-white like F0 F0 F0 still reads pink. That is
+a real gap and not one to paper over with a derived gain: white scales red
+to 0.49, orange leaves red at 1.00, and the vendor leaves pure red alone
+(FF 00 00 -> FF 00 00). Any single set of channel gains contradicts at
+least one of those. These are hand-tuned per colour for appearance.
+
+Yellow is deliberately absent rather than guessed -- its blue byte was not
+recovered, and inventing one would make yellow wrong in a new way while
+looking authoritative.
+
+**Correction to an earlier note here.**
+
+This comment used to say white "read purplish with it applied, which is
+consistent with the wrong table", and defaulted the correction off on that
+basis. It had never been applied: the UI sent no `correct` key, so
+`payload.get("correct", False)` was the only path the request ever took.
+The judgement was made on uncorrected output, which is the thing the table
+fixes. The test ran afterwards and came out the other way.
+
+An earlier note also had the service choosing between tables by LED vendor
+(Liteon glossy / cloudy / CIE, Everlight), read from EC 0x073D, 0x0742 and
+0x078E. Those fields are declared and never read anywhere in GCUService:
+selection is `m_ITE_KB_Type` alone, and of the four bytes we dumped only
+0x073C decides anything. tools/kb_identity.py reports it.
+
 ## Traps
 
 **G1: iGPU-only can leave a machine with no desktop, recoverable only from the

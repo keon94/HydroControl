@@ -5,7 +5,7 @@ tools/diagnostics/hydroc16_g1/fan_curve.py -- read the EC fan tables, or load on
 
 WHAT THIS IS FOR
 
-Importing Control Center's own curve export, which `hydroc.fans.curve` does not
+Importing Control Center's own curve export, which `g1.fancurve` does not
 parse. Everything else here delegates to that module rather than touching the
 registers directly.
 
@@ -19,20 +19,20 @@ backwards:
 
 0x0F00 holds the RISE threshold and 0x0F10 the FALL. The vendor's own tables
 read 0x0F00 = 57 against 0x0F10 = 48, and 0x0F00[i] == 0x0F10[i+1] across the
-table. `hydroc.fans.curve` was fixed for this; so was `tools/ec_state_capture.py`.
+table. `g1.fancurve` was fixed for this; so was `tools/ec_state_capture.py`.
 This file was the third copy and was still writing inverted bands, which is
 the one direction that matters -- a fall threshold above the rise threshold
 makes the fan hunt.
 
 It also wrote raw tables with no validation, so a vendor JSON with a zero duty
 at temperature went straight to the hardware. Going through
-`hydroc.fans.curve.validate` first is the point of having that function.
+`g1.fancurve.validate` first is the point of having that function.
 
     sudo python3 tools/diagnostics/hydroc16_g1/fan_curve.py --read
     sudo python3 tools/diagnostics/hydroc16_g1/fan_curve.py --write curve.json [--dry-run]
 
 Writing tables does not touch the enable bit. Use the daemon, or
-`hydroc.fans.curve.apply_curves`, for populate-then-enable.
+`g1.fancurve.apply_curves`, for populate-then-enable.
 """
 
 from __future__ import annotations
@@ -44,8 +44,8 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.fans import curve as fc                                # noqa: E402
-from hydroc.core.ec import EC, ECUnavailable, ECWriteRejected         # noqa: E402
+from tools.diagnostics.hydroc16_g1.g1 import fancurve as fc                                # noqa: E402
+from tools.diagnostics.hydroc16_g1.g1.ec import EC, ECUnavailable, ECWriteRejected         # noqa: E402
 
 
 def load_vendor_json(path: str) -> dict[str, list[list[int]]]:

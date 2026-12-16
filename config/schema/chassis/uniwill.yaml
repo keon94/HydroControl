@@ -74,6 +74,16 @@ $defs:
                   driver uses kernel-internal APIs and source from another
                   kernel may not build.
                 enum: [kernel]
+          requires:
+            description: >
+              Other kernel modules the chassis needs loaded, by name: the
+              doctor checks each, and how to install it is the installer's.
+            type: array
+            uniqueItems: true
+            items:
+              description: One module's name.
+              type: string
+              pattern: "^[a-z0-9_-]+$"
           config:
             description: The Kconfig symbol the source's Makefile builds the module under; set to m.
             type: string
@@ -113,6 +123,11 @@ $defs:
                     type: integer
                     minimum: 0
                     maximum: 65535
+      panel_profile:
+        description: >
+          Where the panel's factory colour calibration is fetched from,
+          for every machine on the chassis.
+        $ref: "urn:hydrocontrol:schema:core#/$defs/panel_profile"
       name:
         description: The chassis's name, for people.
         type: string

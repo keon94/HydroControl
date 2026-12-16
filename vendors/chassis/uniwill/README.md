@@ -242,7 +242,7 @@ cause with more confidence than the evidence supported.
 #define UNIWILL_EC_DELAY_US	6000
 ```
 
-and calls `usleep_range(6000, 12000)` after **every** `ECRR` and `ECRW`. `hydroc/core/ec.py`
+and calls `usleep_range(6000, 12000)` after **every** `ECRR` and `ECRW`. `vendors/chassis/uniwill/ec.py`
 had no delay on reads at all. The EC services ACPI calls on the same firmware loop that
 runs fan control; back-to-back reads starve that loop and the fans stop until the
 traffic does. `EC._call` now enforces a 6 ms class-level minimum gap.

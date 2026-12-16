@@ -70,7 +70,7 @@ class AbsenceIsNotZeroTest(unittest.TestCase):
 
 
 class NoHandRolledHwmonDiscoveryTest(unittest.TestCase):
-    """find_hwmon() resolves by name over a SORTED glob. The copies in the
+    """hwmon is resolved by name over a SORTED glob. The copies in the
     probe scripts did not sort, so with more than one matching node the
     answer could differ between runs."""
 
@@ -93,13 +93,15 @@ class NoHandRolledHwmonDiscoveryTest(unittest.TestCase):
         bad = self.offenders()
         self.assertEqual(
             bad, [],
-            "use find_hwmon() from hydroc.core.hardware, which sorts: "
+            "resolve hwmon by name over a sorted glob: "
             + ", ".join(bad))
 
-    def test_the_package_helper_sorts(self):
+    def test_the_helpers_sort(self):
         import inspect
-        from hydroc.core import hardware
-        self.assertIn("sorted(", inspect.getsource(hardware.find_hwmon))
+        from tools.diagnostics.hydroc16_g1.g1 import ec
+        from vendors.chassis.uniwill.driver import Driver
+        self.assertIn("sorted(", inspect.getsource(ec.find_hwmon))
+        self.assertIn("sorted(", inspect.getsource(Driver._hwmon))
 
 
 class SeamsPreservedTest(unittest.TestCase):

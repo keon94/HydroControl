@@ -20,6 +20,10 @@ Both are tried and the first non-empty reply wins; a 404 is the Windows app's
 "Serial number is not recognized". It then calls WcsSetDefaultColorProfile,
 which on Linux is the desktop's business, not the daemon's.
 
+Where the server is, and what to call it, is config/'s (the chassis's
+`panel_profile`, as machine.peripherals().panel): a machine with none has no
+factory profile to fetch.
+
 The split follows from that. Fetching needs root, because product_serial is
 mode 0400, so the daemon fetches and stores the profile world-readable under
 STORE_DIR. *Using* it belongs to the user session -- Hyprland reads it from a
@@ -42,7 +46,6 @@ import time
 import urllib.error
 import urllib.request
 
-SERVER = "http://iccprofile.uniwill.com.tw/api/iccprofile/"
 DRM = "/sys/class/drm"
 NET = "/sys/class/net"
 SERIAL = "/sys/class/dmi/id/product_serial"
@@ -213,16 +216,17 @@ def _get(url: str, timeout: float) -> bytes | None:
         raise ColorProfileError(f"network error: {getattr(e, 'reason', e)}") from e
 
 
-def fetch(panel: str, serial: str | None, mac: str | None,
+def fetch(panel: str, serial: str | None, mac: str | None, url: str,
           timeout: float = 15.0, get=_get) -> tuple[str, bytes, dict]:
-    """(name that answered, profile bytes, header) or ColorProfileError."""
+    """(name that answered, profile bytes, header) or ColorProfileError.
+    `url` is the lookup URL, which each candidate name is appended to."""
     names = candidate_names(panel, serial, mac)
     if not names:
         raise ColorProfileError("no system serial number or wired MAC to look up "
                                 "(the serial needs root)")
     tried = []
     for name in names:
-        data = get(SERVER + name, timeout)
+        data = get(url + name, timeout)
         tried.append("serial" if serial and name.endswith("_" + serial) else "MAC")
         if not data:
             continue

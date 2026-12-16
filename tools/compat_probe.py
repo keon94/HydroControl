@@ -47,8 +47,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from hydroc.gpu import mode as gpumode         # noqa: E402
 from hydroc.core import machine  # noqa: E402
-from hydroc.core.ec import EC, ECUnavailable      # noqa: E402
-from hydroc.core.hardware import PLATFORM, Hardware, find_hwmon   # noqa: E402
+from vendors.chassis.uniwill.ec import ECUnavailable, Transport as EC  # noqa: E402
+from hydroc.core.hardware import Hardware           # noqa: E402
+from vendors.chassis.uniwill.driver import HWMON_NAME, PLATFORM  # noqa: E402
 
 # Identity and capability registers only. No tachos (0x0464/5, 0x046C/D) and
 # nothing in a range we have not already characterised.
@@ -158,10 +159,10 @@ def collect() -> dict:
     info["ec"] = {"reachable": True, "project_id": probe, "rom_id": rom,
                   "registers": regs}
 
-    # find_hwmon() rather than a local loop. This one had no break, so it
-    # kept the LAST match of an unsorted glob where the package takes the
-    # first of a sorted one -- a third answer to the same question.
-    info["uniwill_hwmon"] = find_hwmon()
+    # The first match of a sorted glob, as the driver adapter resolves it.
+    info["uniwill_hwmon"] = next(
+        (d for d in sorted(glob.glob("/sys/class/hwmon/hwmon*"))
+         if _name(d) == HWMON_NAME), None)
     # The driver symlink, not the directory: INOU0000:00 is created by ACPI
     # enumeration whether or not anything binds it, so the directory said
     # "bound" on a machine with no driver loaded. And which driver, since
@@ -169,13 +170,21 @@ def collect() -> dict:
     info["driver_bound"] = Hardware.driver_bound()
     try:
         info["driver"] = os.path.basename(
-            os.readlink(os.path.join(PLATFORM, "driver")))
+            os.readlink(os.path.join("/", PLATFORM, "driver")))
     except OSError:
         info["driver"] = None
     info["model"] = machine.summary()
     info["gpu_mode"] = _gpu_mode()
     return info
 
+
+
+def _name(hwmon: str) -> str | None:
+    try:
+        with open(os.path.join(hwmon, "name")) as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
 
 def _gpu_mode() -> dict:
     """The firmware GPU mode as the package reads it, for this model."""

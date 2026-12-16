@@ -5,7 +5,7 @@ Found by decompiling Control Center's own service, which is where the packet
 layout came from. HANDOFF.md asserted "no code path here has ever written
 flash" and that was wrong in two places:
 
-  lb_off()          1A 00 00 00 00 00 00 01   timeout off, SAVE
+  the bar's off()   1A 00 00 00 00 00 00 01   timeout off, SAVE
   probe "commit"    1A 00 01 04 00 00 00 01   idle timeout 4, SAVE
 
 The first ran on every chin-bar off. The second additionally persisted a
@@ -76,11 +76,11 @@ class NoFlashWriteTest(unittest.TestCase):
 
     def test_lb_off_still_turns_the_bar_off(self):
         """The fix flips one byte; it must not have dropped the packet."""
-        src = (ROOT / "hydroc" / "lighting" / "ite.py").read_text()
-        body = src.split("def lb_off(")[1].split("\ndef ")[0]
+        src = (ROOT / "vendors" / "components" / "ite8233.py").read_text()
+        body = src.split("    def off(")[1].split("\n    def ")[0]
         self.assertIn("0x1A", body)
         self.assertIn("0x12", body)
-        self.assertEqual(body.count("_lb_ctrl"), 1)
+        self.assertEqual(body.count("self.send"), 1)
 
 
 if __name__ == "__main__":

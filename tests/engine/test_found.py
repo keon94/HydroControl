@@ -54,11 +54,11 @@ class DifferencesTest(unittest.TestCase):
                                            {"charge_threshold": 80}), [])
 
     def test_readings_that_are_not_settings_are_ignored(self):
-        """custom_profile is bookkeeping. Reporting it every boot would teach
+        """A key in IGNORE is bookkeeping. Reporting it every boot would teach
         everyone to skip the whole record."""
-        self.assertEqual(
-            found.differences({"custom_profile": False},
-                              {"custom_profile": True}), [])
+        from unittest import mock
+        with mock.patch.object(found, "IGNORE", frozenset({"latch"})):
+            self.assertEqual(found.differences({"latch": False}, {"latch": True}), [])
 
     def test_curves_compare_by_value(self):
         a = [[45, 40, 25], [50, 45, 30]]

@@ -18,8 +18,12 @@ that is the whole failure mode, and nothing else degrades.
 
     sudo python3 -m hydroc.lpp.daemon
 
+What the dock advertises as and the frames it takes come from config/ and
+vendors/, as this machine's DockAdapter (machine.peripherals().dock); a
+machine with none in config/ has no dock to look for.
+
 Protocol credit: LibreLPP (https://github.com/Sebastian-Alexis/LibreLPP, MIT,
-Copyright (c) 2024 sra). See hydroc/lpp/protocol.py.
+Copyright (c) 2024 sra). See vendors/brands/eluktronics/lpp.py.
 """
 
 from __future__ import annotations
@@ -32,7 +36,9 @@ import subprocess
 import sys
 import time
 
-from hydroc.lpp import protocol as lpp
+from vendors.protocols import DockAdapter
+
+from hydroc.core import machine
 
 SOCKET_PATH = "/run/hydroc/lpp.sock"
 STATE_PATH = "/etc/hydroc/lpp.json"
@@ -46,7 +52,7 @@ def log(msg: str) -> None:
     print(f"lppd: {msg}", flush=True)
 
 
-class Dock:
+class DockLink:
     """The BLE link and the intent we want the dock to be in.
 
     The dock forgets its settings when it loses power, exactly like the EC
@@ -55,12 +61,13 @@ class Dock:
     the project draws between a saved profile and live hardware.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, proto: DockAdapter) -> None:
+        self.proto = proto
         self.client = None
         self.connected = False
         self.address: str | None = None
-        self.fan: int = 60
-        self.pump: str = "medium"
+        self.fan: int = proto.default_fan
+        self.pump: str = proto.default_pump
         self.last_error: str | None = None
         self.last_notification: str | None = None
         self.notifications: list[dict] = []      # ring buffer, newest last
@@ -79,12 +86,13 @@ class Dock:
         if isinstance(addr, str) and addr:
             self.address = addr
         if isinstance(saved.get("fan"), int):
-            self.fan = max(lpp.FAN_MIN, min(lpp.FAN_MAX, saved["fan"]))
+            lo, hi = self.proto.fan_range
+            self.fan = max(lo, min(hi, saved["fan"]))
         pump = saved.get("pump")
-        if pump in lpp.PUMP_MODES:
+        if pump in self.proto.pump_modes:
             self.pump = pump
-        elif pump in lpp.PUMP_MODES_REV:       # a raw code from an older file
-            self.pump = lpp.PUMP_MODES_REV[pump]
+        elif isinstance(pump, int) and self.proto.pump_mode_of(pump):   # a raw code from an older file
+            self.pump = self.proto.pump_mode_of(pump)
 
     def _save_state(self) -> None:
         try:
@@ -132,7 +140,7 @@ class Dock:
         if not self.connected or self.client is None:
             return False
         try:
-            await self.client.write_gatt_char(lpp.NUS_TX_UUID, frame, response=False)
+            await self.client.write_gatt_char(self.proto.tx_uuid, frame, response=False)
             return True
         except Exception as e:
             self.last_error = str(e)
@@ -182,7 +190,7 @@ class Dock:
         from bleak import BleakClient
         from bleak.backends.device import BLEDevice
         try:
-            dev = BLEDevice(address, lpp.DEVICE_NAME,
+            dev = BLEDevice(address, self.proto.name,
                             {"path": path, "props": {}})
             self.client = BleakClient(dev,
                                       disconnected_callback=self._on_disconnect)
@@ -226,8 +234,7 @@ class Dock:
             self.client = None
             return False
 
-    @staticmethod
-    def _known_addresses() -> list[str]:
+    def _known_addresses(self) -> list[str]:
         """Addresses BlueZ already knows about, newest listing first.
 
         Covers the case this daemon cannot otherwise reach: a dock that is
@@ -245,7 +252,7 @@ class Dock:
             for line in r.stdout.splitlines():
                 parts = line.split(maxsplit=2)
                 if len(parts) >= 3 and parts[0] == "Device" \
-                        and lpp.DEVICE_NAME.lower() in parts[2].lower():
+                        and self.proto.name.lower() in parts[2].lower():
                     if parts[1] not in out:
                         out.append(parts[1])
         return out
@@ -298,7 +305,7 @@ class Dock:
                 if want_mac and d.address.lower() == want_mac:
                     address = d.address
                     break
-                if not want_mac and d.name and lpp.DEVICE_NAME.lower() in d.name.lower():
+                if not want_mac and d.name and self.proto.name.lower() in d.name.lower():
                     address = d.address
                     break
 
@@ -309,7 +316,7 @@ class Dock:
                 cached = "known to BlueZ but not advertising" \
                     if self._known_addresses() else "not known to BlueZ at all"
                 self.last_error = (
-                    f"no BLE device named {lpp.DEVICE_NAME!r} is advertising "
+                    f"no BLE device named {self.proto.name!r} is advertising "
                     f"({cached}). The dock stops advertising once it has been "
                     "connected and idle -- POWER CYCLE THE DOCK to wake its "
                     "radio, then this will find it. Set HYDROC_LPP_MAC to "
@@ -327,7 +334,7 @@ class Dock:
         log(f"connected to {self.address}")
 
         try:
-            await self.client.start_notify(lpp.NUS_RX_UUID, self._on_notify)
+            await self.client.start_notify(self.proto.rx_uuid, self._on_notify)
         except Exception as e:
             log(f"notifications unavailable: {e}")     # not fatal
 
@@ -348,29 +355,29 @@ class Dock:
         `init_cmds[:-1]`, and that asymmetry is load-bearing, not an accident
         of how the loop was written.
         """
-        for frame in lpp.INIT_SEQUENCE:
+        for frame in self.proto.init_frames():
             await self.send(frame)
             await asyncio.sleep(0.1)
-        await self.send(lpp.INIT_TRAILER)
+        await self.send(self.proto.init_trailer())
         await asyncio.sleep(0.1)
 
         await asyncio.sleep(0.5)
 
-        for frame in lpp.INIT_SEQUENCE:          # no trailer this time
+        for frame in self.proto.init_frames():   # no trailer this time
             await self.send(frame)
             await asyncio.sleep(0.1)
 
     async def reapply(self) -> None:
         """Push saved intent back onto a dock that just came up blank."""
-        await self.send(lpp.fan_frame(self.fan))
+        await self.send(self.proto.fan_frame(self.fan))
         await asyncio.sleep(0.1)
-        await self.send(lpp.pump_frame(self.pump))
+        await self.send(self.proto.pump_frame(self.pump))
         log(f"re-applied fan {self.fan}%, pump {self.pump}")
 
     # -- operations --------------------------------------------------------
 
     async def set_fan(self, speed: int) -> bool:
-        frame = lpp.fan_frame(speed)           # raises ValueError if out of range
+        frame = self.proto.fan_frame(speed)           # raises ValueError if out of range
         ok = await self.send(frame)
         if ok:
             self.fan = int(speed)
@@ -378,7 +385,7 @@ class Dock:
         return ok
 
     async def set_pump(self, mode: str) -> bool:
-        frame = lpp.pump_frame(mode)
+        frame = self.proto.pump_frame(mode)
         ok = await self.send(frame)
         if ok:
             self.pump = mode
@@ -391,7 +398,7 @@ class Dock:
             "address": self.address,
             "fan": self.fan,
             "pump": self.pump,
-            "pump_modes": lpp.PUMP_ORDER,
+            "pump_modes": list(self.proto.pump_modes),
             "uptime": round(time.time() - self.connected_since, 1)
                       if self.connected_since else None,
             "last_error": self.last_error,
@@ -403,7 +410,7 @@ class Dock:
         }
 
 
-async def handle(dock: Dock, reader: asyncio.StreamReader,
+async def handle(dock: DockLink, reader: asyncio.StreamReader,
                  writer: asyncio.StreamWriter) -> None:
     try:
         line = await asyncio.wait_for(reader.readline(), timeout=5.0)
@@ -423,7 +430,7 @@ async def handle(dock: Dock, reader: asyncio.StreamReader,
         writer.close()
 
 
-async def dispatch(dock: Dock, req: dict) -> dict:
+async def dispatch(dock: DockLink, req: dict) -> dict:
     op = req.get("op")
 
     if op == "status":
@@ -458,7 +465,7 @@ async def dispatch(dock: Dock, req: dict) -> dict:
     return {"ok": False, "error": f"unknown op {op!r}"}
 
 
-async def keepalive(dock: Dock) -> None:
+async def keepalive(dock: DockLink) -> None:
     """Poll, and rebuild the link when it drops.
 
     The dock goes quiet rather than erroring when it wanders out of range, so
@@ -468,7 +475,7 @@ async def keepalive(dock: Dock) -> None:
     while True:
         if dock.connected:
             delay_idx = 0
-            await dock.send(lpp.status_frame())
+            await dock.send(dock.proto.status_frame())
             await asyncio.sleep(KEEPALIVE_SECONDS)
             continue
 
@@ -494,7 +501,12 @@ async def serve() -> int:
               file=sys.stderr)
         return 1
 
-    dock = Dock()
+    proto = machine.peripherals().dock
+    if proto is None:
+        print("lppd: this machine has no dock in config/ -- nothing to look for",
+              file=sys.stderr)
+        return 1
+    dock = DockLink(proto)
 
     os.makedirs(os.path.dirname(SOCKET_PATH), exist_ok=True)
     if os.path.exists(SOCKET_PATH):

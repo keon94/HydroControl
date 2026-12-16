@@ -5,7 +5,7 @@ import io
 import unittest
 from unittest import mock
 
-from hydroc.core import ec as ec_mod
+from vendors.chassis.uniwill import ec as ec_mod
 
 
 class ReplyTruncationTest(unittest.TestCase):
@@ -32,7 +32,7 @@ class ReplyTruncationTest(unittest.TestCase):
         the path for writing first -- on /proc/acpi/call that issues the
         call, but on an ordinary file it truncates the reply before the read.
         """
-        ec = ec_mod.EC("/dev/null")
+        ec = ec_mod.Transport("/dev/null")
         ec_mod.Transport._last_access = 0.0
 
         def fake_open(path, mode="r", *a, **k):
@@ -57,7 +57,7 @@ class ReplyTruncationTest(unittest.TestCase):
 
     def test_the_residue_case_now_parses_as_a_register(self):
         """The exact reply that broke a fan-table read on the hardware."""
-        ec = ec_mod.EC("/dev/null")
+        ec = ec_mod.Transport("/dev/null")
         ec_mod.Transport._last_access = 0.0
 
         def fake_open(path, mode="r", *a, **k):

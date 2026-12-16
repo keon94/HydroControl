@@ -2,6 +2,54 @@
 
 ## Unreleased
 
+### Hardware constants leave the engine
+
+- **Devices come from `config/`.** The keyboard's USB ids, key matrix and
+  white-balance table, the light bar's USB id, the panel-profile server and
+  the LPP dock's Bluetooth name, UUIDs and pump codes are config data,
+  validated by the schemas, and reach the engine as records through
+  `machine.peripherals()`.
+- **Protocols move to `vendors/`.** The ITE 8233 light bar is
+  `vendors/components/ite8233.py` (a `LightbarAdapter`); the LPP's frames are
+  `vendors/brands/eluktronics/lpp.py` (a `DockAdapter`). The engine keeps the
+  ITE 8291 keyboard driver (`hydroc/lighting/keyboard.py`, was `ite.py`) and
+  the dock's Bluetooth link.
+- **Lighting and the dock need the machine in `config/`.** On a machine
+  `config/` doesn't know, keyboard lighting, the chin bar and the dock report
+  that they are not configured instead of probing for the G1's ids.
+- **The battery and charger are found by type**, not as `BAT0`/`AC0`, and a
+  wireless mouse's battery is no longer a candidate.
+- **The doctor checks the modules the chassis declares** (`driver.requires`)
+  rather than acpi_call by name.
+- The boundary test now also rejects USB ids, UUIDs and hex numbers wider
+  than a byte in the engine's code.
+
+### The G1's code leaves the engine (migration step 5)
+
+- **The engine knows no vendor.** What it used to read off the Uniwill driver
+  by path (platform attributes, hwmon, the module name, the hotkey device,
+  the host-control check) now comes from the machine's driver adapter.
+  `hydroc/` imports only `vendors.loader`, `vendors.protocols`,
+  `vendors.models` and `vendors.compat`, and a test keeps vendor names and
+  EC register numbers out of its code.
+- **Fixed: the battery card's "Cycles" row.** It showed the G1's cycle
+  register decoded on whatever machine it ran on. It is blank until a
+  machine's class offers a real count.
+- **Gone from the engine:** the G1's mode sequence, power limits, TCC
+  offset, fan-table register code, the reactive-keyboard EC bit, and
+  `hydroc/core/ec.py`, `hydroc/cpu/` and `hydroc/fans/`. The register code
+  is kept, frozen and read-only, in `tools/diagnostics/hydroc16_g1/g1/` for
+  the research scripts; the fan-table validator is in
+  `vendors/chassis/uniwill/fancurve.py`.
+- **Presets** come from a variant's `defaults.presets` and are offered only
+  on a machine whose class sets power limits (none yet).
+- **Toggles the driver refuses together** (boot on AC and USB power share)
+  are refused by the adapter before anything is written.
+- **The doctor** asks the machine's driver for its checks and its module
+  name; on an unidentified machine it asks the driver `config/` names by DMI.
+- Saved profiles no longer get PL1/PL2/PL4, TCC, cTGP or toggle defaults:
+  a setting is stored once you set it.
+
 ### Docs: vendor-agnostic, with the hardware notes beside their code
 
 The engine's docs and comments no longer assume one maker or one chassis.

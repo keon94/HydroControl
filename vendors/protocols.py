@@ -38,8 +38,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, FirmwareStatus, GpuModes, Mode, Reading,
-                            Toggle, VariantData)
+from vendors.models import (ChargeMode, FirmwareStatus, GpuModes, HealthCheck, InputKey,
+                            Mode, Reading, Toggle, VariantData)
 
 
 class Unsupported(Exception):
@@ -155,6 +155,23 @@ class DriverAdapter(_Capabilities):
     def offers(self, capability: str) -> bool:
         """The driver has `capability` on this machine now."""
 
+    def health(self) -> list[HealthCheck]:
+        """Checks only this driver can fail, for the doctor. None by default."""
+        return []
+
+    def profile_button(self) -> InputKey | None:
+        """The key the profile button sends, or None without one."""
+        return None
+
+    def known_toggles(self) -> list[Toggle]:
+        """Every toggle this driver can provide, bound or not, so a saved
+        setting for one can be told apart from one nobody provides."""
+        return []
+
+    def requires(self) -> list[str]:
+        """Other kernel modules the chassis needs loaded, by name. None by default."""
+        return []
+
     def why_not(self, capability: str) -> str:
         if not self.bound():
             return (f"needs the {self.module} driver, which isn't bound "
@@ -164,6 +181,78 @@ class DriverAdapter(_Capabilities):
     @override
     def _unsupported(self, capability: str) -> Exception:
         return Unsupported(self.why_not(capability))
+
+
+class LightbarAdapter(ABC):
+    """A light bar: one colour, a few effects. Built by the loader from a
+    variant's `peripherals.lightbar`. Every write returns "" on success,
+    else why, for people: the bar reports nothing back to check."""
+
+    max_brightness: int = 100
+
+    @abstractmethod
+    def __str__(self) -> str:
+        """The device, for people: its controller and USB id."""
+
+    @abstractmethod
+    def present(self) -> bool:
+        """The device is there to be written."""
+
+    @abstractmethod
+    def modes(self) -> tuple[str, ...]:
+        """The effects it runs, by name; "off" is not one of them."""
+
+    @abstractmethod
+    def effect(self, mode: str, speed: int = 5, brightness: int = 100,
+               rgb: tuple[int, int, int] | None = None, direction: int = 0) -> str:
+        """Run an effect at `brightness` (0 is off), in `rgb` where the
+        effect takes a colour. `speed` runs 1 (fastest) to 10."""
+
+    @abstractmethod
+    def off(self) -> str:
+        """Turn it off."""
+
+
+class DockAdapter(ABC):
+    """A Bluetooth LE cooling dock, as the frames its protocol takes.
+    Built by the loader from a family's `dock`. Pure: the BLE link is the
+    engine's (hydroc.lpp.daemon)."""
+
+    name: str                        # what it advertises as, matched as a substring
+    tx_uuid: str                     # the characteristic frames are written to
+    rx_uuid: str                     # the one it notifies on
+    fan_range: tuple[int, int]       # percent
+    pump_modes: tuple[str, ...]      # lowest to highest
+    default_fan: int                 # what to ask for before anyone has
+    default_pump: str
+
+    @abstractmethod
+    def fan_frame(self, speed: int) -> bytes:
+        """The fan at `speed` percent; ValueError outside fan_range."""
+
+    @abstractmethod
+    def pump_frame(self, mode: str) -> bytes:
+        """The pump in `mode`, one of pump_modes; ValueError otherwise."""
+
+    @abstractmethod
+    def status_frame(self) -> bytes:
+        """A status poll, which also keeps the link up."""
+
+    @abstractmethod
+    def init_frames(self) -> tuple[bytes, ...]:
+        """What it needs before it takes anything else. Sent twice."""
+
+    def init_trailer(self) -> bytes:
+        """Sent once, after the first pass of init_frames. None by default."""
+        return b""
+
+    def pump_mode_of(self, code: int) -> str | None:
+        """A pump mode's name from its raw code (saved by older versions)."""
+        return None
+
+    def describe(self, frame: bytes) -> str:
+        """A frame, for logs."""
+        return frame.hex(" ")
 
 
 class MachineProtocol(_Capabilities):

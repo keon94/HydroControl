@@ -6,7 +6,7 @@ the tail of a longer previous one after the terminator. `rstrip("\\x00")`
 cannot see a null in the MIDDLE, so '0x3e\\x00alled' -- the remains of "not
 called" -- survives as the reply.
 
-hydroc/core/ec.py was fixed for it. Nine root probe scripts each carried their own
+vendors/chassis/uniwill/ec.py was fixed for it. Nine root probe scripts each carried their own
 copy of the read and each had it wrong the same way, so the project had one
 fixed reader and nine broken ones. Being diagnostics made that worse, not
 better: they are what gets run when something is already wrong, and a
@@ -22,7 +22,7 @@ import os
 import tokenize
 import unittest
 
-from hydroc.core.ec import parse_reply
+from vendors.chassis.uniwill.ec import parse_reply
 
 _ROOT = REPO_ROOT
 
@@ -97,7 +97,7 @@ class NoHandRolledReadersTest(unittest.TestCase):
         self.assertEqual(
             bad, [],
             "hand-rolled ACPI reply parsing is back; import parse_reply "
-            "from hydroc.core.ec instead: " + ", ".join(bad))
+            "from vendors.chassis.uniwill.ec instead: " + ", ".join(bad))
 
     def test_the_detector_can_actually_see_the_pattern(self):
         """A guard that cannot fail protects nothing."""
@@ -109,8 +109,8 @@ class NoHandRolledReadersTest(unittest.TestCase):
 
     def test_the_package_reader_goes_through_the_helper(self):
         import inspect
-        from hydroc.core import ec
-        self.assertIn("parse_reply", inspect.getsource(ec.EC._call))
+        from vendors.chassis.uniwill import ec
+        self.assertIn("parse_reply", inspect.getsource(ec.Transport._call))
 
 
 if __name__ == "__main__":

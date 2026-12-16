@@ -33,11 +33,12 @@ from __future__ import annotations
 import json
 import os
 
+from hydroc.lighting.keyboard import BRIGHTNESS_MAX as KEYBOARD_MAX
+
 MODES = ("keep", "dim", "off")
 KEY = "battery_lighting"
-DIM_KEYBOARD = 10          # of 50
+DIM_KEYBOARD = 10          # of KEYBOARD_MAX
 DIM_CHIN = 20              # percent
-KEYBOARD_MAX = 50
 FALLBACK_KEYBOARD = 25
 SUPPLIES = "/sys/class/power_supply"
 STATE_PATH = "/run/hydroc/battery-lighting.json"
@@ -89,10 +90,9 @@ class BatteryLighting:
     kbd_set(n)   -> None
     chin(profile)-> dict          re-send chin bar intent from a profile dict
 
-    The keyboard's brightness readback is not trusted outside 0..50. On the
-    development machine (048d:600b, in no released ite8291r3-ctl) it read 100
-    against a settable range of 0..50 -- another scale or another field, not
-    established. A reading out of range is treated as unknown, and the level
+    The keyboard's brightness readback is not trusted outside 0..KEYBOARD_MAX.
+    On the development machine it read 100 against a settable range of
+    0..50 -- another scale or another field, not established. A reading out of range is treated as unknown, and the level
     restored is the one last applied through HydroControl
     (`profile["kb_brightness"]`), else FALLBACK_KEYBOARD.
     """

@@ -29,7 +29,7 @@ Examples:
 | `driver_check.py` | Checks `patches/` against the stock kernel driver at a tag; fetches, never writes |
 | `ec_image_scan.py`, `ec_disasm.py`, `ifr_extract.py` | Offline: read firmware images, touch no hardware |
 
-All but one of these either only read or write through `hydroc.core.ec`, which
+All but one of these either only read or write through `vendors.chassis.uniwill.ec`, which
 refuses any write the identified model does not allow, or through a kernel
 driver's sysfs file.
 
@@ -48,7 +48,7 @@ Nothing in it ships. Read it as evidence of what was learnt, not as a toolbox.
 ## Raw EC writers
 
 Some scripts send `ECRW`, `WKBC` or a WMI write through `/proc/acpi/call`
-themselves, which goes around `hydroc.core.ec`'s model check. Every one of them was
+themselves, which goes around `vendors.chassis.uniwill.ec`'s model check. Every one of them was
 written against the G1. Each therefore carries `refuse_unless_g1()`, which
 reads the EC project ID at `0x0740` before the first write and exits unless it
 is `0x19`.

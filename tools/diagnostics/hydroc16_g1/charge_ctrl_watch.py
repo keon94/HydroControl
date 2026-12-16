@@ -25,7 +25,7 @@ Sampling is adaptive. vendors/chassis/uniwill/README.md, EC pacing: sustained EC
 reading the EC too hard has stopped the fans. The event of interest happens near
 the threshold, so this samples slowly when capacity is far away and quickly when
 it is close, instead of hammering the EC for hours to catch one moment. Every
-access is 6 ms paced, the same floor the driver and hydroc/core/ec.py enforce.
+access is 6 ms paced, the same floor the driver and vendors/chassis/uniwill/ec.py enforce.
 
     sudo python3 tools/diagnostics/hydroc16_g1/charge_ctrl_watch.py -o tools/diagnostics/hydroc16_g1/cycle.csv
     sudo python3 tools/diagnostics/hydroc16_g1/charge_ctrl_watch.py --set 80 -o tools/diagnostics/hydroc16_g1/cycle.csv
@@ -40,10 +40,10 @@ from datetime import datetime
 # One correct reader, not nine. Each of these scripts hand-rolled the
 # /proc/acpi/call read as fh.read().strip().rstrip("\x00"), which cannot see
 # a null in the MIDDLE of the buffer -- so a short reply followed by the tail
-# of a longer previous one came through as e.g. '0x3e\x00alled'. hydroc.core.ec
+# of a longer previous one came through as e.g. '0x3e\x00alled'. vendors.chassis.uniwill.ec
 # was fixed for this; these were the copies that were not.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.core.ec import parse_reply                                # noqa: E402
+from vendors.chassis.uniwill.ec import parse_reply                          # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 from hydroc.core.hardware import battery_int, battery_text      # noqa: E402
@@ -59,8 +59,8 @@ BAT = "/sys/class/power_supply/BAT0"
 PROFILE = {0: "HIGH_CAPACITY/LongHaul", 1: "BALANCED/Balanced", 2: "STATIONARY/Stationary"}
 
 # The OEM software sleeps up to 6 ms after every EC access and uniwill-acpi.c
-# emulates it; hydroc/core/ec.py enforces it class-wide. This script does not import
-# hydroc.core.ec, so it enforces the same floor itself. Without it, two back-to-back
+# emulates it; vendors/chassis/uniwill/ec.py enforces it class-wide. This script does not import
+# vendors.chassis.uniwill.ec, so it enforces the same floor itself. Without it, two back-to-back
 # reads per sample for several hours is exactly the traffic pattern the chassis notes blame
 # for stalling the fans.
 EC_DELAY = 0.006
@@ -92,7 +92,7 @@ def ec_read(addr):
 
 # --- G1 only ----------------------------------------------------------------
 # This script writes the EC directly, around the model write guard in
-# hydroc/core/ec.py. Every address and value in it was worked out on the HYDROC-16
+# vendors/chassis/uniwill/ec.py. Every address and value in it was worked out on the HYDROC-16
 # G1 (EC project ID 0x19); on any other machine the same address can be a
 # different register. So nothing is written until the EC says it is a G1.
 REG_PROJECT_ID = 0x0740

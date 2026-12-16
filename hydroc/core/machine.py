@@ -20,8 +20,8 @@ import threading
 import time
 
 from vendors import loader
-from vendors.models import Detected
-from vendors.protocols import CAPABILITY_METHODS, MachineProtocol
+from vendors.models import Detected, Peripherals
+from vendors.protocols import CAPABILITY_METHODS, DriverAdapter, MachineProtocol
 
 from hydroc.core.models import DmiVerdict
 
@@ -33,6 +33,8 @@ _lock = threading.Lock()
 _current: Detected | None = None
 _checked_at = 0.0
 _pinned: Detected | None = None
+_driver: tuple[DriverAdapter | None] | None = None     # (adapter,), once looked up
+_peripherals: Peripherals | None = None                # once looked up by DMI
 
 
 def current() -> Detected:
@@ -58,14 +60,76 @@ def supports(capability: str) -> bool:
     return m is not None and m.supports(capability)
 
 
+def driver() -> DriverAdapter | None:
+    """The chassis's kernel driver, as its adapter, or None.
+
+    The identified machine's when there is one. Otherwise the one config/
+    names for these DMI strings: the doctor and the daemon still need to
+    say "the driver isn't bound" on a machine that can't be identified
+    *because* the driver isn't bound, or acpi_call isn't loaded yet."""
+    global _driver
+    m = get()
+    if m is not None:
+        return m.data.driver
+    if _pinned is not None:
+        return None
+    if _driver is None:
+        _driver = (_driver_by_dmi(),)
+    return _driver[0]
+
+
+def _driver_by_dmi() -> DriverAdapter | None:
+    try:
+        config = loader.load()
+    except loader.ConfigError:
+        return None
+    found = loader.dmi_candidates(config, loader.read_dmi(loader.dmi_fields(config)))
+    chassis = {v.chassis for v in found}
+    if len(chassis) != 1:
+        return None
+    name = chassis.pop()
+    return loader.driver_adapter(name, config.chassis[name])
+
+
+def peripherals() -> Peripherals:
+    """The devices this machine has besides its EC (keyboard, light bar,
+    panel profile, dock), as config/ gives them.
+
+    The identified machine's when there is one. Otherwise the one variant
+    these DMI strings name, unless it's refused: the chin bar is restored
+    at boot, which may be before acpi_call loads and the chassis can be
+    read. Nothing at all for a machine config/ doesn't know."""
+    global _peripherals
+    m = get()
+    if m is not None:
+        return m.data.peripherals
+    if _pinned is not None:
+        return Peripherals()
+    if _peripherals is None:
+        _peripherals = _peripherals_by_dmi()
+    return _peripherals
+
+
+def _peripherals_by_dmi() -> Peripherals:
+    try:
+        config = loader.load()
+    except loader.ConfigError:
+        return Peripherals()
+    found = loader.dmi_candidates(config, loader.read_dmi(loader.dmi_fields(config)))
+    if len(found) != 1 or found[0].refused:
+        return Peripherals()
+    v = found[0]
+    return loader.peripherals(v, config.chassis[v.chassis])
+
+
 def pin(detected: Detected | MachineProtocol | None) -> None:
     """Fix the answer for this process, for tests that must not depend on
     the machine they run on. A bare machine object is wrapped; None returns
     to detection."""
-    global _pinned, _current, _checked_at
+    global _pinned, _current, _checked_at, _driver, _peripherals
     if isinstance(detected, MachineProtocol):
         detected = Detected(detected, None, "pinned by a test")
-    _pinned, _current, _checked_at = detected, None, 0.0
+    _pinned, _current, _checked_at, _driver, _peripherals = detected, None, 0.0, None, None
 
 
 UNIDENTIFIED = Detected(None, None, "pinned unidentified by a test")

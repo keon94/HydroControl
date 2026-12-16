@@ -2,14 +2,15 @@
 """
 hydroc.performance.button — the profile button, delivered as an input event.
 
-The platform driver turns the profile button into KEY_F14 on its hotkeys
-input device (DEVICE_NAME). On the machines measured that is the only trace
-the button leaves: no EC register changes and no LED moves. Being the thing
-that listens for it is what makes the button work at all.
+The chassis's kernel driver turns the profile button into a key on one of
+its input devices, which the driver's adapter names (`profile_button()`). On
+the machines measured that is the only trace the button leaves: no EC
+register changes and no LED moves. Being the thing that listens for it is
+what makes the button work at all.
 
 Runs as a daemon thread inside `hydroc.server`. It reads evdev directly rather
 than going through the desktop, so it works on a headless login and does not
-care whether anything else has grabbed F14.
+care whether anything else has grabbed the key.
 """
 
 from __future__ import annotations
@@ -18,18 +19,17 @@ import os
 import struct
 import threading
 
+from hydroc.core import machine
 from vendors.compat import override
-
-DEVICE_NAME = "Uniwill WMI hotkeys"
+from vendors.models import InputKey
 
 EVENT_FORMAT = "llHHi"                       # struct input_event
 EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
 EV_KEY = 0x01
-KEY_F14 = 184
 KEY_PRESS = 1
 
 
-def find_device(name: str = DEVICE_NAME) -> str | None:
+def find_device(name: str) -> str | None:
     """Resolve the evdev node by NAME. event numbers move between boots."""
     try:
         with open("/proc/bus/input/devices") as fh:
@@ -51,7 +51,7 @@ class ProfileButton(threading.Thread):
     """Calls `on_press()` every time the profile button is pressed.
 
     A missing device is not an error worth crashing over -- the button only
-    emits KEY_F14 when the BIOS has it set to performance modes rather than fan
+    emits its key when the BIOS has it set to performance modes rather than fan
     profiles, and plenty of machines will never see one. The thread reports why
     it is idle through `status()` so the UI can say so instead of silently
     offering a control that cannot work.
@@ -75,10 +75,15 @@ class ProfileButton(threading.Thread):
 
     @override
     def run(self) -> None:
-        self._path = find_device()
+        drv = machine.driver()
+        key: InputKey | None = drv.profile_button() if drv is not None else None
+        if key is None:
+            self._error = "this machine's driver reports no profile button"
+            return
+        self._path = find_device(key.device)
         if not self._path:
-            self._error = (f'input device "{DEVICE_NAME}" not found -- is '
-                           "uniwill-laptop loaded?")
+            self._error = (f'input device "{key.device}" not found -- is '
+                           f"{drv.module} loaded?")
             return
         try:
             fh = open(self._path, "rb")
@@ -97,7 +102,7 @@ class ProfileButton(threading.Thread):
                     self._error = "input device closed"
                     return
                 _, _, etype, code, value = struct.unpack(EVENT_FORMAT, data)
-                if etype != EV_KEY or code != KEY_F14 or value != KEY_PRESS:
+                if etype != EV_KEY or code != key.code or value != KEY_PRESS:
                     continue
                 self._presses += 1
                 try:

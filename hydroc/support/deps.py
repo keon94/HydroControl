@@ -52,12 +52,12 @@ DEPS: dict[str, Dep] = {
     ),
     "ite8291r3-ctl": Dep(
         label="ite8291r3-ctl (keyboard RGB)",
-        # Ask hydroc.lighting.ite itself rather than guessing at a path: it decides
+        # Ask hydroc.lighting.keyboard itself rather than guessing at a path: it decides
         # where root may import from, and a check that reimplemented that
         # search would drift out of agreement with the daemon.
         probe=("import sys;"
                f"sys.path.insert(0, {_ROOT!r});"
-               "import hydroc.lighting.ite as h;"
+               "import hydroc.lighting.keyboard as h;"
                "sys.stdout.write(h.ite_version() if h.HAS_ITE else '');"
                "sys.exit(0 if h.HAS_ITE else 1)"),
         remedy=("Keyboard RGB only. Install it globally, for root:\n"

@@ -23,7 +23,7 @@ from typing import Mapping
 
 from vendors.chassis.uniwill.models import DmiMatch, MachineFile, Sensor
 from vendors.compat import override
-from vendors.models import ChargeMode, Reading, RegisterSet, Toggle
+from vendors.models import ChargeMode, HealthCheck, InputKey, Reading, RegisterSet, Toggle
 from vendors.protocols import DriverAdapter, MachineError, Unsupported
 
 # -- the machine files ---------------------------------------------------------
@@ -113,6 +113,7 @@ def problems(machine: MachineFile, driver: Mapping, variant: Mapping,
 PLATFORM = "sys/bus/platform/devices/INOU0000:00"
 BATTERY = "sys/class/power_supply/BAT0"
 HWMON = "sys/class/hwmon"
+HWMON_NAME = "uniwill"                  # the driver's hwmon device
 
 # The platform attributes, as toggles. The ids are the attribute names, which
 # saved profiles already use. The driver creates each only when the machine's
@@ -127,7 +128,10 @@ TOGGLES = (
            "USB ports charge devices while the machine is off."),
 )
 
-# The kernel's charge_types tokens, as Control Center names them. From
+# The driver refuses both of these on at once.
+EXCLUSIVE = ("ac_auto_boot", "usb_powershare_high")
+
+# The kernel's charge_types tokens, as the Windows app names them. From
 # tuxedo-drivers: EC 0 = high capacity, 1 = balanced, 2 = stationary. The
 # kernel's names mislead: Long_Life is "Balanced", not "Long haul".
 CHARGE_MODES = {
@@ -136,8 +140,19 @@ CHARGE_MODES = {
     "Trickle": ChargeMode("stationary", "Stationary", "For a machine that stays plugged in."),
 }
 
+# The driver labels the fans Main and Secondary; on the machines measured fan
+# 1 cools the CPU and fan 2 the GPU. pwm<n> is the duty the EC is driving.
 SENSORS = (Sensor("cpu_temp", "temp1", "°C", 1000), Sensor("gpu_temp", "temp2", "°C", 1000),
-           Sensor("fan1", "fan1", "RPM"), Sensor("fan2", "fan2", "RPM"))
+           Sensor("fan1", "fan1", "RPM"), Sensor("fan2", "fan2", "RPM"),
+           Sensor("pwm1", "pwm1", "PWM", file="pwm1"), Sensor("pwm2", "pwm2", "PWM", file="pwm2"))
+
+# The profile button: KEY_F14 on the driver's WMI hotkeys device.
+PROFILE_BUTTON = InputKey("Uniwill WMI hotkeys", 184)
+
+# The EC's "host software is in control" switch: 0x0741 bit 0. The driver
+# sets it when it loads and clears it when it unloads; with it clear the EC
+# accepts writes and ignores them (README.md, "0x0741 bit 0").
+HOST_CONTROL, HOST_CONTROL_BIT = 0x0741, 0x01
 
 
 def _read(path: str) -> str | None:
@@ -156,6 +171,7 @@ class Driver(DriverAdapter):
     def __init__(self, block: Mapping, root: str = "/"):
         super().__init__(block["module"])
         self.root = root
+        self._requires = tuple(block.get("requires", ()))
 
     def _path(self, *parts: str) -> str:
         return os.path.join(self.root, *parts)
@@ -202,6 +218,14 @@ class Driver(DriverAdapter):
     # -- toggles -------------------------------------------------------------
 
     @override
+    def requires(self) -> list[str]:
+        return list(self._requires)
+
+    @override
+    def known_toggles(self) -> list[Toggle]:
+        return list(TOGGLES)
+
+    @override
     def toggles(self) -> list[Toggle]:
         if not self.bound():
             return []
@@ -220,7 +244,13 @@ class Driver(DriverAdapter):
 
     @override
     def set_toggle(self, toggle: str, on: bool) -> None:
-        self._write(self._toggle_path(toggle), "1" if on else "0")
+        path = self._toggle_path(toggle)
+        if on and toggle in EXCLUSIVE:
+            other = next(t for t in EXCLUSIVE if t != toggle)
+            if other in {t.id for t in self.toggles()} and self.toggle(other):
+                raise MachineError(f"{toggle} and {other} can't both be on; "
+                                   f"nothing was written")
+        self._write(path, "1" if on else "0")
         if self.toggle(toggle) is not on:
             raise MachineError(f"{toggle} was written {int(on)} but doesn't read back so")
 
@@ -278,7 +308,7 @@ class Driver(DriverAdapter):
     def _hwmon(self) -> str | None:
         # The index is probe order; the name is the driver's.
         for d in sorted(glob.glob(self._path(HWMON, "hwmon*"))):
-            if _read(os.path.join(d, "name")) == "uniwill":
+            if _read(os.path.join(d, "name")) == HWMON_NAME:
                 return d
         return None
 
@@ -288,8 +318,8 @@ class Driver(DriverAdapter):
         h = self._hwmon()
         out = []
         for s in SENSORS:
-            raw = _read(os.path.join(h, f"{s.stem}_input"))
-            if raw is None and not os.path.exists(os.path.join(h, f"{s.stem}_input")):
+            raw = _read(os.path.join(h, s.path))
+            if raw is None and not os.path.exists(os.path.join(h, s.path)):
                 continue                         # the descriptor doesn't claim it
             label = _read(os.path.join(h, f"{s.stem}_label")) or s.id
             try:
@@ -298,3 +328,32 @@ class Driver(DriverAdapter):
                 value = None
             out.append(Reading(s.id, label, s.unit, value))
         return out
+
+    # -- beyond the capabilities ---------------------------------------------
+
+    @override
+    def profile_button(self) -> InputKey | None:
+        return PROFILE_BUTTON
+
+    @override
+    def health(self) -> list[HealthCheck]:
+        """Is the EC accepting host control? With the bit clear, every write
+        reads as accepted and nothing takes effect, and nothing else shows
+        it. Needs root and acpi_call; without them it's not asked."""
+        if not self.bound() or os.geteuid() != 0:
+            return []
+        from vendors.chassis.uniwill.ec import Transport
+        if not Transport.available()[0]:
+            return []
+        try:
+            live = bool(Transport().read(HOST_CONTROL) & HOST_CONTROL_BIT)
+        except Exception:                   # noqa: BLE001 -- a check, never fatal
+            return []
+        return [HealthCheck(
+            "EC accepting host control", live,
+            f"0x{HOST_CONTROL:04X} bit 0 {'set' if live else 'CLEAR'}",
+            None if live else
+            "The EC is ignoring everything this app writes: writes are accepted "
+            f"and silently discarded. The {self.module} driver sets this bit when "
+            "it loads and clears it when it unloads, so a module reload restores it.",
+            reload_fixes=not live, needs_root=True)]

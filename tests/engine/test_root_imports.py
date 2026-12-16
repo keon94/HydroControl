@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Root runs only code root alone can change.
 
-Two ways this failed. kbctrl.hardware (now hydroc.lighting.ite) put every home's ~/.local site-packages
+Two ways this failed. kbctrl.hardware (now hydroc.lighting.keyboard) put every home's ~/.local site-packages
 and pipx venv at the front of sys.path, inside a daemon running as root, so a
 file any account dropped there ran as root. And the desktop window handed
 pkexec the checkout's own install.sh and package, so whatever could edit the
@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.lighting import ite as kb
+from hydroc.lighting import keyboard as kb
 from hydroc.security import trust
 
 try:

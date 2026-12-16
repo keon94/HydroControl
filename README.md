@@ -270,7 +270,7 @@ list, not from a single palette slot, which is why it is driven that way.
 
 The probe that established this (`lb_mode_probe.py`, with a `--variants` pass
 for modes that misbehaved) was retired once the protocol moved into
-`hydroc/lighting/ite.py`. It is in git history if you want to re-run it on another
+`vendors/components/ite8233.py`. It is in git history if you want to re-run it on another
 machine; a bar that disagrees with the table above would be a firmware
 difference worth reporting.
 

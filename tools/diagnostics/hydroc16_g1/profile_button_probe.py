@@ -36,7 +36,7 @@ import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.core.ec import EC, ECUnavailable      # noqa: E402
+from tools.diagnostics.hydroc16_g1.g1.ec import EC, ECUnavailable      # noqa: E402
 
 # 0x0727 is the prime suspect, and 0x07A5 is the other one: tools/ec_dump.py already
 # labels it "OEM_3 <-- FAN_QUIET/OVERBOOST/HIGH_POWER", which is both candidate
@@ -95,7 +95,7 @@ def fan_snapshot() -> dict:
     register, but it cannot hide the fans themselves. If these move when the
     button is pressed, the setting is real even when no register shows it.
     """
-    from hydroc.core.hardware import find_hwmon
+    from tools.diagnostics.hydroc16_g1.g1.ec import find_hwmon
     h = find_hwmon()
     if not h:
         return {}

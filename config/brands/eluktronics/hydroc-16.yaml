@@ -12,6 +12,22 @@ description: >
   different things (0x0786 is the G1's TCC offset and a fan PWM default on
   the G2). Each variant's registers are its own, measured on it.
 
+# The LPP (Liquid Propulsion Package): the family's liquid-cooling dock. It
+# speaks Bluetooth LE, so nothing on the laptop reaches it; the frames are in
+# vendors/brands/eluktronics/lpp.py. Credit: LibreLPP established all of this.
+dock:
+  ble:
+    name: CoolingSystem               # the Windows app's full name is "CoolingSystem LCT21001"
+    tx: 6e400002-b5a3-f393-e0a9-e50e24dcca9e    # Nordic UART Service, write
+    rx: 6e400003-b5a3-f393-e0a9-e50e24dcca9e    # and notify
+  # Lowest to highest. The codes are NOT in speed order (0 is High): the dock
+  # takes any byte without complaint, so a code read as a scale mis-drives it.
+  pump_modes:
+    - { name: low,    code: 2 }
+    - { name: medium, code: 3 }
+    - { name: high,   code: 0 }
+    - { name: max,    code: 1 }
+
 variants:
 
   g1:
@@ -193,6 +209,39 @@ variants:
                 [ 77,  75,  75], [ 80,  78,  80], [255,  81,  90], [255, 255,  90],
                 [255, 255,  90], [255, 255,  90], [255, 255,  90], [255, 255,  90]]
 
+    # Measured on the G1; the G2 has the same two controllers (048d:600b and
+    # 048d:7001, seen on one 2026-12-16) and shares this block below.
+    peripherals: &peripherals
+      keyboard:
+        controller: ite8291
+        usb:                          # in no released ite8291r3-ctl's own list
+          - { vendor: 0x048D, product: 0x600B }
+        # Matrix row 0 is the BOTTOM row, and the columns are sparse where wide
+        # keys leave gaps. Read off the keyboard by lighting each cell in turn
+        # (tools/diagnostics/hydroc16_g1/kb_matrix_sweep.py).
+        layout:
+          function_row: { matrix_row: 5, columns: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] }
+          rows:
+            - { matrix_row: 4, main: 14, columns: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18] }
+            - { matrix_row: 3, main: 14, columns: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] }
+            - { matrix_row: 2, main: 13, columns: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17] }
+            - { matrix_row: 1, main: 12, columns: [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18] }
+            # the down arrow is at column 18, after the right arrow at 15
+            - { matrix_row: 0, main: 11, columns: [0, 2, 3, 4, 7, 10, 12, 13, 14, 18, 15, 16, 17] }
+        # The Windows service's cheatRGB_HIDKeyboard3 table, read off the
+        # service. Windows doesn't apply it to this keyboard's type (7), but raw
+        # white reads pink on the panel and these rows, striped A/B against raw
+        # on the hardware, read less pink. Red (FF 00 00) is unchanged, so it
+        # has no entry; yellow's blue byte wasn't recovered, so it has none
+        # either rather than a guessed one. (vendors/brands/eluktronics/README.md has the
+        # whole story.)
+        white_balance:
+          - { request: "#FFFFFF", send: "#7DFFB9" }
+          - { request: "#FFA500", send: "#FF7D00" }
+      lightbar:                       # the chin bar
+        controller: ite8233
+        usb: { vendor: 0x048D, product: 0x7001 }
+
   g2:
     name: HYDROC-16 G2
     cpu: amd                          # Ryzen 9 9955HX3D, RTX 5090
@@ -281,3 +330,5 @@ variants:
 
     # No defaults: power limits and fan tables have not been measured on a G2.
     # No patches: only the base firmware has been measured.
+
+    peripherals: *peripherals         # the G1's: the same controllers, not swept again here

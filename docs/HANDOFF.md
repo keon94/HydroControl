@@ -102,17 +102,18 @@ sometimes" bug.
 hydroc/            the engine: knows no machine, asks vendors/ for capabilities
   cli.py           doctor / status / apply
   server.py        loopback HTTP API, and serves ui/web
-  core/            which machine this is, the settings surface (hardware.py), EC access
+  core/            which machine this is, the settings surface (hardware.py)
   performance/     the firmware's own modes, presets, the profile button
-  cpu/ gpu/ fans/  one package per feature the user sees ...
-  battery/ lighting/ keyboard/ display/ lpp/
+  gpu/ battery/    one package per feature the user sees ...
+  lighting/ keyboard/ display/ lpp/
   security/        the API token and trusted paths
   support/         dependency probes, kernel module checks
 ui/
   web/             the app: index.html, no build step
   app/             GTK4 + WebKitGTK window (python -m ui.app), shell plugins
 vendors/           the loader (config/ -> a class per variant), protocols,
-                   generic/ transports, chassis/<chassis>/, brands/<brand>/
+                   generic/ transports, components/ (parts many makers fit),
+                   chassis/<chassis>/, brands/<brand>/
 config/            schemas and machine data, YAML (see config/brands/README.md)
 docs/              DESIGN · HANDOFF (this file) · CHANGELOG · design documents
 install/           make check / install / repair, per distribution; systemd/ units
@@ -227,7 +228,8 @@ and working. DESIGN.md §4.3.
 
 **`ite8291r3-ctl` changed its API between 0.3 and 0.4** (`usb_channel` removed,
 `get()` re-signatured). `_ite_handle` picks by capability probe. `0x600B` is in
-no released version's `PRODUCT_IDS`, so `hydroc/lighting/ite.py` owns its own list.
+no released version's `PRODUCT_IDS`, so `hydroc/lighting/keyboard.py` opens the
+keyboard by the ids in config/ (`peripherals.keyboard.usb`), never the library's list.
 
 **A cached BLE address is not a reachable device.** `bluetoothctl devices` keeps
 entries long after a peripheral goes silent. The LPP dock stops advertising once

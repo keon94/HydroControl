@@ -18,6 +18,14 @@ ec:
 identity:
   project_id: 0x0740                  # read-only, one byte per model
 
+# Each unit's panel is measured at the factory, and the ICC profile is kept on
+# Uniwill's server, looked up by panel and serial number (or wired MAC). The
+# Windows app's Display -> Color Management -> "Restore" is that fetch. Plain
+# HTTP: it is all the server offers; the reply is checked to be an ICC profile.
+panel_profile:
+  url: http://iccprofile.uniwill.com.tw/api/iccprofile/
+  source: Uniwill ICC server
+
 # The kernel driver for the chassis. The stock source is built for each
 # kernel with this machine's file from patches/ (docs/declarative-vendors.md,
 # "The kernel driver"). Anything a variant leaves out of its registers comes
@@ -30,6 +38,7 @@ driver:
     files: [Makefile, uniwill-acpi.c, uniwill-wmi.c, uniwill-wmi.h]
     ref: kernel                       # the tag of the kernel being built
   config: CONFIG_UNIWILL_LAPTOP       # what the source's Makefile builds the module under
+  requires: [acpi_call]               # how the EC's ACPI methods are reached (ec.acpi_call)
   # What the driver writes, read off uniwill-acpi.c at v7.3.8: on every
   # machine it binds, and for each feature flag a brand file may claim.
   # Read-only features write nothing. A variant may not mark these rw.

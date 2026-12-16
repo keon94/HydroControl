@@ -6,7 +6,7 @@ home fails that however it is invoked -- systemd, sudo or a pkexec prompt --
 because whatever can write to the checkout can rewrite what root is about to
 execute, and a genuine password dialog then approves the result.
 
-hydroc.lighting.ite uses them too, to decide where root may import ite8291r3-ctl from.
+hydroc.lighting.keyboard uses them too, to decide where root may import ite8291r3-ctl from.
 """
 
 from __future__ import annotations

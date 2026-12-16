@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.cpu.tcc — what TCC offset the CPU is actually running, read from the kernel.
+g1.tcc — what TCC offset the CPU is actually running, read from the kernel.
 
 The TCC offset lowers the temperature at which the CPU throttles itself: it
 throttles at TjMax minus the offset. The Windows app sets it through the EC, at
-0x0786 (hydroc/core/ec.py), and never touches the CPU. The CPU holds the value that
+0x0786 (g1/ec.py), and never touches the CPU. The CPU holds the value that
 is really in force, in MSR_TEMPERATURE_TARGET bits 29:24, and the kernel's
 intel_tcc_cooling driver exposes that as a cooling device of type
 "TCC Offset". The driver only registers when the offset is programmable and

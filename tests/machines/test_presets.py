@@ -1,85 +1,113 @@
 # SPDX-License-Identifier: MIT
-"""Presets, and the invariant that keeps them applicable.
+"""Presets: named power settings from a variant's defaults.
 
-Presets are ours to define -- no shipped Windows config defines per-mode power
-limits (G1 FINDINGS.md §3.7). But a preset whose PL4 is odd can never be matched once
-applied, because the register stores PL4 at half scale and reads back the even
-value. match() would then report 'custom' immediately after a successful apply.
+The engine holds no numbers of its own. A preset comes from `defaults.presets`
+in config/, and only on a machine whose class offers power limits -- none
+does today, so on every real machine the list is empty. These use the G1's
+recorded presets, on a stand-in machine that claims the capability.
 """
 
 import unittest
 
+from tests.engine.stub_machine import NoModes
+from vendors import loader
+from vendors.models import VariantData
+from vendors.protocols import MachineProtocol
+
 from hydroc.performance import presets
 
 
-class PresetInvariantTest(unittest.TestCase):
+def _recorded() -> dict:
+    for v in loader.load().variants.values():
+        table = (v.data.get("defaults") or {}).get("presets")
+        if table:
+            return {"defaults": {"presets": table}}
+    raise AssertionError("no variant in config/ records presets")
 
-    def test_every_preset_pl4_is_even(self):
-        # The register cannot express odd watts; an odd preset is unmatchable.
-        for key, preset in presets.PRESETS.items():
-            pl4 = preset["settings"].get("cpu_pl4")
-            if pl4:
-                self.assertEqual(pl4 % 2, 0,
-                                 f"preset {key!r} has odd cpu_pl4={pl4}, which "
-                                 "the hardware cannot hold")
 
-    def test_every_preset_arms_the_custom_profile_latch(self):
-        # Without 0x0727 bit 6 the power-limit writes are silently ignored.
-        for key, preset in presets.PRESETS.items():
-            self.assertTrue(preset["settings"].get("custom_profile"),
-                            f"preset {key!r} does not arm the latch")
+class WithPowerLimits(MachineProtocol):
+    CAPABILITIES = frozenset({"power_limits"})
 
-    def test_cycle_covers_every_preset(self):
-        self.assertEqual(set(presets.CYCLE), set(presets.PRESETS))
+    def __init__(self, data=None):
+        super().__init__(VariantData("stub/machine/power", "Power Machine",
+                                     {}, data if data is not None else _recorded()))
+
+
+M = WithPowerLimits()
+TABLE = M.data.data["defaults"]["presets"]
+
+
+class AvailabilityTest(unittest.TestCase):
+
+    def test_none_without_the_capability(self):
+        self.assertEqual(presets.available(NoModes()), [])
+        self.assertEqual(presets.available(None), [])
+        self.assertEqual(presets.describe(NoModes()), [])
+
+    def test_from_the_variants_defaults_in_their_order(self):
+        self.assertEqual([p.id for p in presets.available(M)], list(TABLE))
+
+    def test_settings_are_profile_keys(self):
+        first = presets.available(M)[0]
+        src = TABLE[first.id]
+        self.assertEqual(first.settings, {"cpu_pl1": src["pl1"], "cpu_pl2": src["pl2"],
+                                          "cpu_pl4": src["pl4"],
+                                          "gpu_ctgp_offset": src["gpu_ctgp_offset"]})
+
+    def test_no_defaults_means_no_presets(self):
+        self.assertEqual(presets.available(WithPowerLimits({})), [])
 
 
 class MatchTest(unittest.TestCase):
 
     def test_exact_state_matches_its_preset(self):
-        for key, preset in presets.PRESETS.items():
-            self.assertEqual(presets.match(dict(preset["settings"])), key)
+        for p in presets.available(M):
+            self.assertEqual(presets.match(M, dict(p.settings)), p.id)
 
     def test_extra_state_keys_do_not_prevent_a_match(self):
-        state = dict(presets.PRESETS["office"]["settings"],
-                     charge_threshold=80, fn_lock=False)
-        self.assertEqual(presets.match(state), "office")
+        p = presets.available(M)[0]
+        self.assertEqual(presets.match(M, dict(p.settings, fn_lock=False)), p.id)
 
     def test_one_differing_value_is_custom(self):
-        state = dict(presets.PRESETS["office"]["settings"])
-        state["cpu_pl1"] = state["cpu_pl1"] + 1
-        self.assertEqual(presets.match(state), presets.CUSTOM)
+        p = presets.available(M)[0]
+        state = dict(p.settings, cpu_pl1=p.settings["cpu_pl1"] + 1)
+        self.assertEqual(presets.match(M, state), presets.CUSTOM)
 
     def test_partially_applied_preset_is_custom_not_a_lie(self):
-        # A preset that half-applied must report honestly.
-        state = dict(presets.PRESETS["performance"]["settings"])
+        state = dict(presets.available(M)[-1].settings)
         del state["cpu_pl4"]
-        self.assertEqual(presets.match(state), presets.CUSTOM)
+        self.assertEqual(presets.match(M, state), presets.CUSTOM)
 
     def test_empty_state_is_custom(self):
-        self.assertEqual(presets.match({}), presets.CUSTOM)
+        self.assertEqual(presets.match(M, {}), presets.CUSTOM)
 
 
 class CycleTest(unittest.TestCase):
 
     def test_cycle_advances_and_wraps(self):
-        seen = [presets.CYCLE[0]]
-        for _ in range(len(presets.CYCLE) - 1):
-            seen.append(presets.next_in_cycle(seen[-1]))
-        self.assertEqual(seen, list(presets.CYCLE))
-        self.assertEqual(presets.next_in_cycle(seen[-1]), presets.CYCLE[0])
+        ids = [p.id for p in presets.available(M)]
+        seen = [ids[0]]
+        for _ in range(len(ids) - 1):
+            seen.append(presets.next_in_cycle(M, seen[-1]))
+        self.assertEqual(seen, ids)
+        self.assertEqual(presets.next_in_cycle(M, seen[-1]), ids[0])
 
     def test_unrecognised_state_restarts_the_cycle(self):
-        # 'custom' is what match() returns when the EC reverted at power-on.
-        self.assertEqual(presets.next_in_cycle(presets.CUSTOM), presets.CYCLE[0])
-        self.assertEqual(presets.next_in_cycle("nonsense"), presets.CYCLE[0])
+        first = presets.available(M)[0].id
+        self.assertEqual(presets.next_in_cycle(M, presets.CUSTOM), first)
+        self.assertEqual(presets.next_in_cycle(M, "nonsense"), first)
+
+    def test_no_presets_no_cycle(self):
+        self.assertIsNone(presets.next_in_cycle(NoModes(), "x"))
 
     def test_settings_for_returns_a_copy(self):
-        a = presets.settings_for("office")
+        p = presets.available(M)[0]
+        a = presets.settings_for(M, p.id)
         a["cpu_pl1"] = 999
-        self.assertNotEqual(presets.PRESETS["office"]["settings"]["cpu_pl1"], 999)
+        self.assertNotEqual(presets.settings_for(M, p.id)["cpu_pl1"], 999)
 
-    def test_settings_for_unknown_is_none(self):
-        self.assertIsNone(presets.settings_for("nope"))
+    def test_unknown_preset_has_no_settings(self):
+        self.assertIsNone(presets.settings_for(M, "nonsense"))
 
 
 if __name__ == "__main__":

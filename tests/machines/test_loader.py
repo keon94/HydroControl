@@ -650,3 +650,106 @@ class MissingDependencies(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+KEYBOARD = {
+    "controller": "ite8291",
+    "usb": [{"vendor": 0x048D, "product": 0x600B}],
+    "layout": {"function_row": {"matrix_row": 5, "columns": [0, 1, 2], "main": 3},
+               "rows": [{"matrix_row": 4, "columns": [0, 1], "main": 2}]},
+    "white_balance": [{"request": "#FFFFFF", "send": "#7DFFB9"}],
+}
+LIGHTBAR = {"controller": "ite8233", "usb": {"vendor": 0x048D, "product": 0x7001}}
+
+
+class PeripheralConfig(Fixture):
+    """The keyboard, light bar and panel profile: config/ to records."""
+
+    def with_(self, **p):
+        return family(variant(peripherals=copy.deepcopy(p)))
+
+    def built(self, **p):
+        config = self.load(self.with_(**p))
+        v = config.variants["acme/rocket/r1"]
+        return loader.peripherals(v, config.chassis[v.chassis])
+
+    def test_none_declared_is_none_built(self):
+        config = self.load()
+        v = config.variants["acme/rocket/r1"]
+        p = loader.peripherals(v, config.chassis[v.chassis])
+        self.assertEqual((p.keyboard, p.lightbar, p.dock), (None, None, None))
+
+    def test_the_keyboard_becomes_a_spec(self):
+        kb = self.built(keyboard=KEYBOARD).keyboard
+        self.assertEqual(str(kb.usb[0]), "048d:600b")
+        self.assertEqual(kb.layout.function_row.columns, (0, 1, 2))
+        self.assertEqual(kb.layout.rows[0].main, 2)
+        self.assertEqual(kb.white_balance, {(255, 255, 255): (0x7D, 0xFF, 0xB9)})
+
+    def test_the_light_bar_gets_its_adapter(self):
+        bar = self.built(lightbar=LIGHTBAR).lightbar
+        self.assertEqual(str(bar), "ITE 8233 (048d:7001)")
+
+    def test_the_panel_profile_is_the_chassis(self):
+        pp = self.built().panel
+        self.assertTrue(pp.url.startswith("http"))
+        self.assertTrue(pp.source)
+
+    def test_an_unknown_keyboard_controller(self):
+        self.rejected(self.with_(keyboard=dict(KEYBOARD, controller="ite9999")),
+                      says="peripherals")
+
+    def test_an_unknown_light_bar_controller(self):
+        self.rejected(self.with_(lightbar=dict(LIGHTBAR, controller="ite9999")),
+                      says="peripherals")
+
+    def test_a_usb_id_out_of_range(self):
+        self.rejected(self.with_(lightbar=dict(LIGHTBAR, usb={"vendor": 0x10000,
+                                                              "product": 1})),
+                      says="peripherals")
+
+    def test_a_colour_not_written_as_hex(self):
+        kb = copy.deepcopy(KEYBOARD)
+        kb["white_balance"] = [{"request": "white", "send": "#7DFFB9"}]
+        self.rejected(self.with_(keyboard=kb), says="peripherals")
+
+    def test_a_light_bar_the_code_has_no_packet_variant_for(self):
+        """The 8233's effect packet carries a per-product byte. A product
+        nobody measured would be sent someone else's."""
+        bar = dict(LIGHTBAR, usb={"vendor": 0x048D, "product": 0x7002})
+        self.rejected(self.with_(lightbar=bar), says="peripherals/lightbar")
+
+
+class DockConfig(Fixture):
+    """A family's dock, checked by its brand's code in vendors/."""
+
+    DOCK = {"ble": {"name": "CoolingSystem",
+                    "tx": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+                    "rx": "6e400003-b5a3-f393-e0a9-e50e24dcca9e"},
+            "pump_modes": [{"name": "low", "code": 2}, {"name": "medium", "code": 3}]}
+    REL = "brands/eluktronics/rocket.yaml"
+
+    def doc(self, dock):
+        return family(brand="Eluktronics", dock=copy.deepcopy(dock))
+
+    def test_it_loads_and_builds_the_brands_adapter(self):
+        config = self.load(self.doc(self.DOCK), rel=self.REL)
+        v = config.variants["eluktronics/rocket/r1"]
+        d = loader.peripherals(v, config.chassis[v.chassis]).dock
+        self.assertEqual(d.name, "CoolingSystem")
+        self.assertEqual(d.pump_modes, ("low", "medium"))
+
+    def test_a_characteristic_that_is_not_a_uuid(self):
+        dock = copy.deepcopy(self.DOCK)
+        dock["ble"]["tx"] = "6e400002"
+        self.rejected(self.doc(dock), says="dock", rel=self.REL)
+
+    def test_the_brands_own_rule(self):
+        dock = copy.deepcopy(self.DOCK)
+        dock["pump_modes"] = [{"name": "low", "code": 2}]
+        self.rejected(self.doc(dock), says="no 'medium'", rel=self.REL)
+
+    def test_a_brand_with_no_dock_code(self):
+        """Acme's schema doesn't define a dock, so this is the schema's
+        answer; the loader's own check covers a schema that does."""
+        self.rejected(family(dock=copy.deepcopy(self.DOCK)), says="dock")

@@ -19,8 +19,8 @@ copy() { mkdir -p "$OUT/$(dirname "$1")"; cp -r "$DIR/$1" "$OUT/$1"; }
 # test executes the entry points. A new module is not a new decision about
 # whether to ship it; the package IS what ships.
 #
-# The machine classes and their data ship the same way: hydroc/core/ec.py
-# imports the transport from vendors/, and the loader reads config/.
+# The machine classes and their data ship the same way: the engine reaches
+# them through vendors/'s loader, which reads config/.
 while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
   < <(find "$DIR/hydroc" "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
 copy config

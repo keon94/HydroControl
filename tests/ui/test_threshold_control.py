@@ -79,17 +79,22 @@ class HonestLabellingTest(unittest.TestCase):
 
 
 class WritePathTest(unittest.TestCase):
+    """The card's key is the one the engine reads and writes."""
+
+    def test_the_key_is_the_engines(self):
+        from hydroc.core import hardware
+        self.assertEqual(hardware.CHARGE_LIMIT_KEY, "charge_threshold")
 
     def test_apply_still_writes_it(self):
         import inspect
         from hydroc.core import hardware
-        self.assertIn("charge_threshold",
+        self.assertIn("CHARGE_LIMIT_KEY",
                       inspect.getsource(hardware.Hardware.apply))
 
     def test_read_state_still_reports_it(self):
         import inspect
         from hydroc.core import hardware
-        self.assertIn("charge_threshold",
+        self.assertIn("CHARGE_LIMIT_KEY",
                       inspect.getsource(hardware.Hardware.read_state))
 
 
