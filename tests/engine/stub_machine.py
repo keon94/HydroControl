@@ -16,7 +16,7 @@ from vendors.models import (CpuPower, Detected, FanCurves, FanPoint, GpuMode, Gp
                             GpuPower, Mode, PowerLimit, VariantData)
 from vendors.protocols import MachineError, MachineProtocol
 
-MODES = [Mode("fast", "Fast", "all of it"), Mode("even", "Even"),
+MODES = [Mode("fast", "Fast", "all of it", icon="⚡"), Mode("even", "Even"),
          Mode("quiet", "Quiet", "as little as it can")]
 
 

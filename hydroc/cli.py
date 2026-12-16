@@ -28,10 +28,6 @@ DEFAULT_PROFILE = {
     # it its own power limits, fan curve and LED colour. None leaves it be.
     # `Hardware.apply` drops the custom keys when a native mode is set.
     "native_mode": None,
-    # What the physical profile button cycles. "native" walks the machine's
-    # own modes, as it does under Windows, and the LED follows. "presets"
-    # cycles ours, on a machine where presets can be written at all.
-    "button_cycle": "native",
     # CPU power, GPU power and the fan curves, each the system's (True)
     # until the user takes it, on a machine that offers it. While True
     # nothing of it is written, so other software can drive it. The user's

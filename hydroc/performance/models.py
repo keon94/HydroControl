@@ -3,13 +3,25 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class Preset:
-    """A named set of power settings, from the variant's defaults."""
+    """One of the machine's modes, with the CPU and GPU power on top.
+    `cpu_power_w` and `gpu_ctgp_offset` are None where the preset leaves
+    them to the system. Built-in presets are the modes alone."""
     id: str
     label: str
     description: str
-    settings: dict = field(default_factory=dict)   # profile key -> value
+    base: str                                       # a mode id
+    cpu_power_w: Mapping[str, int] | None = None    # limit id -> watts
+    gpu_ctgp_offset: int | None = None
+    builtin: bool = False
+    icon: str = ""                                  # the mode's, for a built-in
+
+    @property
+    def name(self) -> str:
+        """What it's called wherever it's shown: the icon, then the label."""
+        return f"{self.icon} {self.label}" if self.icon else self.label

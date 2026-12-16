@@ -147,19 +147,13 @@ PluginComponent {
         { id: "balanced", name: "Balanced" },
         { id: "long_haul", name: "Long Haul" }
     ]
-    readonly property var presetList: presets.presets || []
-    readonly property var nativeList: presets.native || []
-    readonly property string activeName: {
-        if (presets.native_active) {
-            const n = nativeList.find(m => m.id === presets.native_active);
-            return n ? n.name : presets.native_active;
-        }
-        const p = presetList.find(m => m.id === presets.active);
-        return p ? p.name : "Custom";
-    }
-    readonly property int presetIndex: presets.native_active ? -1
-        : presetList.findIndex(m => m.id === presets.active)
-    readonly property int nativeIndex: nativeList.findIndex(m => m.id === presets.native_active)
+    // One per mode: the preset active in it, which is what picking the mode
+    // puts in force (the app's Presets card chooses which one that is).
+    readonly property var presetList: (presets.presets || []).filter(p => p.active)
+    readonly property var appliedPreset: (presets.presets || []).find(p => p.id === presets.applied)
+    readonly property string activeName: appliedPreset ? appliedPreset.name : "Custom"
+    readonly property int presetIndex: appliedPreset
+        ? presetList.findIndex(p => p.base === appliedPreset.base) : -1
     readonly property int chargeIndex: chargeModes.findIndex(m => m.id === hw.charge_profile)
     readonly property int saverIndex: ["auto", "on", "off"].indexOf(saver.mode)
     readonly property var curveNames: Object.keys(fan.presets || {})
@@ -395,8 +389,7 @@ PluginComponent {
         }
     }
 
-    readonly property var presetIcons: ({ office: "eco", balanced: "speed", performance: "bolt" })
-    readonly property var nativeIcons: ({ office: "eco", balanced: "speed", beast: "local_fire_department" })
+    readonly property var presetIcons: ({ office: "eco", balanced: "speed", beast: "local_fire_department" })
 
     popoutContent: Component {
         PopoutComponent {
@@ -558,32 +551,12 @@ PluginComponent {
                         width: parent.width
                         fillWidth: true
                         checkEnabled: false
-                        model: root.presetList.map(p => ({ text: p.name, icon: root.presetIcons[p.id] || "tune" }))
+                        model: root.presetList.map(p => ({ text: p.label || p.name, icon: root.presetIcons[p.base] || "tune" }))
                         currentIndex: root.presetIndex
                         enabled: !root.readOnly && !root.busy
                         onSelectionChanged: (index, selected) => {
                             if (selected && index !== root.presetIndex)
                                 root.post("/api/preset", { preset: root.presetList[index].id });
-                        }
-                    }
-
-                    DC.DCollapsibleSection {
-                        width: parent.width
-                        title: "The machine's own modes"
-                        expanded: !!root.presets.native_active
-
-                        DC.DButtonGroup {
-                            Layout.fillWidth: true
-                            fillWidth: true
-                            checkEnabled: false
-                            size: "small"
-                            model: root.nativeList.map(p => ({ text: p.name, icon: root.nativeIcons[p.id] || "tune" }))
-                            currentIndex: root.nativeIndex
-                            enabled: !root.readOnly && !root.busy
-                            onSelectionChanged: (index, selected) => {
-                                if (selected && index !== root.nativeIndex)
-                                    root.post("/api/native", { mode: root.nativeList[index].id });
-                            }
                         }
                     }
                 }

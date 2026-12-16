@@ -2,6 +2,86 @@
 
 ## Unreleased
 
+### Presets belong to a mode, and each mode has one active
+
+- **Each mode is a column** on the Performance page: its default, which
+  can't be changed, and the presets you make from it. Saving what's
+  running makes "a 🍃 Office preset", and a preset keeps its mode.
+- **One preset per mode is active** (●), the default until you click
+  another's dot. Active isn't applied.
+- **Clicking a preset only shows it**: its settings load into the CPU and
+  GPU cards, where a change edits the preset, not the machine, to save
+  to it, save as a new one, or discard. Only its dark "apply" button puts
+  it in force; the one running says "running" instead.
+- **The performance button** steps through the modes, applying each one's
+  active preset, instead of through every preset. The DMS widget offers
+  the same three.
+- Your presets are named with their mode's icon, "🍃 Quiet gaming",
+  wherever one is shown: its column, the buttons that act on it, the
+  notification and the window's title.
+- API: `/api/presets` says `applied` where it said `active`, and each
+  preset carries `active`; `POST /api/presets/activate {id}` chooses a
+  mode's active preset without applying it.
+
+### Each of the machine's modes has an icon
+
+- **🚀 Beast, ⚖️ Balanced and 🍃 Office.** The icon is part of the name
+  wherever a built-in preset is named: the Presets row, the "Preset
+  🚀 Beast applied" notification, and "(🚀 Beast running)" in the window's
+  title. Your own presets are named as you saved them. A machine's modes
+  take an `icon` in its config (`config/schema/core.yaml`).
+
+### Which preset is running, and the button steps through all of them
+
+- **Fan boost moved to the Fans page**, at the top, with the rest of the
+  fan settings. It still needs one of the machine's modes in force.
+
+- **The performance button** (beside the power key) steps through every
+  preset, the machine's own and then yours, left to right as the Presets
+  row shows them. The setting that limited it to the machine's modes is
+  gone. From Custom, a press moves on from the preset you last picked.
+- **A desktop notification says "Preset X applied"** whenever a preset is
+  put in force, by the button or the app. Pressing the button quickly
+  replaces the popup rather than stacking them. If part of it didn't
+  take, the notification says what.
+- **The window shows the preset in force** beside the app's name and in
+  its title bar: "HydroControl (Beast running)". A button press shows
+  there within a second.
+
+### An open window picks up an update
+
+- **The app window reloads itself** when the daemon starts serving a newer
+  page. Before, a window left open across an update kept running the old
+  page against the new daemon until you closed it: after the presets update
+  it showed the old rows, and its clicks used the old routes.
+- If you're in the middle of an edit (a fan curve, a preset name, the
+  temperature limit), it waits, and a banner offers **Reload now**.
+
+### Presets of your own, and named fan curves
+
+- **One Presets row on the Performance page.** The machine's own modes
+  (on a G2: Beast, Balanced, Office) are the built-in presets. Your own
+  presets follow them in the same row.
+  - A preset of yours is one of those modes, with your own CPU and GPU
+    power, or either left to the system.
+  - To make one, set the sliders, then **Save as preset…**. Your presets
+    can be renamed and deleted; the built-in ones can't.
+  - Settings that no preset matches show as **Custom, based on** the mode
+    they run in. If you started from a preset of yours, **Update** saves
+    the changes into it.
+- **A built-in preset hands CPU and GPU power back to the system.** Before,
+  picking a mode kept the power you'd set by hand.
+- **Presets leave the fans and the cooling dock alone.** Fan curves and fan
+  boost stay as you set them, and are put back after the mode changes.
+- **The profile button walks the built-in presets** by default, or every
+  preset (yours too) if you pick that on the Performance page.
+- **Fan profiles on the Fans page.** You can save the curves you've drawn
+  under a name, beside the machine's own curves. Picking one puts it in
+  force.
+  - A saved profile is checked against the machine's limits again each time
+    it's read: one that no longer fits isn't offered.
+  - On the G2, fan curves stay off until their write test passes.
+
 ### The daemon says what it's doing
 
 - **Its log** (`journalctl -u hydroc-server`) **now has**:

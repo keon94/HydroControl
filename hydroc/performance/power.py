@@ -36,6 +36,11 @@ def _spec(m: MachineProtocol | None, cap: str, read):
         return None, str(e)
 
 
+def fan_spec(m: MachineProtocol | None):
+    """(the machine's fan curve limits, None), or (None, why it has none)."""
+    return _spec(m, GROUPS[2].capability, lambda: m.fan_curves())
+
+
 def status(m: MachineProtocol | None, profile: dict) -> dict:
     """GET /api/power: each group's limits, the profile's switch, and why a
     machine lacks one."""
@@ -51,9 +56,10 @@ def status(m: MachineProtocol | None, profile: dict) -> dict:
 
 def fan_status(m: MachineProtocol | None, profile: dict, state: dict) -> dict:
     """GET /api/fan: the curves' limits and presets, whether they're the
-    system's, and the curves in force (else the saved ones, to edit)."""
+    system's, the curves in force (else the saved ones, to edit), the named
+    profiles (the machine's and the user's) and which of them is in force."""
     g = GROUPS[2]
-    spec, why = _spec(m, g.capability, lambda: m.fan_curves())
+    spec, why = fan_spec(m)
     out = {"supported": spec is not None, "why": why, "system": is_system(g, profile),
            "fans": [], "presets": {}, "min_duty": None, "max_temp_c": None,
            "min_points": None, "max_points": None, "note": ""}
@@ -66,5 +72,8 @@ def fan_status(m: MachineProtocol | None, profile: dict, state: dict) -> dict:
     for f in spec.fans:
         key = f"fan_curve_{f}"
         out[f] = state.get(key) or profile.get(key)
+    out["profiles"] = fans.profiles(spec, profile)
+    out["active_profile"] = (None if out["system"] else
+                             fans.active(spec, profile, {f: out[f] for f in spec.fans}))
     return out
 

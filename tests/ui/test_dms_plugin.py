@@ -102,8 +102,9 @@ class DaemonContractTest(unittest.TestCase):
         # Matched to DMS's native popouts (BatteryPopoutContent.qml), so it
         # reads as part of the shell rather than a page on top of it.
         pop = self.qml[self.qml.index("popoutContent: Component"):]
-        for part in ("DC.DCard", "DC.DRingGauge", "StatTile", "PopoutMetrics.contentGap",
-                     "DC.DCollapsibleSection"):
+        # (Its one collapsible section, the machine's modes, went into the
+        # presets row when the modes became the built-in presets.)
+        for part in ("DC.DCard", "DC.DRingGauge", "StatTile", "PopoutMetrics.contentGap"):
             self.assertIn(part, pop)
         self.assertNotIn("Theme.surfaceContainerHigh", self.qml,
                          "the hand-made card surface is back")

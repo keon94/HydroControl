@@ -8,8 +8,8 @@ they are written and in what order its button walks them all come from its
 variant in config/, through the machine's class (vendors/). This module only
 asks.
 
-Different from `hydroc.performance.presets`, which are Custom with numbers
-chosen here, on a machine that lets the engine set power limits.
+`hydroc.performance.presets` builds on these: one built-in preset per mode,
+and the user's, each a mode with CPU and GPU power of their own.
 """
 
 from __future__ import annotations
@@ -22,8 +22,10 @@ def _modes(machine) -> list:
 
 
 def describe(machine) -> list[dict]:
-    """The machine's own modes for the UI, in the order its button walks."""
-    return [{"id": m.id, "name": m.label, "desc": m.description}
+    """The machine's own modes for the UI, in the order its button walks.
+    `name` is what to show, the icon and then the label."""
+    return [{"id": m.id, "name": f"{m.icon} {m.label}" if m.icon else m.label,
+             "label": m.label, "icon": m.icon, "desc": m.description}
             for m in _modes(machine)]
 
 

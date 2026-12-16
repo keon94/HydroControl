@@ -399,6 +399,10 @@ class Window(Gtk.ApplicationWindow):
         self._watch_palette()
 
         self.view = WebKit.WebView(user_content_manager=self.content)
+        # The page names the preset in force in its title; the window's
+        # title bar follows it.
+        self.view.connect("notify::title", lambda v, _p: self.set_title(
+            v.get_title() or "HydroControl"))
         self.stack.add_named(self.view, "app")
         self.stack.add_named(self._status_page(), "status")
 

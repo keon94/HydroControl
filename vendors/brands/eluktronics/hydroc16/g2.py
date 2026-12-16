@@ -93,7 +93,8 @@ class G2(MachineProtocol):
     def modes(self) -> list[Mode]:
         data = self._mode_data()
         order = self.data.data.get("mode_cycle", list(data))
-        return [Mode(k, data[k]["label"], data[k].get("description", "").strip())
+        return [Mode(k, data[k]["label"], data[k].get("description", "").strip(),
+                     data[k].get("icon", ""))
                 for k in order]
 
     @override

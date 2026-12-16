@@ -89,6 +89,7 @@ em{font-style:normal;color:var(--fg)}
 .tb-brand{display:flex;align-items:center;gap:8px;min-width:0}
 .tb-logo{width:16px;height:16px;flex:none;color:var(--accent)}
 .tb-name{font-weight:500;font-size:13px;white-space:nowrap}
+.tb-running{font-size:13px;color:var(--color-accent);white-space:nowrap;margin-left:6px}
 .tb-device{font-family:var(--font-mono);font-size:11px;color:var(--faint);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tb-status{display:flex;align-items:center;gap:8px;flex:none}
@@ -185,6 +186,33 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .seg.wrap button[aria-pressed="true"],
 .btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-bright);
   border-color:var(--accent-ring);box-shadow:none}
+/* Presets, one column per mode: its name, then its default and the presets
+   made from it. A row loads the preset into the window; only its apply
+   button puts it in force. The dot marks (and makes) the mode's active one. */
+.pcats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;
+  margin-top:var(--space-3)}
+.pcat{display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:var(--radius-sm);
+  border:1px solid var(--border-soft);background:var(--surface-2)}
+.pcat.on{border-color:var(--accent-ring)}
+.pcat-head{font-weight:500;font-size:13px;color:var(--fg);padding:5px 8px}
+.pcat.on .pcat-head{color:var(--accent-bright)}
+.pvar{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;cursor:pointer;
+  border:1px solid transparent;font-size:12px;color:var(--muted);min-height:30px;
+  transition:background .14s,color .14s,border-color .14s}
+.pvar:hover{background:var(--surface-3);color:var(--fg)}
+.pvar.sel{color:var(--fg);background:var(--surface-3);border-color:var(--accent-ring)}
+.pvar.running{color:var(--fg)}
+.pvar .pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdot{flex:none;width:18px;height:18px;padding:0;border:0;background:none;cursor:pointer;
+  font-size:11px;line-height:18px;color:var(--faint);border-radius:50%}
+.pdot:hover{color:var(--fg);background:var(--surface-2)}
+.pdot[aria-pressed="true"]{color:var(--accent-bright)}
+.pvar .run{flex:none;font-size:11px;color:var(--accent-bright);padding:0 6px}
+.papply{flex:none;height:22px;padding:0 10px;border-radius:5px;cursor:pointer;
+  font:500 11px var(--font-body);background:var(--bg);color:var(--fg);
+  border:1px solid var(--border);transition:background .14s,color .14s,border-color .14s}
+.papply:hover:not(:disabled){color:var(--accent-bright);border-color:var(--accent-ring)}
+.papply:disabled{opacity:.45;cursor:not-allowed}
 .sw{flex:none;width:36px;height:20px;border-radius:10px;padding:2px;cursor:pointer;
   background:var(--surface-3);transition:background .14s;border:0}
 .sw[aria-pressed="true"]{background:var(--accent)}
@@ -361,7 +389,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 <div class="app">
   <header class="titlebar">
     <div class="tb-brand"><svg class="tb-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c3.8 4.6 7.5 8.3 7.5 12.5a7.5 7.5 0 0 1-15 0C4.5 10.3 8.2 6.6 12 2z"/></svg>
-      <span class="tb-name">HydroControl</span><span class="tb-device" id="tbDevice"></span></div>
+      <span class="tb-name">HydroControl</span><span class="tb-running" id="tbRunning"></span><span class="tb-device" id="tbDevice"></span></div>
     <div class="viz-switch" id="vizSwitch" role="group" aria-label="Reading style"></div>
     <div class="tb-status" id="tbStatus"></div>
   </header>
@@ -481,7 +509,8 @@ function lum(hex){const n=parseInt(hex.slice(1),16);
 const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
   kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
   chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppFan:null,
-  effParams:{},kbSpeed:5,presets:[],activePreset:null,button:{},health:null,repair:null,native:[],nativeActive:null,buttonCycle:'native'};
+  effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
+  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null};
 KEYS.forEach(k=>S.kbColors[k.id]=k.region==='wasd'?'#FFE000':'#8CBF73');
 
 const $=(s,r=document)=>r.querySelector(s);
@@ -556,15 +585,24 @@ async function api(path,opts){
     return j;
   }catch(e){return null;}
 }
+function unsaved(){
+  return !!(S.fanDirty||S.presetEdit||S.presetDraft||S.tccDraft!=null||S.chinTouched||S.dispDrag
+    ||S.fanName);
+}
 async function refreshState(){
   const d=await api('/api/state');
   if(!d){S.status={offline:true};render();return;}
   S.state=d.state||{};S.profile=d.profile||{};S.drift=d.drift||{};S.status=d.status||{};
+  // The daemon serves a different page than this one: an update landed while
+  // the window was open. Reload, unless something here is half-edited; then
+  // the banner offers it, and it happens once the edit is done.
+  if(d.ui){if(!S.ui)S.ui=d.ui;else if(d.ui!==S.ui)S.uiStale=true;}
+  if(S.uiStale&&!unsaved()){location.reload();return;}
   S.health=await api('/api/health');
   const pz=await api('/api/presets');
-  if(pz){S.presets=pz.presets||[];S.activePreset=pz.active;S.button=pz.button||{};
-    S.native=pz.native||[];S.nativeActive=pz.native_active||null;
-    S.buttonCycle=pz.button_cycle||'native';}
+  if(pz){S.presets=pz.presets||[];S.applied=pz.applied;S.button=pz.button||{};
+    S.presetCurrent=pz.current||{};
+    S.native=pz.native||[];S.nativeActive=pz.native_active||null;}
   // The calls below run one at a time and took the first paint past five
   // seconds. Every view copes with what has not arrived yet.
   if(!S.painted){S.painted=true;render();}
@@ -602,6 +640,10 @@ async function poll(){
   const t=await api('/api/telemetry');
   if(t){
     S.tel=t;S.status.offline=false;
+    // A preset was put in force elsewhere (the button, another window).
+    if(t.preset_seq!==undefined){
+      if(S.presetSeq!==undefined&&t.preset_seq!==S.presetSeq)refreshState();
+      S.presetSeq=t.preset_seq;}
     const push=(k,v)=>{if(v===null||v===undefined)return;
       const a=S.hist[k];a.push(v);if(a.length>60)a.shift();};
     push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
@@ -651,8 +693,17 @@ function render(){
 // Title bar: the device it is running on, and the three things that decide
 // whether a setting takes effect -- the daemon, the custom-profile latch (PL
 // writes are ignored without it) and the PL1 the EC holds.
+// The preset in force, beside the app's name and in the window's title.
+function runningName(){
+  if(S.status.offline||!S.presets.length)return null;
+  const p=S.presets.find(x=>x.id===S.applied);
+  return p?p.name:'Custom';
+}
 function renderTitlebar(){
   const s=S.status,d=s.device||{},st=S.state||{};
+  const run=runningName();
+  $('#tbRunning').textContent=run?`(${run} running)`:'';
+  document.title=run?`HydroControl (${run} running)`:'HydroControl';
   $('#tbDevice').textContent=[d.model,d.ec_firmware&&('EC '+d.ec_firmware),d.kernel]
     .filter(Boolean).join(' · ');
   const off=!!s.offline,latch=st.custom_profile,pl1=st.cpu_pl1;
@@ -678,6 +729,10 @@ function renderBanners(){
   // Without the daemon's token this page can read but not change anything:
   // opened in a browser rather than the app, or the user at the keyboard
   // changed since the window opened (the token is re-issued then).
+  if(S.uiStale)
+    h+=`<div class="banner warn"><div style="flex:1"><b>HydroControl was updated.</b>
+      This window is still running the old version. It reloads on its own once nothing here is
+      being edited.</div><button class="btn btn-primary" id="uireload">Reload now</button></div>`;
   if(!TOKEN||S.readOnly)
     h+=`<div class="banner warn"><div style="flex:1"><b>Read-only.</b> Changes need the
       HydroControl app${TOKEN?' — the session changed since it opened, so reopen it':''}.</div></div>`;
@@ -945,16 +1000,36 @@ function curveChart(fan){
     <path d="${path}" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
     ${dots}${now}</svg>`;
 }
+// Fan boost: both fans to full, a switch on top of the machine's own mode.
+// Its own feature: a machine can have the modes but not a measured boost, and
+// a switch the server drops would look like it works.
+function fanBoostCard(){
+  if(!hasCap('fan_boost'))return '';
+  const nat=S.nativeActive||null,natM=S.native.find(m=>m.id===nat)||{};
+  return `<div class="card" style="margin-bottom:var(--space-4)">
+    <div class="row"${nat?'':' style="opacity:.5"'}>
+      <button class="sw" id="fanboost" aria-pressed="${!!S.state.fan_boost}"
+        ${nat?'':'disabled'}><i></i></button>
+      <div style="flex:1;line-height:1.25"><div style="font-size:13px">Fan boost</div>
+        <div class="lbl" style="font-size:11px">${nat
+          ? 'Runs the fans harder at the same temperature, in '+esc(natM.name||nat)
+            +'. Stays on across preset changes.'
+          : 'Needs one of the machine\'s modes in force.'}</div></div></div>
+    <div class="lbl" id="fanboostmsg"></div></div>`;
+}
 function vFans(){
-  if(!S.fan)return `<div class="card">reading fan state…</div>`;
-  if(!S.fan.supported)return `<div class="card"><div class="kick">Fan control</div>
+  if(!S.fan)return fanBoostCard()+`<div class="card">reading fan state…</div>`;
+  if(!S.fan.supported)return fanBoostCard()+`<div class="card"><div class="kick">Fan control</div>
     <div class="lbl">The fans follow the machine's own curves. ${esc(S.fan.why||'')}</div></div>`;
-  const manual=!S.fan.system,floor=S.fan.min_duty||25,names=Object.keys(S.fan.presets||{});
+  const manual=!S.fan.system,floor=S.fan.min_duty||25,profs=S.fan.profiles||[];
+  // The one in force, while nothing is being edited; else the one loaded.
+  const on=S.fanDirty?null:S.fan.active_profile;
+  const sel=profs.find(p=>p.name===(on||S.fanSel))||null;
   if(manual&&!(S.fan.cpu&&S.fan.gpu))
-    return `<div class="card"><div class="kick">Fan control</div>
+    return fanBoostCard()+`<div class="card"><div class="kick">Fan control</div>
       <div class="lbl">Custom curves are on but none could be read. Switch to System
       and back.</div></div>`;
-  return `
+  return fanBoostCard()+`
   <div class="card">
     <div class="row"><div class="kick">Fan control</div>
       <div class="seg" id="fanmode">
@@ -965,13 +1040,24 @@ function vFans(){
     <div class="lbl">No point but the first may go below <b>${floor}%</b>.</div>
     ${S.fan.note?`<div class="lbl">${esc(S.fan.note)}</div>`:''}
   </div>
-  ${manual?`
-  ${names.length?`<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">Load a curve</div>
-      <div class="seg" id="fanpreset">${names.map(n=>
-        `<button data-v="${esc(n)}">${esc(n[0].toUpperCase()+n.slice(1))}</button>`).join('')}</div></div>
-    <div class="lbl">Loads it for editing; drag any point up or down to change its duty.</div>
+  ${profs.length?`<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Fan profiles</div>
+      <span class="kv">${manual?(on?esc(on):S.fanDirty?'edited':'your own curve'):'system'}</span></div>
+    <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">${profs.map(p=>
+      `<button data-v="${esc(p.name)}" aria-pressed="${manual&&on===p.name}">${esc(p.builtin?cap1(p.name):p.name)}</button>`).join('')}</div>
+    <div class="lbl" style="margin-top:var(--space-2)">Picking one puts its curves in force${manual?'':
+      ', taking the fans from the system'}. Drag any point below to change it, then apply it or
+      save it under a name. Presets never change the fans.</div>
+    ${manual?`<div class="row" style="margin-top:var(--space-3);gap:8px">
+      <input type="text" class="tempin" id="fanname" data-keep maxlength="40" autocomplete="off"
+        spellcheck="false" style="width:auto;flex:1" placeholder="Save these curves as…"
+        value="${esc(S.fanName)}">
+      <button class="btn btn-secondary" id="fansave">Save</button>
+      ${sel&&!sel.builtin?`<button class="btn btn-secondary" id="fandelete">Delete “${esc(sel.name)}”</button>`:''}
+    </div>`:''}
+    <div class="lbl" id="fanmsg"></div>
   </div>`:''}
+  ${manual?`
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU fan</div><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
     ${curveChart('cpu')}
@@ -1019,11 +1105,36 @@ function bindFans(){
       applySettings({fan_curve_system:false,fan_curve_cpu:cpu,fan_curve_gpu:gpu});
     }else{applySettings({fan_curve_system:true});}
     S.fanDirty=false;};
-  const pre=$('#fanpreset');
-  if(pre)pre.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
-    const c=S.fan.presets[b.dataset.v];if(!c)return;
-    S.fan.cpu=c.cpu.map(p=>p.slice());S.fan.gpu=c.gpu.map(p=>p.slice());
-    S.fanDirty=true;render();};
+  const fmsg=(t,bad)=>{const el=$('#fanmsg');if(el){el.textContent=t;
+    el.style.color=bad?'var(--color-danger)':'var(--color-accent)';}};
+  const fpost=(route,body)=>api(route,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const prof=$('#fanprof');
+  if(prof)prof.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    const p=(S.fan.profiles||[]).find(x=>x.name===b.dataset.v);if(!p)return;
+    S.fan.cpu=p.curves.cpu.map(q=>q.slice());S.fan.gpu=p.curves.gpu.map(q=>q.slice());
+    S.fanSel=p.name;S.fanDirty=false;
+    applySettings({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
+  const fname=$('#fanname');
+  if(fname){
+    fname.oninput=()=>{S.fanName=fname.value;};
+    const save=async()=>{const name=fname.value.trim();
+      if(!name){fmsg('give it a name',true);return;}
+      const d=await fpost('/api/fan/profiles/save',{name,curves:{cpu:S.fan.cpu,gpu:S.fan.gpu}});
+      if(d&&d.ok){S.fan.profiles=d.profiles;S.fanName='';S.fanSel=name;render();
+        fmsg(`saved ${name}`+(S.fanDirty?' — apply it to put it in force':''));}
+      else fmsg('failed: '+((d&&d.error)||'no response'),true);};
+    fname.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
+    $('#fansave').onclick=save;
+  }
+  const fdel=$('#fandelete');
+  if(fdel)fdel.onclick=async()=>{
+    const on=S.fanDirty?null:S.fan.active_profile, name=on||S.fanSel;if(!name)return;
+    if(fdel.dataset.sure!=='1'){fdel.dataset.sure='1';fdel.textContent=`Delete ${name}?`;return;}
+    const d=await fpost('/api/fan/profiles/delete',{name});
+    if(d&&d.ok){S.fan.profiles=d.profiles;S.fanSel=null;render();
+      fmsg(`deleted ${name} — the curves in force stay until you change them`);}
+    else fmsg('failed: '+((d&&d.error)||'no response'),true);};
   const ap=$('#fanapply');
   if(ap)ap.onclick=()=>{S.fanDirty=false;
     applySettings({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
@@ -1297,11 +1408,27 @@ function systemSwitch(id,on,label){
         ?'Left to the firmware, or to other software. Nothing is written here.'
         :'Set here, on top of the mode. Switch back to hand it to the system.'}</div></div></div>`;
 }
+// The preset loaded into the window: one picked that isn't running. The
+// CPU and GPU cards show its settings, and a change there goes to a draft
+// of it, saved or discarded from the Presets card, never to the machine.
+// None: they show what's running, and a change applies.
+function viewed(){
+  const p=S.presets.find(x=>x.id===S.presetView);
+  return p&&p.id!==S.applied?p:null;
+}
+function viewSettings(p){
+  const d=S.presetDraft;
+  if(d&&d.id===p.id)return d;
+  return {id:p.id,cpu_system:p.cpu_power_w==null,cpu_power_w:p.cpu_power_w||{},
+    gpu_system:p.gpu_ctgp_offset==null,gpu_ctgp_offset:p.gpu_ctgp_offset??0};
+}
 function cpuPowerCard(){
   const g=(S.power||{}).cpu_power;if(!g||!g.supported)return '';
-  const sys=g.system,spec=g.spec,want=S.profile.cpu_power_w||{},now=S.state.cpu_power_w;
+  const v=viewed(),vs=v&&viewSettings(v);
+  const spec=g.spec,sys=v?vs.cpu_system:g.system;
+  const want=v?vs.cpu_power_w:(S.profile.cpu_power_w||{}),now=v?null:S.state.cpu_power_w;
   return `<div class="card" style="margin-top:var(--space-4)">
-    <div class="kick">CPU power</div>
+    <div class="row"><div class="kick">CPU power</div>${v?`<span class="kv">${esc(v.name)}</span>`:''}</div>
     ${systemSwitch('cpusys',sys,'Use the system setting')}
     ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
     <div style="${sys?'opacity:.5':''}">${spec.limits.map(l=>{
@@ -1318,10 +1445,13 @@ function cpuPowerCard(){
 }
 function gpuPowerCard(){
   const g=(S.power||{}).gpu_power;if(!g||!g.supported)return '';
-  const sys=g.system,spec=g.spec,v=S.profile.gpu_ctgp_offset??0,now=S.state.gpu_ctgp_offset;
+  const pv=viewed(),vs=pv&&viewSettings(pv);
+  const spec=g.spec,sys=pv?vs.gpu_system:g.system;
+  const v=pv?vs.gpu_ctgp_offset:(S.profile.gpu_ctgp_offset??0),now=S.state.gpu_ctgp_offset;
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">GPU power</div>
-      <span class="kv">${sys||now===null||now===undefined?'firmware':'+'+now+' W'}</span></div>
+      <span class="kv">${pv?esc(pv.name)
+        :sys||now===null||now===undefined?'firmware':'+'+now+' W'}</span></div>
     ${systemSwitch('gpusys',sys,'Use the system setting')}
     <div style="${sys?'opacity:.5':''}">
       <div class="row" style="margin-top:var(--space-3)"><span class="lbl">Offset${spec.base_w
@@ -1330,61 +1460,85 @@ function gpuPowerCard(){
         ${sys?'disabled':''}>
       ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}</div></div>`;
 }
+// One list: the machine's own modes (built in) and the user's presets, each
+// a mode with CPU and GPU power of its own or the system's. What's in force
+// that none of them matches is Custom, "based on" the mode it runs in.
+function presetEditor(){
+  const ed=S.presetEdit;if(!ed)return '';
+  const what=ed.op==='rename'?'Rename':'Save as preset';
+  return `<div class="row" style="margin-top:var(--space-3);gap:8px">
+    <input type="text" class="tempin" id="presetname" data-keep maxlength="40" autocomplete="off"
+      spellcheck="false" style="width:auto;flex:1" placeholder="A name for it"
+      value="${esc(S.presetName)}">
+    <button class="btn" id="presetok">${what}</button>
+    <button class="btn btn-secondary" id="presetcancel">Cancel</button></div>`;
+}
 function vPerf(){
   const armed=!!S.state.custom_profile, pl=S.state.cpu_power_limit;
   const warn=pl&&pl<25;
   const b=S.button||{};
-  // Exactly one of these two is in charge. native_mode is null whenever the
-  // custom-profile latch is up, so the state itself is the exclusion -- the
-  // UI only has to show it rather than track it.
-  const nat=S.nativeActive||null;
-  const natM=S.native.find(m=>m.id===nat)||{};
-  const pre=S.presets.find(p=>p.id===S.activePreset)||{};
-  const cyc=S.buttonCycle==='presets'?'presets':'native';
-  // Fan boost is its own feature: a machine can have the modes but not a measured
-  // boost, and a switch the server drops would look like it works.
-  const canBoost=hasCap('fan_boost');
+  const act=S.applied||'custom', custom=act==='custom';
+  const pre=S.presets.find(p=>p.id===act)||{};
+  const cur=S.presetCurrent||{};
+  const modeOf=id=>S.presets.find(p=>p.builtin&&p.id===id)||{};
+  const baseName=modeOf(cur.base).name||cur.base;
+  const inForce=custom?cur.base:pre.base;
+  const v=viewed(), draft=!!(v&&S.presetDraft&&S.presetDraft.id===v.id);
+  // What the actions below act on: the preset loaded, else the one running.
+  const sel=v||pre;
+  const mine=sel.id&&!sel.builtin?sel:null;
+  // The one to update: the user's preset last applied, which what's in
+  // force has drifted from, in the same mode.
+  const last=S.presets.find(p=>p.id===S.profile.preset&&!p.builtin&&p.base===cur.base);
+  if(!S.presets.length&&!hasCap('custom_profile'))return `<div class="card"><div class="kick">Presets</div>
+    <div class="lbl">This machine has no performance modes to pick from.</div></div>
+    ${cpuPowerCard()}${gpuPowerCard()}`;
   return `<div class="card">
-    <div class="row"><div class="kick">The machine's own modes</div>
-      <span class="kv">${nat?esc(natM.name||nat):'not in use'}</span></div>
-    <div class="seg wrap" id="native" style="align-self:flex-start;margin-top:var(--space-3)">${
-      S.native.map(m=>`<button data-v="${m.id}" aria-pressed="${nat===m.id}">${esc(m.name)}</button>`).join('')}</div>
-    <div class="lbl" style="margin-top:var(--space-2)">${nat
-      ? esc(natM.desc||'')
-      : 'Hands power limits and fan curves to the EC, releasing your presets below.'}</div>
-    ${canBoost?`<div class="row" style="margin-top:var(--space-3)${nat?'':';opacity:.5'}">
-      <button class="sw" id="fanboost" aria-pressed="${!!S.state.fan_boost}"
-        ${nat?'':'disabled'}><i></i></button>
-      <div style="flex:1;line-height:1.25"><div style="font-size:13px">Fan boost</div>
-        <div class="lbl" style="font-size:11px">${nat
-          ? 'Runs the fans harder at the same temperature'
-          : 'Belongs to the machine\'s own modes. Pick one above first.'}</div></div>
-    </div>`:''}
-    <div class="lbl" id="nativemsg"></div>
-  </div>
-  <div class="card" style="margin-top:var(--space-4)${nat?';opacity:.72':''}">
-    <div class="row"><div class="kick">Your presets</div>
-      <span class="kv">${nat?'released':esc(pre.name||'Custom')}</span></div>
-    <div class="seg wrap" id="preset" style="align-self:flex-start;margin-top:var(--space-3)">${
-      S.presets.map(p=>`<button data-v="${p.id}" aria-pressed="${!nat&&S.activePreset===p.id}">${esc(p.name)}</button>`).join('')}
-      <button data-v="custom" aria-pressed="${!nat&&S.activePreset==='custom'}" disabled>Custom</button></div>
-    <div class="lbl" style="margin-top:var(--space-2)">${nat
-      ? `Held while ${esc(natM.name||'a native mode')} is active — pick one here to take the `
-        +'machine back.'
-      : esc(pre.desc||'Your own limits. Move any slider below and you land here.')}</div>
-    <div class="lbl" id="presetmsg"></div>
-  </div>
-  <div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">Profile button</div></div>
+    <div class="row"><div class="kick">Presets</div>
+      <span class="kv">${custom?(cur.base?'Custom, based on '+esc(baseName):'Custom'):esc(pre.name||act)}</span></div>
+    <div class="pcats" id="preset">${S.presets.filter(m=>m.builtin).map(m=>{
+      const own=S.presets.filter(p=>p.base===m.id);
+      return `<div class="pcat${inForce===m.id?' on':''}">
+        <div class="pcat-head">${esc(m.name)}</div>
+        ${own.map(p=>{const running=p.id===act,shown=v?p.id===v.id:running;
+          return `<div class="pvar${shown?' sel':''}${running?' running':''}" role="button" tabindex="0"
+            data-view="${esc(p.id)}" title="${esc(p.desc||'')}">
+          <button class="pdot" data-activate="${esc(p.id)}" aria-pressed="${!!p.active}"
+            title="${p.active?`${esc(m.label||m.name)}'s active preset: the performance button applies it`
+              :`Make it ${esc(m.label||m.name)}'s active preset, without applying it`}">${p.active?'●':'○'}</button>
+          <span class="pname">${esc(p.builtin?'Default':p.name)}</span>
+          ${running?'<span class="run">running</span>'
+            :`<button class="papply" data-apply="${esc(p.id)}"${draft&&p.id===v.id
+              ?' disabled title="Save or discard the changes first"':''}>apply</button>`}
+        </div>`;}).join('')}
+      </div>`;}).join('')}</div>
+    <div class="lbl" style="margin-top:var(--space-2)">${v
+      ? `Showing ${esc(v.name)}${draft?' (changed, not saved)':''}. It isn't running: changes
+         below are made to it, not to the machine.`
+      : custom
+      ? 'Your own CPU and GPU power on '+esc(baseName||'the machine\'s mode')
+        +'. Save it as a preset to come back to it.'
+      : esc(pre.desc||'')}</div>
+    <div class="row" style="margin-top:var(--space-3);gap:8px;justify-content:flex-start;flex-wrap:wrap">
+      ${v?`${draft&&mine?`<button class="btn" id="presetstore">Save to “${esc(mine.name)}”</button>`:''}
+        ${draft?`<button class="btn btn-secondary" id="presetsave">Save as a new ${esc(modeOf(v.base).name||'')} preset…</button>
+          <button class="btn btn-secondary" id="presetdiscard">Discard changes</button>`:''}
+        <button class="btn btn-secondary" id="presetback">Show what's running</button>`
+      :`<button class="btn btn-secondary" id="presetsave"${cur.base?'':' disabled'}>Save as ${
+        cur.base?'a '+esc(baseName)+' preset':'a preset'}…</button>
+      ${custom&&last?`<button class="btn btn-secondary" id="presetupdate">Update “${esc(last.name)}”</button>`:''}`}
+      ${mine&&!draft?`<button class="btn btn-secondary" id="presetrename">Rename “${esc(mine.name)}”…</button>
+        <button class="btn btn-secondary" id="presetdelete">Delete “${esc(mine.name)}”</button>`:''}</div>
+    ${presetEditor()}
+    <div class="lbl" style="margin-top:var(--space-2)">Each mode has its default and the presets
+      you make from it. Click one to see and change its settings below; only "apply" puts it
+      in force. One per mode is active (●): click a dot to choose it.</div>
     <div class="lbl" style="margin-top:var(--space-2)">${b.listening
-      ? 'The button beside the power key cycles whichever of the two you pick here.'
-      : `Inactive — ${esc(b.error||'not listening')}.`}</div>
-    <div class="seg" id="bcycle" style="align-self:flex-start;margin-top:var(--space-3)">
-      <button data-v="native" aria-pressed="${cyc==='native'}">The machine's modes</button>
-      <button data-v="presets" aria-pressed="${cyc==='presets'}">My presets</button></div>
-    <div class="lbl" style="margin-top:var(--space-2)">The LED follows the EC in its own
-      modes; presets leave it white.</div>
-    <div class="lbl" id="bcyclemsg"></div>
+      ? 'The performance button beside the power key steps through the modes, applying each one\'s active preset.'
+      : `The performance button beside the power key isn't in use: ${esc(b.error||'not listening')}.`}</div>
+    <div class="lbl" style="margin-top:var(--space-2)">A default leaves CPU and GPU power to the
+      system. The fans and the cooling dock are set on their own pages and no preset changes them.</div>
+    <div class="lbl" id="presetmsg"></div>
   </div>
   ${cpuPowerCard()}${gpuPowerCard()}
   ${hasCap('custom_profile')?`<div class="card" style="margin-top:var(--space-4)">
@@ -1883,21 +2037,30 @@ function bind(){
   // Switching one off writes the values shown, so what the sliders say is
   // what goes in force.
   const cpuw=()=>{const o={};document.querySelectorAll('[data-cpuw]').forEach(r=>o[r.dataset.cpuw]=+r.value);return o;};
+  // With a preset loaded (not running), a change goes to its draft.
+  const redraft=ch=>{const p=viewed();if(!p)return false;
+    S.presetDraft={...viewSettings(p),...ch,id:p.id};render();return true;};
   const cpusys=$('#cpusys');
-  if(cpusys)cpusys.onclick=()=>applySettings(S.power.cpu_power.system
-    ?{cpu_power_system:false,cpu_power_w:cpuw()}:{cpu_power_system:true});
+  if(cpusys)cpusys.onclick=()=>{const p=viewed();
+    if(p){redraft({cpu_system:!viewSettings(p).cpu_system,cpu_power_w:cpuw()});return;}
+    applySettings(S.power.cpu_power.system
+      ?{cpu_power_system:false,cpu_power_w:cpuw()}:{cpu_power_system:true});};
   document.querySelectorAll('[data-cpuw]').forEach(r=>{
     r.oninput=()=>{
       // Short is never below Sustained: the one moved pushes the other.
       const s=document.querySelector('[data-cpuw="sustained"]'),f=document.querySelector('[data-cpuw="short"]');
       if(s&&f&&+f.value<+s.value){if(r===s)f.value=s.value;else s.value=f.value;}
       document.querySelectorAll('[data-cpuw]').forEach(x=>{const t=$('#cpuw-'+x.dataset.cpuw);if(t)t.textContent=x.value;});};
-    r.onchange=()=>applySettings({cpu_power_system:false,cpu_power_w:cpuw()});});
+    r.onchange=()=>{if(!redraft({cpu_system:false,cpu_power_w:cpuw()}))
+      applySettings({cpu_power_system:false,cpu_power_w:cpuw()});};});
   const gpusys=$('#gpusys'),gpuoff=$('#gpuoff');
-  if(gpusys)gpusys.onclick=()=>applySettings(S.power.gpu_power.system
-    ?{gpu_power_system:false,gpu_ctgp_offset:+gpuoff.value}:{gpu_power_system:true});
+  if(gpusys)gpusys.onclick=()=>{const p=viewed();
+    if(p){redraft({gpu_system:!viewSettings(p).gpu_system,gpu_ctgp_offset:+gpuoff.value});return;}
+    applySettings(S.power.gpu_power.system
+      ?{gpu_power_system:false,gpu_ctgp_offset:+gpuoff.value}:{gpu_power_system:true});};
   if(gpuoff){gpuoff.oninput=()=>{const t=$('#gpuw');if(t)t.textContent=gpuoff.value;};
-    gpuoff.onchange=()=>applySettings({gpu_power_system:false,gpu_ctgp_offset:+gpuoff.value});}
+    gpuoff.onchange=()=>{if(!redraft({gpu_system:false,gpu_ctgp_offset:+gpuoff.value}))
+      applySettings({gpu_power_system:false,gpu_ctgp_offset:+gpuoff.value});};}
   // Turning the limit on starts from the offset already in force, so the
   // switch alone changes nothing the CPU does.
   const tccon=$('#tccon'),tccr=$('#tcc');
@@ -1927,6 +2090,7 @@ function bind(){
 
   document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>
     applySettings({[b.dataset.toggle]:b.getAttribute('aria-pressed')!=='true'}));
+  const ur=$('#uireload');if(ur)ur.onclick=()=>location.reload();
   const rb=$('#repair');
   if(rb)rb.onclick=async()=>{
     rb.disabled=true; S.repair={pending:true}; render();
@@ -1940,47 +2104,106 @@ function bind(){
     render(); refreshState();
   };
 
+  const presetPost=(route,body)=>api(route,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const applyPreset=async id=>{
+    const p=S.presets.find(x=>x.id===id)||{name:id};
+    msg('#presetmsg','applying '+p.name+'…');
+    const d=await presetPost('/api/preset',{preset:id});
+    if(d&&d.presets)S.presets=d.presets;
+    // A preset puts its mode in force: the mode shown is what the state reads.
+    if(d&&d.state){S.state=d.state;S.applied=d.applied;
+      S.nativeActive=d.state.native_mode||null;}
+    msg('#presetmsg',d&&d.ok?`applied ${p.name}`
+        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+    refreshState();};
   const preset=$('#preset');
-  if(preset)preset.onclick=async e=>{const b=e.target.closest('[data-v]');
-    if(!b||b.disabled)return;
-    msg('#presetmsg','applying '+b.textContent+'…');
-    const d=await api('/api/preset',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({preset:b.dataset.v})});
-    // A preset takes the machine back off the EC, so the native row has
-    // to clear here too or both rows show a selection at once.
-    if(d&&d.state){S.state=d.state;S.activePreset=d.active;S.nativeActive=null;}
-    msg('#presetmsg',d&&d.ok?`applied ${b.textContent}`
-        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
-    refreshState();};
-
-  const native=$('#native');
-  if(native)native.onclick=async e=>{const b=e.target.closest('[data-v]');
-    if(!b||b.disabled)return;
-    msg('#nativemsg','applying '+b.textContent+'…');
-    const d=await api('/api/native',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({mode:b.dataset.v})});
-    if(d&&d.state){S.state=d.state;S.nativeActive=d.active||null;}
-    msg('#nativemsg',d&&d.ok?`applied ${b.textContent}`
-        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
-    refreshState();};
+  const view=id=>{
+    const was=viewed();
+    if(S.presetDraft&&was&&was.id!==id)msg('#presetmsg',`discarded the changes to ${was.name}`);
+    if(!was||was.id!==id)S.presetDraft=null;
+    S.presetView=id===S.applied?null:id;S.presetEdit=null;render();};
+  if(preset){
+    preset.onclick=async e=>{
+      const ap=e.target.closest('[data-apply]'),dot=e.target.closest('[data-activate]'),
+        row=e.target.closest('[data-view]');
+      if(ap){if(ap.disabled)return;
+        S.presetView=null;S.presetDraft=null;S.presetEdit=null;
+        return applyPreset(ap.dataset.apply);}
+      if(dot){const p=S.presets.find(x=>x.id===dot.dataset.activate);
+        if(!p||p.active)return;
+        const d=await presetPost('/api/presets/activate',{id:p.id});
+        if(d&&d.ok){S.presets=d.presets||S.presets;render();
+          msg('#presetmsg',`${p.name} is ${(S.presets.find(x=>x.builtin&&x.id===p.base)||{}).name||p.base}'s active preset`);}
+        else msg('#presetmsg','failed: '+((d&&d.error)||'no response'),true);
+        return;}
+      if(row)view(row.dataset.view);};
+    preset.onkeydown=e=>{const row=e.target.closest('[data-view]');
+      if(row&&e.target===row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();view(row.dataset.view);}};
+  }
+  const pb=$('#presetback');if(pb)pb.onclick=()=>{S.presetView=null;S.presetDraft=null;render();};
+  const pdis=$('#presetdiscard');if(pdis)pdis.onclick=()=>{S.presetDraft=null;render();};
+  // A loaded preset's settings as the server takes them.
+  const viewBody=()=>{const p=viewed(),vs=viewSettings(p);
+    return {base:p.base,cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,
+      gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset};};
+  const pst=$('#presetstore');
+  if(pst)pst.onclick=async()=>{const p=viewed();if(!p)return;
+    const d=await presetPost('/api/presets/save',{id:p.id,name:p.label,...viewBody()});
+    if(d&&d.ok)S.presetDraft=null;
+    presetDone(d,`saved ${p.name}`);};
+  const edit=(op)=>{
+    const p=viewed()||S.presets.find(x=>x.id===S.applied)||{};
+    S.presetEdit={op,id:op==='rename'?p.id:null};
+    S.presetName=op==='rename'?(p.label||''):'';render();
+    const f=$('#presetname');if(f)f.focus();};
+  const ps=$('#presetsave');if(ps)ps.onclick=()=>edit('save');
+  const pr=$('#presetrename');if(pr)pr.onclick=()=>edit('rename');
+  const presetDone=(d,what)=>{
+    if(d&&d.ok){S.presetEdit=null;S.presets=d.presets||S.presets;
+      if(d.applied)S.applied=d.applied;render();msg('#presetmsg',what);refreshState();}
+    else msg('#presetmsg','failed: '+((d&&d.error)||'no response'),true);};
+  const pu=$('#presetupdate');
+  if(pu)pu.onclick=async()=>{
+    const last=S.presets.find(p=>p.id===S.profile.preset);if(!last)return;
+    presetDone(await presetPost('/api/presets/save',{id:last.id,name:last.label}),
+      `updated ${last.name}`);};
+  const pd=$('#presetdelete');
+  if(pd)pd.onclick=async()=>{
+    const p=viewed()||S.presets.find(x=>x.id===S.applied);if(!p||p.builtin)return;
+    if(pd.dataset.sure!=='1'){pd.dataset.sure='1';pd.textContent=`Delete “${p.name}”?`;return;}
+    S.presetView=null;S.presetDraft=null;
+    presetDone(await presetPost('/api/presets/delete',{id:p.id}),`deleted ${p.name}`);};
+  const pn=$('#presetname');
+  if(pn){
+    pn.oninput=()=>{S.presetName=pn.value;};
+    const ok=async()=>{const ed=S.presetEdit;if(!ed)return;
+      const name=pn.value.trim();
+      if(!name){msg('#presetmsg','give it a name',true);return;}
+      // A loaded preset saves as its settings, else as what's running.
+      const v=viewed();
+      const d=ed.op==='rename'
+        ?await presetPost('/api/presets/rename',{id:ed.id,name})
+        :await presetPost('/api/presets/save',v?{name,...viewBody()}:{name});
+      if(d&&d.ok&&ed.op!=='rename'&&v){S.presetDraft=null;S.presetView=d.id;}
+      presetDone(d,ed.op==='rename'?`renamed to ${name}`:`saved ${name}`);};
+    pn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok();}
+      else if(e.key==='Escape'){S.presetEdit=null;render();}};
+    $('#presetok').onclick=ok;
+    $('#presetcancel').onclick=()=>{S.presetEdit=null;render();};
+  }
 
   const fb=$('#fanboost');
   if(fb)fb.onclick=async()=>{
     if(!S.nativeActive)return;
-    msg('#nativemsg','applying…');
+    msg('#fanboostmsg','applying…');
     const d=await api('/api/native',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({mode:S.nativeActive,boost:!S.state.fan_boost})});
     if(d&&d.state)S.state=d.state;
-    msg('#nativemsg',d&&d.ok?`fan boost ${d.boost?'on':'off'}`
+    msg('#fanboostmsg',d&&d.ok?`fan boost ${d.boost?'on':'off'}`
         :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
     refreshState();};
 
-  const bcycle=$('#bcycle');
-  if(bcycle)bcycle.onclick=async e=>{const b=e.target.closest('[data-v]');if(!b)return;
-    const d=await api('/api/button-cycle',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({cycle:b.dataset.v})});
-    if(d&&d.ok){S.buttonCycle=d.cycle;render();}
-    else msg('#bcyclemsg','failed: '+((d&&d.error)||'no response'),true);};
 
   const thr=$('#thr');
   if(thr)thr.onchange=()=>applySettings({charge_threshold:+thr.value});

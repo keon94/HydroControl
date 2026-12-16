@@ -242,10 +242,10 @@ variants:
       ap_oem:      { addr: 0x0741, access: ro, fields: { manual_control: { bit: 0 } } }             # uniwill-laptop sets bit 0 on load
 
     modes:
-      beast:    { value: 0x30, reads: [0x10], description: "The machine's own top mode: 145 W sustained, purple LED." }
-      balanced: { value: 0x20, reads: [0x00], description: "85 W sustained, blue LED." }
-      office:   { value: 0xA0,                description: "45 W sustained, green LED." }
-    mode_cycle: [beast, balanced, office]
+      beast:    { value: 0x30, reads: [0x10], icon: "🚀", description: "The machine's own top mode: 145 W sustained, purple LED." }
+      balanced: { value: 0x20, reads: [0x00], icon: "⚖️", description: "85 W sustained, blue LED." }
+      office:   { value: 0xA0,                icon: "🍃", description: "45 W sustained, green LED." }
+    mode_cycle: [beast, balanced, office]   # icon: optional, shown before the name ("🚀 Beast")
 
     gpu_mode:
       variables:

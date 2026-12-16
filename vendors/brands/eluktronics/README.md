@@ -17,6 +17,8 @@ in this package.
 Measured on the machine:
 - **Performance modes.** Beast · Balanced · Office are the firmware's own modes,
   set with one EC write. They hold 145 / 85 / 45 W sustained.
+  They're the app's built-in presets: a preset of your own is one of them
+  with your own CPU and GPU power.
 - **Graphics mode.** Hybrid · dGPU only, applied at the next reboot. The BIOS
   offers only these two, so the app never writes iGPU-only.
 - **Read-only.** Temperatures, fans, battery health and every other EC value.

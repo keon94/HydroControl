@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The machine's own modes, as the UI sees them.
+"""The machine's own modes and the presets built on them, as the UI sees them.
 
 Native modes worked on the hardware and through the API for a day while being
 invisible in the app -- reachable only by pressing the physical button or
@@ -7,23 +7,13 @@ curling the route. The same gap as the RGB correction flag: a server half and
 no client half, which reads as "not implemented" from the only side the owner
 looks at.
 
-The exclusion is the part worth pinning. Exactly one of the two is in charge,
-because hardware.read_state() reports native_mode as None whenever the
-custom-profile latch is up. The UI must not invent its own tracking of that,
-or the two can disagree.
+The modes are the built-in presets now, in one row with the user's: the
+mode shown is always the one the hardware reads, never one the UI tracks.
 """
 
 from tests import REPO_ROOT
-import json
 import os
-import threading
 import unittest
-import urllib.error
-import urllib.request
-from http.server import ThreadingHTTPServer
-from unittest import mock
-
-from hydroc import server
 
 _UI = os.path.join(REPO_ROOT,
                    "ui", "web", "index.html")
@@ -39,36 +29,105 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def setUp(self):
         self.src = ui()
 
-    def test_the_native_row_is_rendered_from_the_api(self):
-        self.assertIn("S.native.map(", self.src)
-        self.assertIn('id="native"', self.src)
+    def test_a_column_per_mode_with_the_presets_made_from_it(self):
+        """The machine's modes head the columns; under each, its default
+        and the user's presets made from it, the active one marked."""
+        body = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        self.assertIn("S.presets.filter(m=>m.builtin)", body)
+        self.assertIn("p.base===m.id", body)
+        self.assertIn('aria-pressed="${!!p.active}"', body)
+        self.assertIn('id="preset"', body)
+        self.assertNotIn('id="native"', self.src, "a second row of modes is back")
 
-    def test_picking_one_posts_to_the_native_route(self):
+    def test_a_users_preset_is_named_with_its_modes_icon(self):
+        """The name the server gives ("🍃 Quiet gaming"), not the bare
+        label, wherever one is shown; the label only to edit."""
+        body = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        self.assertIn("p.builtin?'Default':p.name", body)
+        for shown in ("last.name", "mine.name"):
+            self.assertIn(shown, body)
+        self.assertNotIn("esc(mine.label)", body)
+
+    def test_only_apply_applies(self):
+        """A click on a preset loads it into the window; its apply button,
+        and nothing else, puts it in force."""
+        i = self.src.index("const preset=$('#preset')")
+        body = self.src[i:self.src.index("const pb=$('#presetback')")]
+        self.assertEqual(body.count("applyPreset("), 1)
+        self.assertIn("applyPreset(ap.dataset.apply)", body)
+        self.assertIn("view(row.dataset.view)", body)
+        self.assertIn("/api/presets/activate", body)          # the dot
+
+    def test_each_row_says_running_or_offers_apply(self):
+        body = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        self.assertIn('<span class="run">running</span>', body)
+        self.assertIn('class="papply" data-apply=', body)
+        self.assertIn('>apply</button>', body)
+
+    def test_a_loaded_preset_is_edited_not_applied(self):
+        """With one loaded, the power cards show its settings and a change
+        goes to a draft of it, kept from an auto-reload until it's saved
+        or discarded."""
+        for card in ("function cpuPowerCard", "function gpuPowerCard"):
+            i = self.src.index(card)
+            self.assertIn("viewSettings(", self.src[i:i + 500])
+        self.assertEqual(self.src.count("if(!redraft("), 2)      # the sliders
+        self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
+        for route in ('id="presetstore"', 'id="presetdiscard"', 'id="presetback"'):
+            self.assertIn(route, self.src)
+
+    def test_fan_boost_still_posts_to_the_native_route(self):
         self.assertIn("/api/native", self.src)
 
     def test_the_api_fields_are_read_into_state(self):
-        for field in ("pz.native", "pz.native_active", "pz.button_cycle"):
+        for field in ("pz.native", "pz.native_active", "pz.current"):
             self.assertIn(field, self.src,
                           f"{field} is served and never read")
 
-    def test_a_preset_clears_the_native_selection(self):
-        """Both rows showing a selection at once would be a lie about the
-        hardware: applying a preset re-arms the latch, which is exactly what
-        makes native_mode read None."""
-        i = self.src.index("/api/preset'")
-        self.assertIn("S.nativeActive=null", self.src[i:i + 600])
+    def test_a_preset_shows_the_mode_it_put_in_force(self):
+        """A preset is a mode with power on top: the mode shown is what the
+        hardware reads after it, not cleared and not guessed."""
+        i = self.src.index("presetPost('/api/preset',")
+        self.assertIn("S.nativeActive=d.state.native_mode", self.src[i:i + 400])
+
+    def test_the_users_presets_can_be_saved_renamed_and_deleted(self):
+        for route in ("/api/presets/save", "/api/presets/rename", "/api/presets/delete"):
+            self.assertIn(route, self.src)
+
+    def test_custom_says_what_it_is_based_on(self):
+        self.assertIn("Custom, based on", self.src)
+
+    def test_fan_profiles_are_offered_and_saved_on_the_fans_page(self):
+        body = self.src[self.src.index("function vFans"):self.src.index("function setDuty")]
+        self.assertIn("S.fan.profiles", body)
+        self.assertIn('id="fanprof"', body)
+        for route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
+            self.assertIn(route, self.src)
+
+    def test_presets_dont_touch_the_fans(self):
+        """Fan and dock settings are independent of presets: the preset
+        bindings send no fan keys."""
+        i = self.src.index("const presetPost=")
+        j = self.src.index("const fb=$('#fanboost')")
+        self.assertNotIn("fan_curve", self.src[i:j])
 
     def test_the_native_row_reflects_only_the_server_truth(self):
         """nativeActive is assigned from the response or the poll, never
         inferred from which button was clicked."""
         self.assertIn("S.nativeActive=pz.native_active", self.src)
 
-    def test_fan_boost_is_shown_only_where_the_model_has_it(self):
-        """The G2 switches modes but has no measured fan boost: a switch
+    def test_fan_boost_is_on_the_fans_page_where_the_model_has_it(self):
+        """The G2 switches modes but had no measured fan boost: a switch
         that the server silently drops would look like it works."""
-        i = self.src.index('id="fanboost"')
-        body = self.src[self.src.index("function vPerf"):i]
+        i = self.src.index("function fanBoostCard")
+        body = self.src[i:self.src.index("function vFans")]
         self.assertIn("hasCap('fan_boost')", body)
+        self.assertIn('id="fanboost"', body)
+        fans = self.src[self.src.index("function vFans"):self.src.index("function setDuty")]
+        self.assertGreaterEqual(fans.count("fanBoostCard()"), 3,
+                                "fan boost missing from a branch of the Fans page")
+        perf = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        self.assertNotIn("fanboost", perf)
 
     def test_capabilities_come_from_the_machine(self):
         i = self.src.index("function hasCap")
@@ -99,64 +158,22 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertNotIn("The EC has no performance modes of its own",
                          self.src)
 
-    def test_the_button_cycle_choice_is_offered(self):
-        self.assertIn('id="bcycle"', self.src)
-        self.assertIn("/api/button-cycle", self.src)
+    def test_the_button_has_no_setting_of_its_own(self):
+        """It steps through every preset; choosing between that and the
+        modes alone made no sense once the modes were presets."""
+        self.assertNotIn('id="bcycle"', self.src)
+        self.assertNotIn("/api/button-cycle", self.src)
 
+    def test_the_preset_in_force_is_beside_the_name(self):
+        i = self.src.index("function renderTitlebar")
+        body = self.src[i:i + 400]
+        self.assertIn("running)", body)
+        self.assertIn("document.title", body)
+        self.assertIn('id="tbRunning"', self.src)
 
-class ButtonCycleRouteTest(unittest.TestCase):
-
-    def setUp(self):
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        self.srv.daemon_threads = True
-        self.port = self.srv.server_address[1]
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.srv.shutdown)
-        self.addCleanup(self.srv.server_close)
-
-    def post(self, route, payload):
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{self.port}{route}",
-            data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json",
-                     server.apitoken.HEADER: server._tokens.token}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=5) as r:
-                return r.status, json.loads(r.read() or b"{}")
-        except urllib.error.HTTPError as e:
-            try:
-                return e.code, json.loads(e.read() or b"{}")
-            except ValueError:
-                return e.code, {}
-
-    def test_it_merges_rather_than_replacing_the_profile(self):
-        """/api/profile overwrites the whole document. Routing this through
-        it would drop every other key, because the UI does not hold them."""
-        saved = {}
-        with mock.patch.object(server, "load_profile",
-                               return_value=({"cpu_pl1": 75,
-                                              "native_mode": "beast"}, None)), \
-             mock.patch.object(server, "save_profile",
-                               side_effect=lambda p: saved.update(p)):
-            status, body = self.post("/api/button-cycle", {"cycle": "presets"})
-        self.assertEqual(status, 200)
-        self.assertTrue(body.get("ok"))
-        self.assertEqual(saved.get("button_cycle"), "presets")
-        self.assertEqual(saved.get("cpu_pl1"), 75, "dropped an unrelated key")
-        self.assertEqual(saved.get("native_mode"), "beast")
-
-    def test_an_unknown_value_is_refused(self):
-        with mock.patch.object(server, "save_profile") as sv:
-            status, body = self.post("/api/button-cycle", {"cycle": "wat"})
-        self.assertEqual(status, 400)
-        self.assertIn("wat", body.get("error", ""))
-        sv.assert_not_called()
-
-    def test_a_missing_value_is_refused(self):
-        with mock.patch.object(server, "save_profile") as sv:
-            status, _ = self.post("/api/button-cycle", {})
-        self.assertEqual(status, 400)
-        sv.assert_not_called()
+    def test_a_press_elsewhere_reaches_an_open_window(self):
+        i = self.src.index("async function poll")
+        self.assertIn("t.preset_seq", self.src[i:i + 600])
 
 
 if __name__ == "__main__":

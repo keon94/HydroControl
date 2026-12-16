@@ -107,14 +107,17 @@ variants:
       beast:
         value: 0x10
         label: Beast
+        icon: "🚀"
         description: The machine's own Turbo mode. The EC's own 205 / 205 / 200 W.
       balanced:
         value: 0x00
         label: Balanced
+        icon: "⚖️"
         description: The machine's own Gaming mode. The EC's own 75 / 75 / 125 W.
       office:
         value: 0xA0
         label: Office
+        icon: "🍃"
         description: >
           The machine's own Office mode. The EC's own 45 / 45 / 125 W. Sets
           the fan-user bit, so the fan tables must hold a curve first.
@@ -325,15 +328,18 @@ variants:
         value: 0x30
         reads: [0x10]
         label: Beast
+        icon: "🚀"
         description: The machine's own top mode. 145 W sustained, purple LED.
       balanced:
         value: 0x20
         reads: [0x00]
         label: Balanced
+        icon: "⚖️"
         description: The machine's own middle mode. 85 W sustained, blue LED.
       office:
         value: 0xA0
         label: Office
+        icon: "🍃"
         description: The machine's own quiet mode. 45 W sustained, green LED.
     mode_cycle: [beast, balanced, office]   # the firmware's own order
 

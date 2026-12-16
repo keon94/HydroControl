@@ -451,6 +451,23 @@ name. The engine's own `EC` object writes nothing. See
      on, and never by a boot, a resume or Re-apply.
    - The user's values sit on top of whichever mode is in force, and are
      written again after every mode change.
+   - A preset (`hydroc/performance/presets.py`) is a mode plus CPU and GPU
+     power, each its own or the system's. The built-in presets are the
+     machine's modes, and they leave both to the system. The user's presets
+     live in the profile under `presets`.
+   - Each mode is a category: its built-in preset, which can't be changed,
+     and the user's made from it (a preset never changes mode). One preset
+     per mode is active, the built-in until another is chosen, kept in the
+     profile under `preset_active`. Active is not applied: it is what the
+     mode stands for, what the profile button puts in force when it reaches
+     that mode. Applying a preset also makes it its mode's active one; the
+     one last applied is under `preset`.
+   - Putting a preset in force goes through the same apply as everything
+     else, against the profile it replaces. So whatever the preset leaves
+     to the system is released.
+   - Fans are not part of a preset: fan boost and the fan curves are carried
+     across a preset change like any mode change. Named fan curves
+     (`hydroc/performance/fans.py`) live under `fan_profiles`.
 4. **One owner per device.** Two processes writing the chin bar produced the
    original intermittency. The daemon owns the hardware, and clients talk only to
    the daemon.

@@ -72,7 +72,7 @@ class TokenRouteTest(unittest.TestCase):
             t.get.return_value = {"cpu_temp_c": 50}
             with urllib.request.urlopen(
                     f"http://127.0.0.1:{self.port}/api/telemetry", timeout=5) as r:
-                self.assertEqual(json.loads(r.read()), {"cpu_temp_c": 50})
+                self.assertEqual(json.loads(r.read())["cpu_temp_c"], 50)
 
 
 class TokenKeeperTest(unittest.TestCase):

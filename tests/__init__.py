@@ -27,3 +27,8 @@ def load_script(relpath: str):
     return mod
 
 _machine.pin(_machine.UNIDENTIFIED)
+
+# Likewise, nothing the suite does pops up on the desktop it runs on. Tests
+# about notifications call notify.command, or turn this back on.
+from hydroc.support import notify as _notify  # noqa: E402
+_notify.ENABLED = False

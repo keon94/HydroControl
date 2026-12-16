@@ -197,6 +197,14 @@ $defs:
         description: The mode's name in the UI.
         type: string
         minLength: 1
+      icon:
+        description: >
+          A symbol shown before the label wherever the mode is named:
+          "🚀 Beast". One emoji or character, since it also goes into desktop
+          notifications and the window's title, where only text goes.
+        type: string
+        minLength: 1
+        maxLength: 8
       description:
         description: What the mode does on this machine, as measured. Shown in the UI.
         type: string

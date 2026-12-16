@@ -241,6 +241,7 @@ class Mode:
     id: str
     label: str
     description: str = ""
+    icon: str = ""                   # shown before the label: "🚀 Beast"
 
 
 @dataclass(frozen=True)

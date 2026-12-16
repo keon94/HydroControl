@@ -10,7 +10,11 @@ a narrow JSON surface:
     GET  /api/telemetry   live readings, ~1 Hz
     GET  /api/state       actual hardware state + drift vs saved profile
     GET  /api/power       CPU and GPU power: limits, and whether they're the system's
-    GET  /api/fan         fan curves: limits, presets, and the curves in force
+    GET  /api/fan         fan curves: limits, named profiles, and the curves in force
+    GET  /api/presets     the presets by mode, each mode's active one, and the one applied
+    POST /api/preset      put a preset in force; it becomes its mode's active one
+    POST /api/presets/{save,rename,delete,activate}    the user's presets; a mode's active one
+    POST /api/fan/profiles/{save,delete}      the user's named fan curves
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
 
@@ -33,6 +37,7 @@ is `journalctl -u hydroc-server`.
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import logging
 import os
@@ -48,7 +53,7 @@ from hydroc.cli import (PROFILE_PATHS,
 from hydroc.core.hardware import Hardware
 from hydroc.core import found, machine, version
 from hydroc.gpu import mode as gpumode
-from hydroc.performance import power, presets
+from hydroc.performance import fans, power, presets
 from hydroc.lighting import rgb
 from hydroc.performance import modes as nativemode
 from hydroc.security import apitoken
@@ -56,7 +61,7 @@ from hydroc.battery import dimming as batterylight, powersaver
 from hydroc.display import colorprofile, daemon as displayd
 from hydroc.keyboard import lockkeys
 from hydroc.performance.button import ProfileButton
-from hydroc.support import logs
+from hydroc.support import logs, notify
 
 log = logging.getLogger("hydroc.server")
 
@@ -97,6 +102,26 @@ def lpp_call(request: dict, timeout: float = 12.0) -> dict:
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                       "ui", "web")
 HOST, PORT = "127.0.0.1", 8781
+
+_ui_seen: dict = {}
+
+
+def ui_build() -> str | None:
+    """A fingerprint of the page this daemon serves, so an open window can
+    tell the page it's running is no longer the one served, and reload. A
+    window open across an update otherwise runs the old page against the
+    new daemon for as long as it stays open. Rehashed only when the file
+    changes."""
+    path = os.path.join(UI_DIR, "index.html")
+    try:
+        st = os.stat(path)
+        key = (st.st_mtime_ns, st.st_size)
+        if _ui_seen.get("key") != key:
+            with open(path, "rb") as fh:
+                _ui_seen.update(key=key, build=hashlib.sha256(fh.read()).hexdigest()[:16])
+        return _ui_seen["build"]
+    except OSError:
+        return None
 
 _hw = Hardware()
 _tokens = apitoken.TokenKeeper()
@@ -146,31 +171,122 @@ def log_changes(what: str, changes) -> None:
             log.warning("%s: %s", what, c)
 
 
-def apply_preset(name: str) -> dict:
-    """Apply a named preset and record it as intent.
+_preset_seq = [0]          # presets put in force since start; see /api/telemetry
+
+
+def apply_preset(pid: str) -> dict:
+    """Put a preset in force and record it as intent: its mode, then its
+    CPU and GPU power, each the preset's or handed back to the system.
+
+    The fans are the user's own business, not the preset's: fan boost
+    and fan curves taken from the system are written again after the
+    mode, which may have reset them, as a mode change does.
 
     Shared by the HTTP route and the physical button so both paths behave
     identically -- the button is not a second, subtly different way to change
     the machine.
     """
-    settings = presets.settings_for(machine.get(), name)
-    if settings is None:
-        return {"ok": False, "error": f"unknown preset {name!r}"}
-    changes = _hw.apply(settings)
-    log_changes(f"preset {name}", changes)
-    failed = {c.setting for c in changes if not c.ok}
+    m = machine.get()
     profile, _ = load_profile()
-    # A preset is Custom, and Custom is the opposite of a native mode. Leaving
-    # a stale native_mode in the profile would have apply() strip these very
-    # keys on the next boot and put the machine back where the user just left.
-    profile["native_mode"] = None
+    p = presets.find(m, profile, pid)
+    if p is None:
+        return {"ok": False, "error": f"unknown preset {pid!r}"}
+    settings = {**power.carried(profile), **presets.settings_for(m, p)}
+    for switch, key in (("cpu_power_system", "cpu_power_w"),
+                        ("gpu_power_system", "gpu_ctgp_offset")):
+        if settings.get(switch):
+            settings.pop(key, None)        # the system's: none of ours with it
+    if profile.get("fan_boost") is not None:
+        settings["fan_boost"] = profile["fan_boost"]
+    # Against the profile it replaces, so a group the preset hands back to
+    # the system is released.
+    changes = _hw.apply(settings, previous=profile)
+    log_changes(f"preset {p.label}", changes)
+    _preset_seq[0] += 1
+    bad = [c for c in changes if not c.ok]
+    if bad:
+        notify.notify(f"Preset {p.name}: not all of it took",
+                      "; ".join(f"{c.setting}: {c.error}" for c in bad))
+    else:
+        notify.notify(f"Preset {p.name} applied")
+    failed = {c.setting for c in changes if not c.ok}
     for k, v in _hw.normalize(settings).items():
         if k not in failed:
             profile[k] = v
+    profile[presets.LAST_KEY] = p.id
+    profile = presets.activate(profile, p)
     _save_quietly(profile)
     state = _hw.read_state()
-    return {"ok": not failed, "preset": name, "active": presets.match(machine.get(), state),
+    return {"ok": not failed, "preset": p.id,
+            "applied": presets.match(m, profile, state),
+            "presets": presets.describe(m, profile),
             "changes": [c.__dict__ for c in changes], "state": state}
+
+
+def edit_presets(op: str, payload: dict) -> tuple[dict, int]:
+    """The user's presets: save (the settings in force, or those given),
+    rename, delete; and activate, which makes any preset its mode's active
+    one. Only the profile changes; nothing is applied."""
+    m = machine.get()
+    profile, _ = load_profile()
+    try:
+        if op == "save":
+            if "base" in payload:
+                base = payload.get("base")
+                cpu, gpu = payload.get("cpu_power_w"), payload.get("gpu_ctgp_offset")
+            else:
+                now = presets.current(m, profile, _hw.read_state())
+                base, cpu, gpu = now.base, now.cpu_power_w, now.gpu_ctgp_offset
+            profile, p = presets.save(m, profile, payload.get("name"), base,
+                                      cpu, gpu, pid=payload.get("id"))
+            if "base" not in payload:              # it is what's in force
+                profile[presets.LAST_KEY] = p.id
+                profile = presets.activate(profile, p)
+            pid = p.id
+        elif op == "activate":
+            pid = payload.get("id")
+            p = presets.find(m, profile, pid or "")
+            if p is None:
+                raise presets.PresetError(f"unknown preset {pid!r}")
+            profile = presets.activate(profile, p)
+        elif op == "rename":
+            pid = payload.get("id")
+            profile = presets.rename(m, profile, pid, payload.get("name"))
+        else:
+            pid = payload.get("id")
+            profile = presets.delete(profile, pid)
+    except presets.PresetError as e:
+        return {"ok": False, "error": str(e)}, 400
+    try:
+        save_profile(profile)
+    except OSError as e:
+        return {"ok": False, "error": str(e)}, 500
+    log.info("preset %s: %s", op, pid)
+    return {"ok": True, "id": pid, "presets": presets.describe(m, profile),
+            "applied": presets.match(m, profile, _hw.read_state())}, 200
+
+
+def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
+    """The user's named fan curves: save, delete. Only the profile changes;
+    the curves are put in force by /api/apply, as any curve is."""
+    spec, why = power.fan_spec(machine.get())
+    if spec is None:
+        return {"ok": False, "error": why or "no fan curves here"}, 400
+    profile, _ = load_profile()
+    name = payload.get("name")
+    try:
+        if op == "save":
+            profile = fans.save_curves(spec, profile, name, payload.get("curves"))
+        else:
+            profile = fans.delete_curves(profile, name)
+    except fans.CurveError as e:
+        return {"ok": False, "error": str(e)}, 400
+    try:
+        save_profile(profile)
+    except OSError as e:
+        return {"ok": False, "error": str(e)}, 500
+    log.info("fan profile %s: %s", op, name)
+    return {"ok": True, "profiles": fans.profiles(spec, profile)}, 200
 
 
 def _save_quietly(profile: dict) -> None:
@@ -214,39 +330,25 @@ def apply_native(name: str, boost: bool | None = None) -> dict:
 
 
 def _on_profile_button() -> None:
-    """Physical button: advance to the next of the machine's own modes.
+    """Physical button: put the next preset in force, the machine's own
+    and then the user's, round again.
 
     Resolved from live hardware rather than a remembered name, so a press
-    after the EC reverted at power-on moves from where the machine actually
-    is.
-
-    This cycles native modes rather than our presets, which is what the same
-    button does under Windows -- and the LED follows it, which it never could
-    before: every preset arms the custom latch, and the EC drives the LED
-    white for the whole time that bit is up. `button_cycle: "presets"` in the
-    profile cycles presets instead, on a machine that has them. Anywhere
-    else it cycles modes whatever the setting says: a press that does
-    nothing is the bug this function exists to fix. A machine without modes
-    of its own does nothing.
+    after the firmware changed the mode on its own moves from where the
+    machine actually is. It walks the modes, putting each one's active
+    preset in force; from Custom, it moves on from the mode in force. A
+    machine without modes does nothing.
     """
     state = _hw.read_state()
     profile, _ = load_profile()
     m = machine.get()
-    if profile.get("button_cycle") == "presets":
-        cur = presets.match(m, state)
-        nxt = presets.next_in_cycle(m, cur)
-        if nxt is not None:
-            log.info("profile button: preset %s -> %s", cur, nxt)
-            apply_preset(nxt)
-            return
-    # Mode only: the button cycles modes, and carrying boost here would
-    # make a mode change silently also change the fan setting.
-    nxt = nativemode.next_in_cycle(machine.get(), state.get("native_mode"))
+    mode = presets.current(m, profile, state).base
+    nxt = presets.next_in_cycle(m, profile, mode)
     if nxt is None:
         log.info("profile button: this machine has no modes to cycle")
         return
-    log.info("profile button: mode %s -> %s", state.get("native_mode"), nxt)
-    apply_native(nxt)
+    log.info("profile button: %s -> %s", mode, nxt)
+    apply_preset(nxt)
 
 
 _button = ProfileButton(_on_profile_button)
@@ -621,7 +723,11 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/status":
             return self._json(_hw.status())
         if route == "/api/telemetry":
-            return self._json(_telemetry.get())
+            # With the count of presets put in force, so an open window
+            # sees a button press within a second rather than at its next
+            # full refresh.
+            return self._json({**(_telemetry.get() or {}),
+                               "preset_seq": _preset_seq[0]})
         if route == "/api/rgb/status":
             kb_ok, kb_why = rgb.keyboard_available()
             cb_ok, cb_why = rgb.chinbar_available()
@@ -640,15 +746,20 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/presets":
             state = _hw.read_state()
             profile, _ = load_profile()
+            m = machine.get()
+            now = presets.current(m, profile, state)
             return self._json({
-                "presets": presets.describe(machine.get()),
-                "active": presets.match(machine.get(), state),
+                "presets": presets.describe(m, profile),
+                "applied": presets.match(m, profile, state),
+                # What's in force, as a preset: the base a "Save as preset"
+                # starts from, and what Custom shows.
+                "current": {"base": now.base, "cpu_power_w": now.cpu_power_w,
+                            "gpu_ctgp_offset": now.gpu_ctgp_offset},
                 # The machine's own modes, listed beside ours because they
                 # are a different kind of thing: these hand control to the
                 # EC, the presets above keep it here.
                 "native": nativemode.describe(machine.get()),
                 "native_active": state.get("native_mode"),
-                "button_cycle": profile.get("button_cycle", "native"),
                 "button": _button.status()})
         if route == "/api/found":
             # What the hardware was holding before hydroc-apply wrote to it.
@@ -693,6 +804,7 @@ class Handler(BaseHTTPRequestHandler):
                 "profile_source": src,
                 "drift": _hw.drift(profile, state),
                 "status": _hw.status(),
+                "ui": ui_build(),
             })
         if route in ("/", "/index.html"):
             return self._file("index.html")
@@ -905,6 +1017,13 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/preset":
             return self._json(apply_preset(payload.get("preset", "")))
 
+        if route in ("/api/presets/save", "/api/presets/rename",
+                     "/api/presets/delete", "/api/presets/activate"):
+            return self._json(*edit_presets(route.rsplit("/", 1)[1], payload))
+
+        if route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
+            return self._json(*edit_fan_profiles(route.rsplit("/", 1)[1], payload))
+
         if route == "/api/native":
             name = payload.get("mode", "")
             if name not in nativemode.ids(machine.get()):
@@ -913,22 +1032,6 @@ class Handler(BaseHTTPRequestHandler):
             boost = payload.get("boost")
             return self._json(apply_native(
                 name, None if boost is None else bool(boost)))
-
-        if route == "/api/button-cycle":
-            # Which of the two the physical button advances. A merge, not a
-            # whole-profile write: /api/profile replaces the document, and
-            # the UI does not hold the other keys to put back.
-            cycle = payload.get("cycle")
-            if cycle not in ("native", "presets"):
-                return self._json(
-                    {"ok": False, "error": f"unknown cycle {cycle!r}"}, 400)
-            profile, _ = load_profile()
-            profile["button_cycle"] = cycle
-            try:
-                save_profile(profile)
-            except OSError as e:
-                return self._json({"ok": False, "error": str(e)}, 500)
-            return self._json({"ok": True, "cycle": cycle})
 
         if route == "/api/rgb/perkey":
             res = rgb.apply_per_key(

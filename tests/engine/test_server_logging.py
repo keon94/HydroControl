@@ -176,7 +176,7 @@ class RequestLogTest(unittest.TestCase):
         with mock.patch.object(server, "load_profile",
                                side_effect=SystemExit("/etc/hydroc/profile.json: bad")), \
                 self.assertLogs("hydroc.server", "ERROR"):
-            status, body = self.request("/api/button-cycle", {"cycle": "native"})
+            status, body = self.request("/api/presets/delete", {"id": "user-x"})
         self.assertEqual(status, 500)
         self.assertIn("profile.json", body["error"])
 
