@@ -15,6 +15,7 @@ care whether anything else has grabbed the key.
 
 from __future__ import annotations
 
+import logging
 import os
 import struct
 import threading
@@ -27,6 +28,8 @@ EVENT_FORMAT = "llHHi"                       # struct input_event
 EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
 EV_KEY = 0x01
 KEY_PRESS = 1
+
+log = logging.getLogger("hydroc.button")
 
 
 def find_device(name: str) -> str | None:
@@ -63,7 +66,7 @@ class ProfileButton(threading.Thread):
         self._error: str | None = None
         self._path: str | None = None
         self._presses = 0
-        self._stop = threading.Event()
+        self._halt = threading.Event()
 
     def status(self) -> dict:
         return {"listening": self._path is not None and self._error is None,
@@ -71,7 +74,11 @@ class ProfileButton(threading.Thread):
                 "presses": self._presses}
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
+
+    def _idle(self, why: str) -> None:
+        self._error = why
+        log.warning("not listening: %s", why)
 
     @override
     def run(self) -> None:
@@ -79,35 +86,39 @@ class ProfileButton(threading.Thread):
         key: InputKey | None = drv.profile_button() if drv is not None else None
         if key is None:
             self._error = "this machine's driver reports no profile button"
+            log.info("%s", self._error)
             return
         self._path = find_device(key.device)
         if not self._path:
-            self._error = (f'input device "{key.device}" not found -- is '
-                           f"{drv.module} loaded?")
+            self._idle(f'input device "{key.device}" not found -- is '
+                       f"{drv.module} loaded?")
             return
         try:
             fh = open(self._path, "rb")
         except OSError as e:
-            self._error = f"{self._path}: {e}"
+            self._idle(f"{self._path}: {e}")
             return
+        log.info("listening on %s (%s)", self._path, key.device)
 
         with fh:
-            while not self._stop.is_set():
+            while not self._halt.is_set():
                 try:
                     data = fh.read(EVENT_SIZE)
                 except OSError as e:
-                    self._error = str(e)
+                    self._idle(str(e))
                     return
                 if not data or len(data) < EVENT_SIZE:
-                    self._error = "input device closed"
+                    self._idle("input device closed")
                     return
                 _, _, etype, code, value = struct.unpack(EVENT_FORMAT, data)
                 if etype != EV_KEY or code != key.code or value != KEY_PRESS:
                     continue
                 self._presses += 1
+                log.info("pressed")
                 try:
                     self._on_press()
                 except Exception as e:
                     # A failed apply must not kill the listener -- the next
                     # press should still work.
                     self._error = f"press handler failed: {e}"
+                    log.exception("the press handler failed")

@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import tempfile
+import subprocess
 import unittest
 from unittest import mock
 
@@ -181,6 +182,88 @@ class DkmsTest(unittest.TestCase):
         self.assertEqual(install.dkms_registrations(status),
                          [("uniwill-laptop", "1.0.hydroc16"),
                           ("uniwill-laptop-1.0", "hydroc16")])
+
+
+class UpToDateDriverTest(unittest.TestCase):
+    """An unchanged driver package isn't rebuilt: its version is a hash of
+    its contents, so the same version in DKMS for every kernel is the same
+    build. Only kernels that lack it are built, and the module is reloaded
+    only when what's loaded isn't DKMS's."""
+
+    PKG = mock.Mock(module="uniwill-laptop", version="2.abc", machine="G2",
+                    src="/usr/src/uniwill-laptop-2.abc")
+    K = ["7.3.7", "7.3.8", "7.3.9"]
+
+    def status(self, *kernels, extra=""):
+        return "".join(f"uniwill-laptop/2.abc, {k}, x86_64: installed "
+                       f"(Original modules exist)\n" for k in kernels) + \
+            "nvidia/620.70.10, 7.3.8, x86_64: installed\n" + extra
+
+    def drive(self, status, rebuild=False, loaded=True, running="7.3.8"):
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            out = status if cmd[:2] == ["dkms", "status"] else ""
+            return subprocess.CompletedProcess(cmd, 0, out, "")
+        uname = mock.Mock(release=running)
+        with mock.patch.object(install, "have", return_value=True), \
+             mock.patch.object(install, "driver_package", return_value=self.PKG), \
+             mock.patch.object(install, "header_kernels", return_value=self.K), \
+             mock.patch.object(install, "run", side_effect=fake_run), \
+             mock.patch.object(install.os.path, "isdir", return_value=True), \
+             mock.patch.object(install.os, "uname", return_value=uname), \
+             mock.patch.object(install, "loaded_out_of_tree", return_value=loaded), \
+             mock.patch.object(install, "stock_binds", return_value=False), \
+             mock.patch.object(install, "purge_manual_installs"), \
+             mock.patch.object(install, "remove_registrations") as removed, \
+             mock.patch.object(install.kmod, "safe_to_reload", return_value=(True, "")), \
+             mock.patch("install.driver_package.stage", return_value="/usr/src/x"), \
+             mock.patch.object(install, "_load_at_boot"), \
+             mock.patch("sys.stdout"):
+            install.install_module(rebuild=rebuild)
+        builds = [c[-1] for c in calls if c[:2] == ["dkms", "build"]]
+        reloaded = ["modprobe", "-r", "uniwill-laptop"] in calls
+        return builds, reloaded, removed.called
+
+    def test_dkms_installed_parses_status(self):
+        st = self.status("7.3.7", "7.3.9", extra="uniwill-laptop/2.abc, 7.3.8, x86_64: built\n")
+        self.assertEqual(install.dkms_installed(st, "uniwill-laptop", "2.abc"),
+                         {"7.3.7", "7.3.9"})
+        self.assertEqual(install.dkms_installed(st, "uniwill-laptop", "2.other"), set())
+
+    def test_unchanged_builds_nothing_and_doesnt_reload(self):
+        self.assertEqual(self.drive(self.status(*self.K)), ([], False, False))
+
+    def test_a_kernel_without_it_is_built_alone(self):
+        builds, reloaded, removed = self.drive(self.status("7.3.7", "7.3.8"))
+        self.assertEqual((builds, reloaded, removed), (["7.3.9"], False, False))
+
+    def test_built_for_the_running_kernel_is_reloaded(self):
+        builds, reloaded, _ = self.drive(self.status("7.3.7", "7.3.9"))
+        self.assertEqual((builds, reloaded), (["7.3.8"], True))
+
+    def test_the_stock_module_loaded_is_reloaded(self):
+        self.assertEqual(self.drive(self.status(*self.K), loaded=False), ([], True, False))
+
+    def test_a_changed_package_is_rebuilt_everywhere(self):
+        old = "".join(f"uniwill-laptop/2.old, {k}, x86_64: installed\n" for k in self.K)
+        self.assertEqual(self.drive(old), (self.K, True, True))
+
+    def test_a_second_registration_means_a_full_rebuild(self):
+        st = self.status(*self.K, extra="uniwill-laptop/2.old, 7.3.6, x86_64: installed\n")
+        self.assertEqual(self.drive(st), (self.K, True, True))
+
+    def test_rebuild_forces_it(self):
+        self.assertEqual(self.drive(self.status(*self.K), rebuild=True), (self.K, True, True))
+
+    def test_repair_always_rebuilds(self):
+        with open(os.path.join(_ROOT, "install", "repair.py")) as fh:
+            self.assertIn("install.install_module(rebuild=True)", fh.read())
+
+    def test_make_passes_rebuild(self):
+        with open(os.path.join(_ROOT, "Makefile")) as fh:
+            self.assertIn("$(if $(REBUILD),--rebuild)", fh.read())
 
 
 class RepairPlanTest(unittest.TestCase):

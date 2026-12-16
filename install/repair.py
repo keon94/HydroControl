@@ -98,7 +98,7 @@ def main(plat: Platform) -> int:
     for a in actions:
         if a == REPAIR_MODULE:
             check_build_tools(plat)
-            install.install_module()
+            install.install_module(rebuild=True)
         elif a == REPAIR_MODPROBE:
             step("Loading acpi_call")
             r = install.run(["modprobe", "acpi_call"], timeout=60)

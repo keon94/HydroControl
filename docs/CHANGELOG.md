@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+### The daemon says what it's doing
+
+- **Its log** (`journalctl -u hydroc-server`) **now has**:
+  - At start: the build, whether it's root, the machine it identified (or
+    why it couldn't) and each thing it can do, and the profile in use.
+  - Every setting a change touched, old value to new, and the error for
+    any that didn't take: from the app, a re-apply and the profile button.
+  - Every change it refused, and why: no token, a stale one (reopen the
+    window), or a request from another site.
+  - The token: kept across a restart, written, or why it couldn't be.
+  - The profile button and the background watchers, and anything that
+    stopped them.
+- **A second copy started by hand says why it can't run.** The service
+  already has the port, so `sudo python3 -m hydroc.server` died with a bare
+  socket traceback. It now names the running service and says to restart
+  that one (`sudo systemctl restart hydroc-server`). It also starts nothing
+  first, so it no longer rewrites the token on the way out.
+- **A request that breaks gets a reply.** The app is told the error, and
+  the log has the traceback. It used to get a closed connection and no
+  reply, and an unreadable profile ended the request thread without a
+  word.
+- A window closing mid-request is no longer a traceback in the log.
+- `--verbose` adds every request, at debug level. In the journal, warnings
+  and errors are filed at their own priority, so `journalctl -u
+  hydroc-server -p warning` shows just those.
+
+### `make install` doesn't rebuild an unchanged driver
+
+- **The driver is built only when its package changed**, or for a kernel
+  that doesn't have it yet. Every run used to remove the DKMS registration,
+  fetch the stock source again and build it for every kernel with headers,
+  then reload the module. The package's version is a hash of its contents,
+  so the same version already installed for a kernel is the same build.
+- **The module is reloaded only when something new was built for the
+  running kernel**, or what's loaded isn't DKMS's.
+- `make install REBUILD=1` does the full rebuild, which also checks whether
+  the kernel's own driver knows the machine yet. `make repair` always does.
+
+### An open app window survives a daemon restart
+
+- **The daemon keeps its token across a restart** (`make install` restarts
+  it), as long as the same user is at the keyboard. An open window used to
+  be refused every change ("no valid X-HydroControl-Token") until it was
+  closed and opened again. A token file it can't trust (not 0400, not that
+  user's, a link, not a token) is replaced, as before, and every boot
+  still starts with a new token.
+- Fixed: the first version of this stopped the daemon from starting
+  (`AttributeError: 'bool' object has no attribute 'is_set'`): it named an
+  attribute `_started`, which `threading.Thread` uses itself. Three threads
+  also named one `_stop`, which breaks `join()` on Python 3.11. A test now
+  rejects any name `Thread` already uses.
+
+### hydroc-display stops retrying where it can't run
+
+- **Under a compositor without Hyprland's colour matrix** (KDE, GNOME),
+  `hydroc-display` exits 2, which its unit doesn't restart. It used to exit
+  1 and be restarted every 3 seconds for the whole session.
+- `make install` says to run `systemctl --user daemon-reload` when the
+  unit was already loaded. Without it, the session's systemd kept starting
+  the old `hydroc.displayd`, which no longer exists.
+
 ### The G2 gets fan boost, GPU power and CPU power
 
 Each was measured on the machine with a reversible write test first

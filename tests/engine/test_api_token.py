@@ -118,6 +118,88 @@ class TokenKeeperTest(unittest.TestCase):
         self.assertFalse(k.check(first))
         self.assertEqual(w.call_args_list[-1].args, (1000,))
 
+    def test_it_starts_as_a_thread(self):
+        # The daemon calls start(), not refresh(): an attribute that
+        # shadows threading.Thread's own once broke it at startup.
+        k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        k.POLL = 0.05
+        k.start()
+        self.addCleanup(k.join, 2)
+        self.addCleanup(k.stop)
+        for _ in range(100):
+            if os.path.exists(self.path):
+                break
+            threading.Event().wait(0.02)
+        with open(self.path) as fh:
+            self.assertEqual(fh.read().strip(), k.token)
+
+    def test_a_restarted_daemon_keeps_the_token_an_open_window_holds(self):
+        first = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        first.refresh()
+        again = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        again.refresh()
+        self.assertEqual(again.token, first.token)
+        self.assertTrue(again.check(first.token))
+
+    def test_it_says_whether_it_kept_or_wrote_the_token(self):
+        with self.assertLogs("hydroc.token", "INFO") as cm:
+            apitoken.TokenKeeper(path=self.path, seat=self.seat).refresh()
+            apitoken.TokenKeeper(path=self.path, seat=self.seat).refresh()
+        self.assertIn(f"token written to {self.path}", cm.output[0])
+        self.assertIn(f"kept the token already in {self.path}", cm.output[1])
+
+    def test_a_write_that_fails_is_logged_once(self):
+        os.makedirs(self.path)                  # a directory where the file goes
+        k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        with self.assertLogs("hydroc.token", "ERROR") as cm:
+            k.refresh()
+            k.refresh()
+        self.assertEqual(len(cm.output), 1)
+        self.assertIn("can't write the token", cm.output[0])
+        self.assertIsNotNone(k.error)
+
+    def test_a_file_it_cant_trust_is_replaced(self):
+        def planted(text, mode=0o400):
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            if os.path.lexists(self.path):
+                os.chmod(self.path, 0o600)
+                os.unlink(self.path)
+            with open(self.path, "w") as fh:
+                fh.write(text)
+            os.chmod(self.path, mode)
+        good = "ab" * 32
+        for name, text, mode in (("readable by others", good, 0o444),
+                                 ("not a token", "hello", 0o400),
+                                 ("too short", "ab" * 8, 0o400)):
+            with self.subTest(name):
+                planted(text, mode)
+                k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+                k.refresh()
+                self.assertNotEqual(k.token, good)
+                with open(self.path) as fh:
+                    self.assertEqual(fh.read().strip(), k.token)
+
+    def test_a_link_is_never_followed(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        target = os.path.join(self.tmp.name, "elsewhere")
+        with open(target, "w") as fh:
+            fh.write("cd" * 32)
+        os.chmod(target, 0o400)
+        os.symlink(target, self.path)
+        k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        k.refresh()
+        self.assertNotEqual(k.token, "cd" * 32)
+
+    def test_another_users_file_is_not_adopted(self):
+        k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        k.refresh()
+        self.active(os.getuid() + 1)
+        root = apitoken.TokenKeeper(path=self.path, seat=self.seat)
+        with mock.patch.object(apitoken.os, "geteuid", return_value=0), \
+             mock.patch.object(root, "_write"):
+            root.refresh()
+        self.assertNotEqual(root.token, k.token)
+
     def test_check_rejects_empty_and_wrong(self):
         k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
         self.assertFalse(k.check(None))

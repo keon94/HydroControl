@@ -22,12 +22,21 @@ Deliberately no external dependencies -- stdlib only, so it runs anywhere the
 rest of the tooling does.
 
     sudo python3 -m hydroc.server            # http://127.0.0.1:8781
+    sudo python3 -m hydroc.server --verbose  # and every request, at debug
+
+It logs what it is and what it does (hydroc/support/logs.py): the build and
+the machine at start, every change a write makes or fails to make, refused
+requests and why, and a traceback for anything that breaks. Installed, that
+is `journalctl -u hydroc-server`.
 """
 
 from __future__ import annotations
 
+import errno
 import json
+import logging
 import os
+import signal
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,7 +46,7 @@ from vendors.compat import override
 from hydroc.cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
 from hydroc.core.hardware import Hardware
-from hydroc.core import found, machine
+from hydroc.core import found, machine, version
 from hydroc.gpu import mode as gpumode
 from hydroc.performance import power, presets
 from hydroc.lighting import rgb
@@ -47,6 +56,9 @@ from hydroc.battery import dimming as batterylight, powersaver
 from hydroc.display import colorprofile, daemon as displayd
 from hydroc.keyboard import lockkeys
 from hydroc.performance.button import ProfileButton
+from hydroc.support import logs
+
+log = logging.getLogger("hydroc.server")
 
 # The LPP dock lives behind a sidecar daemon (hydroc.lpp.daemon) because BLE is async
 # and the dock is optional hardware. This is a thin proxy: no bleak import here,
@@ -121,6 +133,19 @@ class Sampled:
 _telemetry = Sampled(lambda: _hw.telemetry())
 
 
+def log_changes(what: str, changes) -> None:
+    """One line per setting an apply touched: what it was, what it is now,
+    and the error if it didn't take. Nothing to change is said too, so a
+    silent log never means "did it even run?"."""
+    if not changes:
+        log.info("%s: nothing to change", what)
+    for c in changes:
+        if c.ok:
+            log.info("%s: %s", what, c)
+        else:
+            log.warning("%s: %s", what, c)
+
+
 def apply_preset(name: str) -> dict:
     """Apply a named preset and record it as intent.
 
@@ -132,6 +157,7 @@ def apply_preset(name: str) -> dict:
     if settings is None:
         return {"ok": False, "error": f"unknown preset {name!r}"}
     changes = _hw.apply(settings)
+    log_changes(f"preset {name}", changes)
     failed = {c.setting for c in changes if not c.ok}
     profile, _ = load_profile()
     # A preset is Custom, and Custom is the opposite of a native mode. Leaving
@@ -141,13 +167,19 @@ def apply_preset(name: str) -> dict:
     for k, v in _hw.normalize(settings).items():
         if k not in failed:
             profile[k] = v
-    try:
-        save_profile(profile)
-    except OSError:
-        pass
+    _save_quietly(profile)
     state = _hw.read_state()
     return {"ok": not failed, "preset": name, "active": presets.match(machine.get(), state),
             "changes": [c.__dict__ for c in changes], "state": state}
+
+
+def _save_quietly(profile: dict) -> None:
+    """Save the profile; a failure is logged, not raised: the hardware has
+    already changed, and the reply should say what it did."""
+    try:
+        save_profile(profile)
+    except OSError as e:
+        log.warning("the profile was not saved: %s", e)
 
 
 def apply_native(name: str, boost: bool | None = None) -> dict:
@@ -167,15 +199,13 @@ def apply_native(name: str, boost: bool | None = None) -> dict:
     elif profile.get("fan_boost") is not None:
         settings["fan_boost"] = profile["fan_boost"]
     changes = _hw.apply(settings)
+    log_changes(f"mode {name}", changes)
     failed = {c.setting for c in changes if not c.ok}
     if "native_mode" not in failed:
         profile["native_mode"] = name
     if boost is not None and "fan_boost" not in failed:
         profile["fan_boost"] = bool(boost)
-    try:
-        save_profile(profile)
-    except OSError:
-        pass
+    _save_quietly(profile)
     state = _hw.read_state()
     return {"ok": not failed, "native_mode": name,
             "active": state.get("native_mode"),
@@ -203,15 +233,20 @@ def _on_profile_button() -> None:
     profile, _ = load_profile()
     m = machine.get()
     if profile.get("button_cycle") == "presets":
-        nxt = presets.next_in_cycle(m, presets.match(m, state))
+        cur = presets.match(m, state)
+        nxt = presets.next_in_cycle(m, cur)
         if nxt is not None:
+            log.info("profile button: preset %s -> %s", cur, nxt)
             apply_preset(nxt)
             return
     # Mode only: the button cycles modes, and carrying boost here would
     # make a mode change silently also change the fan setting.
     nxt = nativemode.next_in_cycle(machine.get(), state.get("native_mode"))
-    if nxt is not None:
-        apply_native(nxt)
+    if nxt is None:
+        log.info("profile button: this machine has no modes to cycle")
+        return
+    log.info("profile button: mode %s -> %s", state.get("native_mode"), nxt)
+    apply_native(nxt)
 
 
 _button = ProfileButton(_on_profile_button)
@@ -291,11 +326,11 @@ class PowerWatcher(threading.Thread):
         except Exception as e:                              # noqa: BLE001
             if now >= self._kbd_resume_until:
                 self._kbd_resume_until = None
-                print(f"battery lighting: gave up on the keyboard after resume: {e}",
-                      flush=True)
+                log.warning("battery lighting: gave up on the keyboard after "
+                            "resume: %s", e)
             return                                          # USB still settling
         self._kbd_resume_until = None
-        print("battery lighting: " + "; ".join(r["actions"]), flush=True)
+        log.info("battery lighting: %s", "; ".join(r["actions"]))
 
     @staticmethod
     def light_key(profile: dict, ext: bool | None) -> tuple:
@@ -313,9 +348,9 @@ class PowerWatcher(threading.Thread):
         if r.get("changed") or not self.saver_last:
             self.saver_last = r
         if r.get("changed"):
-            print("power saver: " + "; ".join(r.get("actions") or ["no change"])
-                  + "".join(f"; ERROR {e}" for e in r.get("errors") or []),
-                  flush=True)
+            log.info("power saver: %s", "; ".join(r.get("actions") or ["no change"]))
+            for e in r.get("errors") or []:
+                log.warning("power saver: %s", e)
 
     def _rtx(self) -> None:
         import time
@@ -343,11 +378,16 @@ class PowerWatcher(threading.Thread):
                         powersaver.lighting_profile(profile, _on_battery(ext)),
                         _on_battery(ext))
                     if self.last.get("changed"):
-                        print("battery lighting: " + "; ".join(self.last["actions"]),
-                              flush=True)
+                        log.info("battery lighting: %s",
+                                 "; ".join(self.last["actions"]))
                 self._rtx()
+                if self.error is not None:
+                    log.info("power watcher: recovered")
                 self.error = None
-            except Exception as e:                          # noqa: BLE001
+            except (Exception, SystemExit) as e:            # noqa: BLE001
+                # SystemExit: an unreadable profile (load_profile).
+                if str(e) != self.error:                    # once, not every 2 s
+                    log.exception("power watcher: %s (retrying every 2 s)", e)
                 self.error = str(e)
                 self._seen = self._seen_saver = None        # retry next tick
             time.sleep(2)
@@ -464,15 +504,74 @@ def icc_fetch() -> dict:
 class Handler(BaseHTTPRequestHandler):
     server_version = "hydrocd/0.1"
 
+    # (code, payload) of the reply sent, for the line do_POST logs.
+    _replied: tuple[int, object] | None = None
+
     @override
-    def log_message(self, fmt, *args):        # quieter than the default
-        if "--verbose" in sys.argv:
-            super().log_message(fmt, *args)
+    def log_message(self, fmt, *args):
+        # Every request, the UI's 1 Hz polling included: --verbose only.
+        log.debug("%s %s", self.address_string(), fmt % args)
+
+    @override
+    def log_error(self, fmt, *args):
+        # send_error() and a malformed or timed-out request.
+        log.warning("%s: %s", self._line(), fmt % args)
+
+    # -- the two methods: dispatch, then say what happened ----------------
+
+    def _line(self) -> str:
+        return getattr(self, "requestline", "") or "request"
+
+    def do_GET(self):
+        self._guarded(self._get)
+
+    def do_POST(self):
+        route = self.path.split("?")[0]
+        if not self._guarded(self._post):
+            return
+        if self._replied is None:                  # send_error() logged it
+            return
+        code, body = self._replied
+        if code == 403:                            # _post said why, in full
+            return
+        ok = not (isinstance(body, dict) and body.get("ok") is False)
+        if code < 400 and ok:
+            log.info("POST %s -> %d", route, code)
+        else:
+            err = body.get("error") if isinstance(body, dict) else None
+            log.warning("POST %s -> %d: %s", route, code,
+                        err or "failed (no error given)")
+
+    def _guarded(self, method) -> bool:
+        """Run a handler; False if it raised. A client that hung up is a
+        line at debug level. Anything else is a bug: its traceback goes to
+        the log and the client gets a 500 naming it, rather than a
+        connection that closes with no reply."""
+        self._replied = None                       # keep-alive reuses self
+        try:
+            method()
+            return True
+        except (BrokenPipeError, ConnectionResetError):
+            log.debug("%s: the client hung up before the reply",
+                      self._line())
+        # SystemExit too: load_profile() raises it for a profile it can't
+        # read, and in a request thread it would end the thread silently.
+        except (Exception, SystemExit) as e:                    # noqa: BLE001
+            log.exception("%s failed", self._line())
+            if self._replied is None:
+                try:
+                    self._json({"ok": False, "error":
+                                f"the daemon failed: {type(e).__name__}: {e} "
+                                "(journalctl -u hydroc-server)"}, 500)
+                except OSError:
+                    pass
+        return False
 
     # -- helpers ----------------------------------------------------------
 
     def _json(self, payload, code=200):
         body = json.dumps(payload).encode()
+        self._replied = (code, payload)            # nothing sent before this
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -517,7 +616,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- routes -----------------------------------------------------------
 
-    def do_GET(self):
+    def _get(self):
         route = self.path.split("?")[0]
         if route == "/api/status":
             return self._json(_hw.status())
@@ -645,16 +744,26 @@ class Handler(BaseHTTPRequestHandler):
             return f"unexpected Host {host!r}"
         return None
 
-    def do_POST(self):
+    def _post(self):
         route = self.path.split("?")[0]
         bad = self._cross_site()
         if bad:
+            log.warning("POST %s refused: %s", route, bad)
             return self._json({"ok": False, "error": f"refused: {bad}"}, 403)
-        if not _tokens.check(self.headers.get(apitoken.HEADER)):
+        presented = self.headers.get(apitoken.HEADER)
+        if not _tokens.check(presented):
+            log.warning(
+                "POST %s refused: %s", route,
+                f"no {apitoken.HEADER} header (a client other than the app?)"
+                if not presented else
+                f"a stale {apitoken.HEADER}: the window holds a token this "
+                f"daemon didn't issue (now in {_tokens.path}); reopen the "
+                "app window")
             return self._json({"ok": False, "token": False,
                                "error": "refused: this needs the HydroControl app "
                                         f"(no valid {apitoken.HEADER})"}, 403)
         payload = self._body()
+        log.debug("POST %s %.500s", route, json.dumps(payload))
 
         if route == "/api/gpu/set":
             # Not folded into /api/apply on purpose. Everything that route
@@ -738,6 +847,9 @@ class Handler(BaseHTTPRequestHandler):
             # so a group switched back to the system's is released, once.
             changes = _hw.apply(desired, dry_run=bool(payload.get("dry_run")),
                                 previous=saved if payload.get("persist") else None)
+            if not payload.get("dry_run"):
+                log_changes("apply" if payload.get("persist") else "re-apply",
+                            changes)
 
             # A user changing a control is a change of INTENT, so it must be
             # recorded in the profile too -- otherwise drift() compares the new
@@ -885,25 +997,129 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
 
-def main() -> int:
-    if not os.path.isdir(UI_DIR):
-        raise SystemExit(f"UI not found at {UI_DIR}")
+class Server(ThreadingHTTPServer):
+    """The daemon's HTTP server: threads that don't hold up an exit, and
+    errors to the log rather than a bare traceback on stderr."""
+
+    daemon_threads = True
+
+    @override
+    def handle_error(self, request, client_address):
+        # Reached only for what Handler._guarded doesn't catch: a client
+        # that hangs up mid-request, mostly, and the 1 Hz polls make that
+        # routine (closing the window). Not worth a traceback.
+        e = sys.exc_info()[1]
+        if isinstance(e, (BrokenPipeError, ConnectionResetError)):
+            log.debug("client %s hung up", client_address[0])
+        else:
+            log.exception("request from %s failed", client_address[0])
+
+
+def unit_active(name: str = "hydroc-server") -> bool | None:
+    """Is the systemd unit running? None when systemctl can't say."""
+    import subprocess
+    try:
+        r = subprocess.run(("systemctl", "is-active", "--quiet", name),
+                           timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.returncode == 0
+
+
+def why_bind_failed(e: OSError, host: str, port: int) -> str:
+    """What to tell someone whose daemon couldn't take its port: who has it
+    and what to do instead, not an errno."""
+    if e.errno == errno.EADDRINUSE:
+        if unit_active():
+            return (f"{host}:{port} is taken: hydroc-server.service is already "
+                    "running, and it is the daemon the app talks to. Don't "
+                    "start a second copy -- restart that one with `sudo "
+                    "systemctl restart hydroc-server` and follow it with "
+                    "`journalctl -u hydroc-server -f`.")
+        return (f"{host}:{port} is taken by another process (`sudo ss -ltnp "
+                f"'sport = :{port}'` names it). A copy of this daemon "
+                "started by hand is the usual one.")
+    if e.errno == errno.EACCES:
+        return f"not allowed to bind {host}:{port}: {e.strerror}"
+    return f"can't listen on {host}:{port}: {e.strerror or e}"
+
+
+def banner() -> None:
+    """Who is starting: the build, the privileges, the machine and what it
+    can do, and the files that steer it. The first thing to read in a
+    report, and every line of it was once a question asked after the fact."""
+    log.info("HydroControl daemon %s, pid %d, Python %s",
+             version.build_id(), os.getpid(), sys.version.split()[0])
     if os.geteuid() != 0:
-        print("warning: not root -- EC values and writes will be unavailable",
-              file=sys.stderr)
+        log.warning("not root: EC values and every write are unavailable")
+    try:
+        m = machine.summary()
+    except Exception:                                       # noqa: BLE001
+        log.exception("machine identification failed")
+        return
+    if not m["identified"]:
+        log.warning("machine not identified, so read-only: %s", m["why"])
+    else:
+        log.info("machine: %s (%s), %s", m["name"], m["key"], m["why"])
+    if m.get("error"):
+        log.warning("machine: %s", m["error"])
+    fw = m.get("firmware") or {}
+    if fw.get("status"):
+        log.info("firmware: EC %s, BIOS %s -- %s%s", fw.get("ec"), fw.get("bios"),
+                 fw["status"], f" ({fw['note']})" if fw.get("note") else "")
+    for cap, src in m["capabilities"].items():
+        log.info("can: %s (%s)", cap, src)
+    for cap, why in m["unavailable"].items():
+        log.debug("can't: %s -- %s", cap, why)
+    try:
+        _, path = load_profile()
+        log.info("profile: %s", path)
+    except SystemExit as e:
+        log.error("profile unreadable: %s -- changes will fail until it's "
+                  "fixed or removed", e.code)
+
+
+def _thread_died(args) -> None:
+    """A background thread that ends on an exception says so: the default
+    hook prints to stderr unformatted, and drops SystemExit altogether."""
+    log.error("thread %s died: %s: %s",
+              args.thread.name if args.thread else "?",
+              args.exc_type.__name__, args.exc_value,
+              exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+
+def main() -> int:
+    logs.setup(verbose="--verbose" in sys.argv)
+    threading.excepthook = _thread_died
+    if not os.path.isdir(UI_DIR):
+        log.error("UI not found at %s", UI_DIR)
+        return 1
+    banner()
+    # Bind before starting anything: a second copy that can't listen must
+    # not also rewrite the token or grab the profile button.
+    try:
+        srv = Server((HOST, PORT), Handler)
+    except OSError as e:
+        log.error("%s", why_bind_failed(e, HOST, PORT))
+        return 1
+
+    def _terminate(signum, _frame):
+        raise SystemExit(f"signal {signal.Signals(signum).name}")
+    signal.signal(signal.SIGTERM, _terminate)      # systemctl stop
+
     _tokens.start()
     _button.start()
     _sessions.start()
     _power.start()
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"hydroc UI on http://{HOST}:{PORT}  (loopback only, Ctrl-C to stop)")
-    st = _button.status()
-    print("profile button: " + (f"listening on {st['device']}" if st["listening"]
-                                else f"not active -- {st['error']}"))
+    log.info("listening on http://%s:%d (loopback only)", *srv.server_address[:2])
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nstopped")
+        log.info("stopped (Ctrl-C)")
+    except SystemExit as e:
+        log.info("stopped (%s)", e.code)
+    finally:
+        srv.server_close()
     return 0
 
 

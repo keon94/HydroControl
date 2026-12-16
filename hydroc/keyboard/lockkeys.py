@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import glob
 import json
+import logging
 import os
 import socket
 import struct
@@ -48,6 +49,8 @@ import time
 from vendors.compat import override
 
 from hydroc.keyboard.models import Lock
+
+log = logging.getLogger("hydroc.locks")
 
 KEYBOARD_NAME = "AT Translated Set 2 keyboard"
 
@@ -329,18 +332,18 @@ class SessionWatcher(threading.Thread):
         super().__init__(daemon=True, name="lockkeys-sessions")
         self._get_profile = get_profile
         self._root = root
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self.last: list[dict] = []
         self.error: str | None = None
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
 
     @override
     def run(self) -> None:
         seen = graphical_sessions(self._root)
         pending: dict[str, list[float]] = {}
-        while not self._stop.wait(self.POLL):
+        while not self._halt.wait(self.POLL):
             now = time.monotonic()
             for sid in graphical_sessions(self._root) - seen:
                 seen.add(sid)
@@ -354,5 +357,6 @@ class SessionWatcher(threading.Thread):
                         self.error = None
                     except Exception as e:                 # noqa: BLE001
                         self.error = str(e)
+                        log.exception("session %s: lock defaults failed", sid)
                 if not times:
                     del pending[sid]

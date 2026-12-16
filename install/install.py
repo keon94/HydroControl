@@ -324,23 +324,52 @@ def remove_registrations() -> None:
     purge_manual_installs()
 
 
-def install_package(pkg) -> None:
-    from . import driver_package as dp
-    dst = dp.stage(pkg)
-    ok(f"{pkg.machine} staged in {dst}")
-    r = run(["dkms", "add", "-m", pkg.module, "-v", pkg.version])
-    if r.returncode != 0:
-        print(tail(r.stdout + r.stderr))
-        raise Abort("DKMS add failed — output above")
+def header_kernels() -> list[str]:
+    """Every installed kernel with headers, which DKMS can build for."""
+    return sorted(kbuild.split("/")[3] for kbuild in glob.glob("/lib/modules/*/build")
+                  if os.path.isdir(kbuild))
 
-    # Every installed kernel with headers, not only the running one: otherwise
-    # LTS and alternate kernels have no module until a hook next runs for them.
+
+def dkms_installed(status: str, module: str, version: str) -> set[str]:
+    """The kernels `dkms status` has module/version installed for."""
+    out = set()
+    for line in status.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 3 and parts[0] == f"{module}/{version}" \
+                and ": installed" in line:
+            out.add(parts[1])
+    return out
+
+
+def loaded_out_of_tree(module: str = DKMS_NAME) -> bool:
+    """Is `module` loaded, and from outside the kernel's tree (DKMS's)? The
+    kernel taints with O for every out-of-tree module."""
+    try:
+        with open(f"/sys/module/{module.replace('-', '_')}/taint") as fh:
+            return "O" in fh.read()
+    except OSError:
+        return False
+
+
+def install_package(pkg, kernels: list[str] | None = None) -> bool:
+    """Stage, add and build `pkg` for `kernels` (every one with headers when
+    None, adding it to DKMS first). Whether the running kernel's was built."""
+    from . import driver_package as dp
+    if kernels is None:
+        dst = dp.stage(pkg)
+        ok(f"{pkg.machine} staged in {dst}")
+        r = run(["dkms", "add", "-m", pkg.module, "-v", pkg.version])
+        if r.returncode != 0:
+            print(tail(r.stdout + r.stderr))
+            raise Abort("DKMS add failed — output above")
+        # Every installed kernel with headers, not only the running one:
+        # otherwise LTS and alternate kernels have no module until a hook
+        # next runs for them.
+        kernels = header_kernels()
+
     # Each build fetches the stock source at its own kernel's tag.
     kernel = os.uname().release
-    for kbuild in sorted(glob.glob("/lib/modules/*/build")):
-        if not os.path.isdir(kbuild):
-            continue
-        kver = kbuild.split("/")[3]
+    for kver in kernels:
         b = run(["dkms", "build", "-m", pkg.module, "-v", pkg.version, "-k", kver])
         i = (run(["dkms", "install", "-m", pkg.module, "-v", pkg.version, "-k", kver,
                   "--force"])
@@ -353,21 +382,57 @@ def install_package(pkg) -> None:
         else:
             warn(f"DKMS build for {kver} failed (not the running kernel; continuing)")
     ok("DKMS rebuilds it whenever a kernel is installed")
+    return kernel in kernels
 
 
-def install_module() -> None:
+def _already_built(pkg) -> list[str] | None:
+    """The kernels `pkg` still needs building for, when this exact version
+    is the only registration and its source is staged; None when it isn't,
+    and everything has to be done again. The version is a hash of the
+    package, so an unchanged package is the same version."""
+    status = run(["dkms", "status"]).stdout
+    if dkms_registrations(status) != [(pkg.module, pkg.version)] \
+            or not os.path.isdir(pkg.src):
+        return None
+    have = dkms_installed(status, pkg.module, pkg.version)
+    return [k for k in header_kernels() if k not in have]
+
+
+def install_module(rebuild: bool = False) -> None:
+    """`rebuild`: remove and build everything even when it's up to date, as
+    repair does and `make install REBUILD=1` asks. Without it an unchanged
+    package is left as it is, built only for kernels that lack it, and the
+    module is reloaded only when what's loaded isn't it."""
     step("Installing the kernel driver")
     if not have("dkms"):
         raise Abort("dkms is needed to build the driver (make check lists it)")
     pkg = driver_package()
-    remove_registrations()
-    if pkg is None:
-        ok(f"no machine file in patches/ for this machine: the kernel's own {DKMS_NAME}")
-    elif stock_binds(pkg.module):
-        ok(f"the kernel's own {pkg.module} already knows this machine; nothing to build")
-        warn(f"{pkg.machine} is upstream now, and can be deleted")
+    missing = None if (pkg is None or rebuild) else _already_built(pkg)
+    built_running = True
+    if missing is not None:
+        # Up to date: the upstream check (stock_binds) needs ours removed
+        # first, so it waits for a package that changed, or REBUILD=1.
+        purge_manual_installs()
+        if missing:
+            built_running = install_package(pkg, missing)
+        else:
+            ok(f"{pkg.module} {pkg.version} is already built for every kernel; "
+               f"nothing to rebuild (REBUILD=1 forces it)")
+            built_running = False
     else:
-        install_package(pkg)
+        remove_registrations()
+        if pkg is None:
+            ok(f"no machine file in patches/ for this machine: the kernel's own {DKMS_NAME}")
+        elif stock_binds(pkg.module):
+            ok(f"the kernel's own {pkg.module} already knows this machine; nothing to build")
+            warn(f"{pkg.machine} is upstream now, and can be deleted")
+        else:
+            install_package(pkg)
+
+    if pkg is not None and not built_running and loaded_out_of_tree():
+        ok(f"{DKMS_NAME} is loaded from DKMS already; not reloaded")
+        _load_at_boot()
+        return
 
     # Never unload without a file to load back -- see hydroc/support/kmod.py. A kernel
     # upgrade since boot removes the running kernel's module tree, and the
@@ -380,7 +445,10 @@ def install_module() -> None:
     if r.returncode != 0:
         raise Abort("module installed but would not load — see: dmesg | tail")
     ok("loaded from " + (run(["modinfo", "-n", DKMS_NAME]).stdout.strip() or "?"))
+    _load_at_boot()
 
+
+def _load_at_boot() -> None:
     os.makedirs(MODULES_LOAD, exist_ok=True)
     for name, conf in (("uniwill-laptop", "uniwill.conf"), ("acpi_call", "acpi_call.conf")):
         with open(os.path.join(MODULES_LOAD, conf), "w") as fh:
@@ -430,7 +498,7 @@ def install_units(bleak: bool, dock: bool = False) -> None:
         if u in ("hydroc-server", "hydroc-lpp"):
             run(["systemctl", "try-restart", f"{u}.service"])
     ok("a running hydroc-server / hydroc-lpp restarted onto the new code "
-       "(reopen an open HydroControl window: the restart issues a new token)")
+       "(an open HydroControl window keeps working)")
     # The dock sidecar runs on machines whose family has a dock. With no dock
     # in range it backs off to one scan a minute, which is cheap; the app
     # shows the dock's section once it connects. Started after the
@@ -480,6 +548,7 @@ def install_desktop(plat: Platform) -> None:
         fh.write(render_unit("hydroc-display"))
     ok("hydroc-display user unit installed (display colour modes, Hyprland)")
     warn("  start it from your Hyprland autostart:  systemctl --user start hydroc-display")
+    warn("  already running? pick up the new unit:   systemctl --user daemon-reload")
 
 
 # ── 4c. shell plugins ────────────────────────────────────────────────────────
@@ -611,6 +680,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("action", nargs="?", default="install",
                     choices=("install", "check", "module", "repair"))
     ap.add_argument("--distro", help="skip detection: arch, fedora, opensuse, generic")
+    ap.add_argument("--rebuild", action="store_true",
+                    help="rebuild the driver even when it's up to date")
     args = ap.parse_args(argv)
 
     try:
@@ -627,7 +698,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         require_root()
-        install_module()
+        install_module(rebuild=args.rebuild)
         if args.action == "module":
             step("Module only — done.")
             return 0

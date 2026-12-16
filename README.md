@@ -87,7 +87,7 @@ Boot on, enrol DKMS's signing key once (`make check` prints the command).
 ```bash
 git clone <repo> HydroControl && cd HydroControl
 make check      # verify prerequisites, change nothing
-make install    # build + install (asks for sudo)
+make install    # build + install (asks for sudo); again after a pull
 make doctor     # later: check the install and the hardware (asks for sudo)
 make repair     # fix what doctor finds broken
 ```
@@ -102,6 +102,11 @@ driver source for that kernel and builds it with the machine's entry from
 `patches/` (nothing is built once the stock driver knows the machine). It sets
 the driver to load at boot, and installs two systemd units that re-apply EC
 settings after every power cycle and resume.
+
+Running `make install` again (after a `git pull`, say) rebuilds the driver
+only when its package changed, and only for kernels that don't have it yet;
+otherwise it updates the rest and restarts the daemon. `make install
+REBUILD=1` rebuilds it anyway.
 
 Where your desktop shell has them, it also adds the
 [DankMaterialShell bar plugin](ui/app/plugins/dms/README.md) and the matugen
@@ -167,6 +172,21 @@ The same diagnosis is available from the terminal:
 ```bash
 make doctor          # or: sudo python3 -m hydroc.cli doctor
 ```
+
+### A change didn't take, and you want to know why
+
+The daemon logs every change it makes, the old value and the new, every one
+it refused and why, and a traceback for anything that broke. It starts by
+saying which build it is and which machine it found:
+
+```bash
+journalctl -u hydroc-server -f            # follow it
+journalctl -u hydroc-server -p warning    # just what went wrong
+```
+
+It runs as a service (the app starts it). To restart it, use `sudo systemctl
+restart hydroc-server`, not a second `sudo python3 -m hydroc.server`: a second
+copy can't have the port, and says so.
 
 ### "hwmon is down" / most controls missing
 

@@ -34,6 +34,10 @@ import sys
 from hydroc.display import colormodes as displaymode, colorprofile
 
 CTM_IFACE = "hyprland_ctm_control_manager_v1"
+# serve()'s exit when the compositor isn't one this can drive: it won't
+# become one, so the unit's RestartPreventExitStatus keeps systemd from
+# retrying it every few seconds for the whole session.
+NOT_SUPPORTED = 2
 STATE_PATH = os.path.expanduser("~/.config/hydroc/display.json")
 
 
@@ -276,9 +280,9 @@ def serve() -> int:
         print(f"hydroc-display: no Wayland session: {e}", file=sys.stderr)
         return 1
     if client.manager is None:
-        print(f"hydroc-display: compositor has no {CTM_IFACE} (not Hyprland?)",
-              file=sys.stderr)
-        return 1
+        print(f"hydroc-display: compositor has no {CTM_IFACE} (not Hyprland?); "
+              f"nothing to do in this session", file=sys.stderr)
+        return NOT_SUPPORTED
     svc = Service(client, load_state())
     svc.apply()
     print(f"hydroc-display: {svc.state['mode']} on {svc.applied or 'nothing'}"

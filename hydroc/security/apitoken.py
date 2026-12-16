@@ -16,6 +16,11 @@ owned by that user. When the active user changes, a new token is issued and the
 file changes hands, so a token read by someone who has since switched away
 stops working. Nothing to install, no group to join, no re-login.
 
+A restarted daemon (make install restarts it) keeps the token it finds in
+the file, if that's still the active user's: an app window already open
+holds it, and would otherwise be refused until reopened. /run is emptied at
+every boot, so a boot still starts with a new one.
+
 GET stays open. It only reads, and the UI page itself has to load before it can
 present a token. A client that cannot read the token gets a read-only app.
 
@@ -25,12 +30,15 @@ present a token. A client that cannot read the token gets a read-only app.
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import secrets
-import sys
+import stat
 import threading
 
 from vendors.compat import override
+
+log = logging.getLogger("hydroc.token")
 
 HEADER = "X-HydroControl-Token"
 RUN_DIR = "/run/hydroc"
@@ -87,10 +95,11 @@ class TokenKeeper(threading.Thread):
         self._path = path
         self._seat = seat
         self._lock = threading.Lock()
-        self._stop = threading.Event()
+        self._halt = threading.Event()
         self.token = secrets.token_hex(32)
         self.uid: int | None = None
         self.error: str | None = None
+        self._adopt_tried = False        # the first refresh may adopt the file's
 
     @property
     def path(self) -> str:
@@ -100,15 +109,52 @@ class TokenKeeper(threading.Thread):
         with self._lock:
             return bool(presented) and hmac.compare_digest(presented, self.token)
 
+    def _adopt(self, uid: int | None) -> bool:
+        """Take the token already in the file, as a daemon before this one
+        left it: a regular file, not a link, 0400, owned by `uid` (root's
+        without an active user), holding one token. False otherwise."""
+        owner = uid if uid is not None else 0
+        try:
+            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            return False
+        try:
+            st = os.fstat(fd)
+            raw = os.read(fd, 256)
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+        t = raw.decode("ascii", "replace").strip()
+        if not (stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o400
+                and st.st_uid == owner and len(t) == len(self.token)
+                and all(c in "0123456789abcdef" for c in t)):
+            return False
+        self.token = t
+        return True
+
     def refresh(self) -> None:
         """Re-issue the token if the seat's active user changed."""
         uid = seat_uid(self._seat) if os.geteuid() == 0 else os.getuid()
         if uid == self.uid and os.path.exists(self.path):
             return
         with self._lock:
+            if self.uid is None and not self._adopt_tried:
+                self._adopt_tried = True
+                if self._adopt(uid):
+                    self.uid = uid
+                    log.info("kept the token already in %s (uid %s): "
+                             "an open window keeps working", self.path, uid)
+                    return
             if self.uid is not None and uid != self.uid:
                 self.token = secrets.token_hex(32)
+                log.info("the seat's user changed (uid %s -> %s): new token; "
+                         "a window the old user opened is now read-only",
+                         self.uid, uid)
             self._write(uid)
+            if self.error is None:
+                log.info("token written to %s, readable by uid %s", self.path,
+                         uid if uid is not None else "0 (no active user)")
             self.uid = uid
 
     def _write(self, uid: int | None) -> None:
@@ -130,18 +176,20 @@ class TokenKeeper(threading.Thread):
             os.replace(tmp, path)
             self.error = None
         except OSError as e:
+            if self.error != f"{path}: {e}":         # once, not every POLL
+                log.error("can't write the token: %s: %s -- the app can't "
+                          "make changes", path, e)
             self.error = f"{path}: {e}"
-            print(f"api token: {self.error}", file=sys.stderr)
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
 
     def stop(self) -> None:
-        self._stop.set()
+        self._halt.set()
 
     @override
     def run(self) -> None:
         self.refresh()
-        while not self._stop.wait(self.POLL):
+        while not self._halt.wait(self.POLL):
             self.refresh()

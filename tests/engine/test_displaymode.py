@@ -129,3 +129,22 @@ class ServiceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NotHyprlandTest(unittest.TestCase):
+    """Under KDE or GNOME there's no colour matrix to drive, for the whole
+    session: an exit systemd doesn't retry, not a failure every 3 s."""
+
+    def test_exit_is_the_one_the_unit_doesnt_restart(self):
+        import os
+        from unittest import mock
+
+        class NoManager:
+            manager = None
+        with mock.patch.object(displayd, "CtmClient", NoManager):
+            self.assertEqual(displayd.serve(), displayd.NOT_SUPPORTED)
+        unit = os.path.join(os.path.dirname(__file__), "..", "..", "install",
+                            "systemd", "hydroc-display.service")
+        with open(unit) as fh:
+            self.assertIn(f"RestartPreventExitStatus={displayd.NOT_SUPPORTED}\n",
+                          fh.read())
