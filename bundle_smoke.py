@@ -30,7 +30,7 @@ import sys
 
 # Packages the bundle ships. Imports of anything else are somebody else's
 # problem and are deliberately not checked here.
-OWN_PACKAGES = ("hydroc", "kbctrl", "install")
+OWN_PACKAGES = ("hydroc", "kbctrl", "install", "vendors")
 
 # The installer copies these out of the bundle to build the module. make-bundle.sh
 # skips missing ones without complaint, so assert them explicitly.
@@ -130,6 +130,11 @@ def check_runs(bundle: str) -> None:
             ("hydroc.deps check",   ["-m", "hydroc.deps", "check", "bleak"]),
             ("hydroc.kmod check",   ["-m", "hydroc.kmod", "check",
                                      "uniwill-laptop"]),
+            # config/ loads and every machine class registers. Raises (a
+            # traceback, so a failure) when either is missing or broken.
+            ("vendors.loader",      ["-c", "from vendors import loader; "
+                                     "d = loader.detect(); "
+                                     "assert d.error is None, d.error"]),
             # What `make check` runs: read-only, and it changes nothing.
             ("make check",          ["-E", "-s", "-m", "install", "check"]),
     ):

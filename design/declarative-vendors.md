@@ -1,7 +1,9 @@
 # Declarative vendors
 
-**Status:** proposed 2026-12-15. Steps 1 and 2 of the migration (below) are
-done: the schemas, the loader and the data exist, and nothing uses them yet.
+**Status:** proposed 2026-12-15. Steps 1 to 3 of the migration (below) are
+done: the schemas, the loader, the data, `loader.detect()` and the G2's class
+exist. The engine doesn't use them yet, except that `hydroc/ec.py` now takes
+its transport from `vendors/chassis/uniwill/ec.py`.
 
 ## Why
 
@@ -500,9 +502,11 @@ class G2(MachineProtocol):
 `ec.write(name, value)` resolves `name` through the merged `registers:` map
 and refuses anything that isn't `access: rw`. Writing by address is not
 offered to classes. This replaces `Model.ec_writable` and the check in
-today's `EC.write()`. Diagnostic scripts keep a narrow raw route by address
+today's `EC.write()`. The transport underneath checks too: its allow-list is
+the addresses of the variant's `rw` registers, and a transport built without
+one is read-only. Diagnostic scripts keep a narrow raw route by address
 with their own allow-list, as `tmp/` probes do now, and `hydroc/ec.py`
-stays as a thin re-export for the 23 root scripts that import it until the
+stays as a thin re-export for the scripts that import it until the
 migration ends.
 
 ## The engine
@@ -566,8 +570,8 @@ Fedora they're `python3-pyyaml` and `python3-jsonschema`; on Arch,
 CI installs them, `pyproject.toml` lists them, and a test keeps them to
 `vendors/loader.py`, which imports them lazily: without them the daemon
 still starts, with the machine unidentified. Still to do, in step 4: the
-installer's prerequisites, and `make-bundle.sh` (which copies `hydroc/*.py`
-by name) adding `vendors/` and `config/`.
+installer's prerequisites. `make-bundle.sh` ships `vendors/` and `config/`
+since step 3, and `bundle_smoke.py` checks that the bundled config loads.
 
 ## Migration (one branch per step)
 
@@ -579,6 +583,11 @@ by name) adding `vendors/` and `config/`.
    moves here; `hydroc/ec.py` re-exports it), `generic/uefi.py`, and the
    G2's class with modes and GPU mode. The Uniwill package also checks what
    its schema can't: one GPU mode per byte, and `fan_curves` naming modes.
+   *Done.* As built: the transport moved as `Transport`, and `EC` is the
+   by-name view over it. `hydroc/ec.py` keeps a subclass of `Transport` with
+   today's guard by model and the G1's helpers, for step 4 and step 5 to
+   remove. `loader.detect()` also landed here (identify, resolve firmware,
+   check the classes, build one), so step 4 only has to call it.
 4. The engine switches to `loader.detect()` and `MachineProtocol`; the G1 is
    refused. `model.py`, `model.allows` and `ec_writable` go.
 5. Remove the G1's runtime code and its tests: the G1 mode sequence, the

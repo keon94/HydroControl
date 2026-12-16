@@ -146,7 +146,8 @@ hydroc/            the application (daemon, CLI, desktop app, UI)
   desktop.py       GTK4 + WebKitGTK window
   ui/index.html    the app; no build step
   systemd/         apply · resume · server · lpp · display units
-vendors/           the declarative loader (config/ → variants); grows in step 3
+vendors/           the loader (config/ → a class per variant), the Uniwill EC
+                   transport, UEFI variables, and the G2's class
 config/            schemas and machine data, YAML (see config/brands/README.md)
 design/            design documents for work in progress
 install/           make check / install / repair, per distribution

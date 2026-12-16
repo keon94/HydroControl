@@ -22,6 +22,12 @@ for f in "$DIR"/hydroc/*.py; do copy "hydroc/$(basename "$f")"; done
 copy hydroc/desktop_files
 copy hydroc/ui;         copy hydroc/systemd
 
+# The machine classes and their data. hydroc/ec.py imports the transport from
+# vendors/, and the loader reads config/. Every module ships, as above.
+while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
+  < <(find "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
+copy config
+
 # RGB transport (keyboard + chin bar)
 copy kbctrl/kbctrl
 copy kbctrl/key_matrix.json

@@ -19,7 +19,7 @@ accessors, but it is a different machine. Measured on the G2 on 2026-12-15:
 | | G1 (below) | G2 |
 |---|---|---|
 | `0x0751` | `MANUAL_FAN_CTRL` bitfield; bit 7 `FAN_MODE_USER` stops the fans and is one-way | the performance mode, written as a literal: `0x30` Beast, `0x20` Balanced, `0xA0` Office. In Office, bit 7 is set and the fans keep running |
-| Performance modes | none in the firmware; the host decides (§3.7) | in the firmware; one `0x0751` write switches real CPU limits (157/85/45 W) and the LED |
+| Performance modes | none in the firmware; the host decides (§3.7) | in the firmware; one `0x0751` write switches real CPU limits (145/85/45 W sustained) and the LED |
 | `0x0727` bit 6 latch | clear at boot; armed means "Custom" | reads `0x40` at boot, so it is already armed |
 | CPU power limits | EC `0x0783`–`0x0785`, with the PL4 half scale (below) | read 0 on the G2; the AMD limits sit behind the SMU |
 | GPU mode | `UniWillVariable[0x62]` + `TpvSetup[0x01]`, values 1/2/4 (§7.7) | `OemMagicVariable[0x62]` behind `OemMagicDoor`, values 0/1; the BIOS offers only Hybrid and dGPU |

@@ -1,33 +1,31 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.ec — Embedded controller access via the firmware's own ACPI methods.
+hydroc.ec -- the EC as the engine uses it today.
 
-The DSDT exposes the EC as MMIO at 0xFE410000, wrapped by \\_SB.INOU.ECRR (read)
-and \\_SB.INOU.ECRW (write), serialised behind the ACPI mutex UWOL. Going
-through those is materially safer than poking /dev/mem, which bypasses the lock
-and can race the EC's own firmware.
+The transport (acpi_call, the 6 ms gap, the locks, reply parsing) lives in
+vendors/chassis/uniwill/ec.py and is re-exported here, so the probe scripts
+that import hydroc.ec keep working. What stays here until the engine moves to
+vendors/ (design/declarative-vendors.md, steps 4 and 5):
+
+* the write guard by model (hydroc.model), which step 4 replaces with the
+  guard by register name in vendors/chassis/uniwill/ec.py;
+* the G1's register addresses and helpers (power limits, the custom latch,
+  the TCC offset), which step 5 removes.
 
 Two windows matter, both reached through the same accessors:
 
     0x07xx   settings   -- the write side
     0x04xx   ECXP       -- the EC's live values; writes here are accepted and
                            silently discarded
-
-That asymmetry is the single most expensive lesson from reverse engineering
-this machine: ECRW reports success for writes that do nothing. Every write in
-this module is therefore read back and verified.
 """
 
 from __future__ import annotations
 
-import fcntl
-import os
-import threading
 import time
 
-CALL = "/proc/acpi/call"
-ECRR = r"\_SB.INOU.ECRR"
-ECRW = r"\_SB.INOU.ECRW"
+from vendors.chassis.uniwill.ec import (  # noqa: F401 -- re-exported
+    CALL, EC_DELAY_S, ECRR, ECRW, LOCK_PATH, ECUnavailable, ECWriteRejected,
+    Transport, parse_reply)
 
 # --- settings window (writable) ---
 REG_AP_OEM         = 0x0741     # bit 0 = ENABLE_MANUAL_CTRL, the master switch
@@ -35,16 +33,6 @@ REG_CUSTOM_PROFILE = 0x0727     # bit 6 arms custom TDP/fan control
 # TDP settings are a contiguous triple from 0x0783 -- tuxedo-drivers indexes
 # them 0/1/2 off that base. PL3 is not addressable here.
 REG_TDP_BASE       = 0x0783
-# Minimum gap between EC accesses. uniwill-acpi.c uses UNIWILL_EC_DELAY_US =
-# 6000 and sleeps usleep_range(6000, 12000) after every ECRR/ECRW, because the
-# OEM software does. Going faster stops the fans -- see EC._call.
-EC_DELAY_S = 0.006
-
-# Cross-process half of EC._lock. The daemon and a probe run side by side, and
-# /proc/acpi/call is one global request/response file: without this, each can
-# read the other's answer.
-LOCK_PATH = "/run/hydroc/ec.lock"
-
 REG_PL1_SETTING    = 0x0783     # watts, 0 = firmware default
 REG_PL2_SETTING    = 0x0784
 REG_PL4_SETTING    = 0x0785     # NOTE: half-scale when double-PL4 is set
@@ -89,177 +77,24 @@ BIT_HAS_CHARGE_PROFILE = 1 << 3
 BIT_HAS_FAN_CTRL = 1 << 6
 
 
-def parse_reply(raw: str) -> str:
-    """One /proc/acpi/call reply, with the buffer residue removed.
+class EC(Transport):
+    """The transport, with today's write guard and the G1's helpers.
 
-    Truncate at the FIRST null. Do not strip trailing ones.
-
-    /proc/acpi/call hands back a fixed-size buffer, so a short reply leaves
-    the tail of a longer previous one after the terminator. `rstrip("\\x00")`
-    cannot see that -- the null is in the middle -- and the reply arrives as
-    e.g. '0x3e\\x00alled', the remains of "not called".
-
-    That is the real source of at least some of the "garbled replies" this
-    project absorbed as EC flakiness. Truncating fails loudly rather than
-    corrupting a value: a residue leaves the string unparseable instead of
-    plausibly wrong.
-
-    Public because nine root probe scripts each hand-rolled this read and
-    each got it wrong the same way. Importing one correct version is the
-    only form of this fix that stays fixed.
-    """
-    return raw.split("\x00", 1)[0].strip()
-
-
-class ECUnavailable(RuntimeError):
-    """acpi_call is missing, or we are not root."""
-
-
-class ECWriteRejected(RuntimeError):
-    """The write was accepted by ECRW but did not take effect."""
-
-
-class EC:
-    """Thin, verified accessor for the embedded controller.
-
-    /proc/acpi/call is a single global file: you write the expression, then
-    read the result. Two threads doing that concurrently interleave and each
-    reads the other's answer. The server handles requests on threads, so every
-    access is serialised here -- the ACPI UWOL mutex protects the EC from the
-    firmware's side, but nothing protects this file from ours.
+    The guard asks hydroc.model which addresses this machine may have
+    written: all of them on the G1, 0x0751 alone on the G2, none on a
+    machine it can't identify.
     """
 
-    _lock = threading.RLock()          # class-level: one EC, one lock
-    _last_access = 0.0                 # class-level: the EC is one device
-    _lockfd: int | None = None         # class-level: the cross-process lock
+    def may_write(self, addr: int) -> bool:
+        from . import model
+        return model.current().may_write_ec(addr)
 
-    @classmethod
-    def _process_lock(cls) -> int | None:
-        """The cross-process lock's fd, opened once; None where it cannot be
-        (not root -- and then the EC is unavailable anyway)."""
-        if cls._lockfd is None:
-            try:
-                os.makedirs(os.path.dirname(LOCK_PATH), mode=0o755, exist_ok=True)
-                cls._lockfd = os.open(LOCK_PATH, os.O_RDWR | os.O_CREAT
-                                      | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
-            except OSError:
-                cls._lockfd = -1
-        return cls._lockfd if cls._lockfd >= 0 else None
-
-    def __init__(self, path: str = CALL):
-        self.path = path
-
-    # -- availability -----------------------------------------------------
-
-    @staticmethod
-    def available() -> tuple[bool, str]:
-        if os.geteuid() != 0:
-            return False, "requires root"
-        if not os.path.exists(CALL):
-            return False, "acpi_call not loaded (modprobe acpi_call)"
-        return True, ""
-
-    def _call(self, expr: str) -> str:
-        with self._lock:
-            # Another process holding the lock has just used the EC, and its
-            # access is not in our _last_access: give the EC its full settling
-            # time after taking the lock from it.
-            fd = EC._process_lock()
-            waited = False
-            if fd is not None:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    fcntl.flock(fd, fcntl.LOCK_EX)
-                    waited = True
-            # The EC needs settling time between accesses. uniwill-acpi.c:
-            #
-            #   /* The OEM software always sleeps up to 6 ms after reading/
-            #      writing EC registers, so we emulate this behaviour for
-            #      maximum compatibility. */
-            #   #define UNIWILL_EC_DELAY_US 6000
-            #
-            # and applies usleep_range() after every ECRR and ECRW. We did not,
-            # and back-to-back reads STOPPED THE FANS: the EC services our ACPI
-            # calls on the same firmware loop that runs its fan control, and
-            # hammering it starves that loop. `tools/diagnostics/hydroc16_g1/fan_recover.py --report` does ten
-            # reads and killed the fans with no write involved at all.
-            #
-            # This is also the likeliest explanation for the intermittent
-            # write_verify rejections on 0x07A5 that did not reproduce, and for
-            # the garbled replies ECUnavailable exists to absorb.
-            #
-            # Not optional, and not a probe-only concern: read_state() reads a
-            # dozen registers back to back, once per UI poll.
-            elapsed = time.monotonic() - EC._last_access
-            if waited:
-                time.sleep(EC_DELAY_S)
-            elif elapsed < EC_DELAY_S:
-                time.sleep(EC_DELAY_S - elapsed)
-            try:
-                with open(self.path, "w") as fh:
-                    fh.write(expr)
-                with open(self.path) as fh:
-                    return parse_reply(fh.read())
-            except OSError as e:
-                raise ECUnavailable(f"{self.path}: {e}") from e
-            finally:
-                EC._last_access = time.monotonic()
-                if fd is not None:
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-
-    # -- primitives -------------------------------------------------------
-
-    def read(self, addr: int) -> int:
-        raw = self._call(f"{ECRR} 0x{addr:X}")
-        if raw.startswith("Error"):
-            raise ECUnavailable(f"read 0x{addr:04X}: {raw}")
-        try:
-            return int(raw, 16) & 0xFF
-        except ValueError as e:
-            raise ECUnavailable(
-                f"read 0x{addr:04X}: unparseable reply {raw!r}") from e
-
-    def write(self, addr: int, value: int) -> None:
-        # The backstop under every per-feature check: a register this model
-        # has not had measured is never written, whatever path asks for it.
+    def refusal(self, addr: int) -> str:
         from . import model
         m = model.current()
-        if not m.may_write_ec(addr):
-            raise ECWriteRejected(
-                f"0x{addr:04X}: not written -- EC writes are not enabled on "
+        return (f"0x{addr:04X}: not written -- EC writes are not enabled on "
                 f"{m.name}{' (' + m.why + ')' if m.why else ''}; its register "
                 f"map has not been verified")
-        raw = self._call(f"{ECRW} 0x{addr:X} 0x{value & 0xFF:X}")
-        if raw.startswith("Error"):
-            raise ECUnavailable(f"write 0x{addr:04X}: {raw}")
-
-    def write_verify(self, addr: int, value: int, retries: int = 2) -> None:
-        """Write, then confirm by reading back.
-
-        Necessary because ECRW returns success for writes the EC ignores --
-        notably anything aimed at the 0x04xx live window, and anything at all
-        if the custom-profile latch is not armed.
-        """
-        value &= 0xFF
-        # max(1, ...) so there is always an attempt and `got` is always bound.
-        # With retries < 0 the loop body never ran and the raise below read an
-        # unassigned local -- an UnboundLocalError from the one path whose job
-        # is to raise ECWriteRejected, which every caller catches by type.
-        with self._lock:
-            for _attempt in range(max(1, retries + 1)):
-                self.write(addr, value)
-                time.sleep(0.05)
-                got = self.read(addr)
-                if got == value:
-                    return
-            raise ECWriteRejected(
-                f"0x{addr:04X}: wrote 0x{value:02X}, reads back 0x{got:02X}")
-
-    def update_bits(self, addr: int, mask: int, value: int) -> None:
-        with self._lock:                      # read-modify-write is atomic
-            cur = self.read(addr)
-            self.write_verify(addr, (cur & ~mask) | (value & mask))
 
     # -- capability -------------------------------------------------------
 
@@ -281,7 +116,7 @@ class EC:
         tuxedo-drivers does the same. Harmless where it is not needed. The
         laptop's profile LED turns white when this is on.
         """
-        with self._lock:
+        with Transport._lock:
           cur = self.read(REG_CUSTOM_PROFILE)
           if enable:
             self.write(REG_CUSTOM_PROFILE, cur & ~BIT_CUSTOM_PROFILE)
@@ -320,7 +155,7 @@ class EC:
         return int(watts)
 
     def get_power_limits(self) -> dict:
-        with self._lock:
+        with Transport._lock:
             dbl = self.has_double_pl4()
             pl4_raw = self.read(REG_PL4_SETTING)
             return {
@@ -358,7 +193,7 @@ class EC:
         if watts != 0 and not 15 <= watts <= ceiling:
             raise ValueError(f"{which} {watts}W out of range (0, or 15-{ceiling})")
 
-        with self._lock:
+        with Transport._lock:
             value = watts
             if idx == 2 and self.has_double_pl4():
                 value = watts // 2
@@ -385,12 +220,12 @@ class EC:
             value = TCC_ENABLE | offset
         else:
             value = 0
-        with self._lock:
+        with Transport._lock:
             self.write_verify(REG_TCC_OFFSET, value)
 
     def get_tcc_defaults(self) -> dict:
         """The EC's stored default offset for each of its own modes."""
-        with self._lock:
+        with Transport._lock:
             return {m: self.read(a) for m, a in REG_TCC_DEFAULTS.items()}
 
     # -- battery -----------------------------------------------------------

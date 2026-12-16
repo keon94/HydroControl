@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+"""The engine reaches vendors/ through vendors.loader and vendors.protocols
+only (design/declarative-vendors.md, "The engine"). Everything that knows a
+machine stays behind those two.
+
+One exception, until the migration ends: hydroc/ec.py re-exports the Uniwill
+transport for the probe scripts that import hydroc.ec.
+"""
+
+import ast
+import os
+import unittest
+
+from tests import REPO_ROOT
+
+ALLOWED = {"vendors", "vendors.loader", "vendors.protocols"}
+SHIM = {os.path.join("hydroc", "ec.py"): {"vendors.chassis.uniwill.ec"}}
+
+
+def vendor_imports(path: str) -> set[str]:
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), path)
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found |= {a.name for a in node.names if a.name.split(".")[0] == "vendors"}
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module \
+                and node.module.split(".")[0] == "vendors":
+            if node.module == "vendors":
+                found |= {f"vendors.{a.name}" for a in node.names}
+            else:
+                found.add(node.module)
+    return found
+
+
+class Boundary(unittest.TestCase):
+
+    def test_hydroc_imports_only_the_loader_and_the_protocols(self):
+        bad = []
+        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "hydroc")):
+            for name in files:
+                if not name.endswith(".py"):
+                    continue
+                path = os.path.join(top, name)
+                rel = os.path.relpath(path, REPO_ROOT)
+                extra = vendor_imports(path) - ALLOWED - SHIM.get(rel, set())
+                if extra:
+                    bad.append(f"{rel}: {', '.join(sorted(extra))}")
+        self.assertEqual(bad, [])
+
+    def test_the_check_sees_each_form(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as fh:
+            fh.write("import vendors.chassis.uniwill.ec\n"
+                     "from vendors.generic import uefi\n"
+                     "from vendors import loader, chassis\n"
+                     "from . import vendors\n")
+        self.addCleanup(os.unlink, fh.name)
+        self.assertEqual(vendor_imports(fh.name),
+                         {"vendors.chassis.uniwill.ec", "vendors.generic",
+                          "vendors.loader", "vendors.chassis"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -33,7 +33,7 @@ class ReplyTruncationTest(unittest.TestCase):
         call, but on an ordinary file it truncates the reply before the read.
         """
         ec = ec_mod.EC("/dev/null")
-        ec_mod.EC._last_access = 0.0
+        ec_mod.Transport._last_access = 0.0
 
         def fake_open(path, mode="r", *a, **k):
             return io.StringIO() if "w" in mode else io.StringIO(text)
@@ -58,7 +58,7 @@ class ReplyTruncationTest(unittest.TestCase):
     def test_the_residue_case_now_parses_as_a_register(self):
         """The exact reply that broke a fan-table read on the hardware."""
         ec = ec_mod.EC("/dev/null")
-        ec_mod.EC._last_access = 0.0
+        ec_mod.Transport._last_access = 0.0
 
         def fake_open(path, mode="r", *a, **k):
             return io.StringIO() if "w" in mode else io.StringIO("0x3e\x00alled")

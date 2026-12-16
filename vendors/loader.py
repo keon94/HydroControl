@@ -12,10 +12,13 @@ fields rejected, and then against the rules a schema can't express (below).
 Anything wrong makes `load()` raise ConfigError with every problem found, and
 the caller treats the machine as unidentified: read-only, nothing written.
 
-What this module does not do: read hardware, or know what any section past
-the core means. The caller hands `identify()` the DMI strings and a way to
-read what each chassis's `match.chassis` asks for; the chassis packages in
-vendors/chassis/ interpret their own sections.
+What this module does not do: know what any section past the core means.
+The chassis packages in vendors/chassis/ interpret their own sections: each
+has `check(variant, where)` for its rules past the schema, and
+`read_match(chassis)` for what the hardware says about `match.chassis`.
+`identify()` takes the DMI strings and that reader as arguments, so it can
+be tested without hardware; `detect()` (at the end) wires in the real ones
+and builds the machine's class.
 
 The rules past the schema:
 
@@ -29,12 +32,15 @@ The rules past the schema:
 - Patches: only for a variant with `base_firmware`; every key already in the
   variant; no firmware in two patches, twice in one, or equal to the base;
   and the variant with each patch applied passes every check above.
+- Whatever the chassis package's `check()` adds.
 """
 
 from __future__ import annotations
 
 import copy
+import importlib
 import os
+import pkgutil
 import re
 from dataclasses import dataclass, field
 from typing import Callable, Mapping
@@ -331,9 +337,9 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
         where = f"{rel}: variants/{key}"
         found = _schema_problems(variant_schema, data, where)
         if not found:
-            found = _variant_problems(data, where)
+            found = _variant_problems(data, where, chassis)
         if not found:
-            found = _patch_problems(data, where, variant_schema)
+            found = _patch_problems(data, where, variant_schema, chassis)
         if found:
             problems += found
             continue
@@ -346,9 +352,21 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
 
 # -- the rules past the schema -------------------------------------------------
 
-def _variant_problems(v: dict, where: str) -> list[str]:
+def _variant_problems(v: dict, where: str, chassis: str) -> list[str]:
     return _register_problems(v.get("registers", {}), where) + \
-        _mode_problems(v, where)
+        _mode_problems(v, where) + _chassis_problems(chassis, v, where)
+
+
+def _chassis_problems(chassis: str, v: dict, where: str) -> list[str]:
+    """The chassis package's own rules, if it has a package."""
+    try:
+        pkg = importlib.import_module(f"vendors.chassis.{chassis}")
+    except ModuleNotFoundError as e:
+        if e.name != f"vendors.chassis.{chassis}":
+            raise
+        return []
+    check = getattr(pkg, "check", None)
+    return check(v, where) if check else []
 
 
 def _register_problems(registers: dict, where: str) -> list[str]:
@@ -412,7 +430,7 @@ def _show(fw: dict) -> str:
 PATCH_ONLY = ("firmwares", "description")
 
 
-def _patch_problems(v: dict, where: str, variant_schema) -> list[str]:
+def _patch_problems(v: dict, where: str, variant_schema, chassis: str) -> list[str]:
     patches = v.get("patches")
     if not patches:
         return []
@@ -437,7 +455,7 @@ def _patch_problems(v: dict, where: str, variant_schema) -> list[str]:
             continue
         merged = merge(v, body)
         found = _schema_problems(variant_schema, merged, f"{at} applied")
-        problems += found or _variant_problems(merged, f"{at} applied")
+        problems += found or _variant_problems(merged, f"{at} applied", chassis)
     return problems
 
 
@@ -565,3 +583,137 @@ def identify(config: Config, dmi: Mapping[str, str],
         return Identity(None, f"DMI says {names}, but the chassis readings don't match")
     return Identity(None, f"more than one variant matches: "
                           f"{', '.join(v.key for v in matched)}")
+
+
+# -- the classes ---------------------------------------------------------------
+
+def import_vendors() -> list[str]:
+    """Import every module under vendors/chassis, brands and generic, so each
+    @variant registers. Returns a problem for each module that fails."""
+    problems = []
+    for pkg_name in ("vendors.chassis", "vendors.brands", "vendors.generic"):
+        try:
+            pkg = importlib.import_module(pkg_name)
+        except Exception as e:                   # noqa: BLE001 -- reported, not raised
+            problems.append(f"{pkg_name}: {type(e).__name__}: {e}")
+            continue
+        for info in pkgutil.walk_packages(pkg.__path__, pkg_name + ".",
+                                          onerror=lambda n: problems.append(
+                                              f"{n}: could not be imported")):
+            try:
+                importlib.import_module(info.name)
+            except Exception as e:               # noqa: BLE001
+                problems.append(f"{info.name}: {type(e).__name__}: {e}")
+    return problems
+
+
+def class_problems(config: Config, classes: Mapping[str, type] | None = None) -> list[str]:
+    """Every variant with a base_firmware has a class, every class has a
+    variant, and each class has exactly the capabilities it declares."""
+    from vendors import protocols
+    if classes is None:
+        classes = protocols.registered()
+    problems = []
+    for key, v in sorted(config.variants.items()):
+        if v.base_firmware is not None and key not in classes:
+            problems.append(f"{v.path}: variants/{key.rsplit('/', 1)[1]} has a "
+                            f"base_firmware but no class registers @variant({key!r})")
+    for key, cls in sorted(classes.items()):
+        if key not in config.variants:
+            problems.append(f"{cls.__module__}.{cls.__qualname__}: "
+                            f"@variant({key!r}) names no variant in config/")
+        elif config.variants[key].base_firmware is None:
+            problems.append(f"{cls.__module__}.{cls.__qualname__}: "
+                            f"@variant({key!r}) is a variant without base_firmware, "
+                            f"which is never given a class")
+        problems += protocols.check_class(cls)
+    return problems
+
+
+# -- detection -----------------------------------------------------------------
+
+DMI = "/sys/class/dmi/id"
+FIRMWARE_FIELDS = ("ec_firmware_release", "bios_version")
+
+
+@dataclass(frozen=True)
+class Detected:
+    """What this machine is, and the object to drive it with, if any.
+
+    `machine` is None whenever nothing may be written: the config is broken,
+    no variant matches, or the variant is refused (no base_firmware). The
+    daemon still starts and reads what it can; `why` says which.
+    """
+    machine: object | None                       # a MachineProtocol
+    variant: Variant | None
+    why: str
+    error: str | None = None                     # a broken config or class, verbatim
+
+    @property
+    def name(self) -> str:
+        if self.machine is not None:
+            return self.machine.name
+        return self.variant.name if self.variant is not None else "unidentified machine"
+
+
+def read_dmi(fields, dmi_dir: str = DMI) -> dict[str, str]:
+    """The first line of each DMI field; a missing field is left out."""
+    out = {}
+    for f in fields:
+        try:
+            with open(os.path.join(dmi_dir, f), encoding="utf-8", errors="replace") as fh:
+                out[f] = fh.readline().strip()
+        except OSError:
+            pass
+    return out
+
+
+def _read_chassis(config: Config) -> Callable[[str], Mapping | None]:
+    def read(name):
+        pkg = importlib.import_module(f"vendors.chassis.{name}")
+        return pkg.read_match(config.chassis[name])
+    return read
+
+
+def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
+           read_chassis: Callable[[str], Mapping | None] | None = None,
+           classes: Mapping[str, type] | None = None) -> Detected:
+    """Load config/, identify this machine, and build its class. Never raises.
+
+    `classes` replaces the @variant registry (and the import of vendors/
+    that fills it), for tests with their own config/."""
+    from vendors import protocols
+    try:
+        config = load(config_dir)
+    except ConfigError as e:
+        return Detected(None, None, "the machine data in config/ is broken", str(e))
+
+    problems = []
+    if classes is None:
+        problems += import_vendors()
+        classes = protocols.registered()
+    problems += class_problems(config, classes)
+    if problems:
+        return Detected(None, None, "the machine classes in vendors/ are broken",
+                        "\n".join(problems))
+
+    fields = {f for v in config.variants.values() for f in v.data["match"]["dmi"]}
+    dmi = read_dmi(sorted(fields | set(FIRMWARE_FIELDS)), dmi_dir)
+    ident = identify(config, dmi, read_chassis or _read_chassis(config))
+    v = ident.variant
+    if v is None:
+        return Detected(None, None, ident.why)
+    if v.refused:
+        return Detected(None, v, v.refused)
+
+    resolved = resolve(v, firmware_from_dmi(dmi))
+    data = protocols.VariantData(
+        key=v.key, name=v.name, chassis=config.chassis[v.chassis], data=resolved.data,
+        firmware=protocols.FirmwareStatus(resolved.status, resolved.running, resolved.note))
+    cls = classes[v.key]
+    try:
+        machine = cls(data)
+    except Exception as e:                       # noqa: BLE001 -- read-only, with the reason
+        return Detected(None, v, f"{cls.__qualname__} could not be built",
+                        f"{type(e).__name__}: {e}")
+    return Detected(machine, v, ident.why)

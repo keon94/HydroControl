@@ -24,7 +24,7 @@ desktop app on one small privileged daemon.
 
 Measured on the machine:
 - **Performance modes.** Beast · Balanced · Office are the firmware's own modes,
-  set with one EC write. They measured 157 / 85 / 45 W.
+  set with one EC write. They hold 145 / 85 / 45 W sustained.
 - **Graphics mode.** Hybrid · dGPU only, applied at the next reboot. The BIOS
   offers only these two, so the app never writes iGPU-only.
 - **Read-only.** Temperatures, fans, battery health and every other EC value.

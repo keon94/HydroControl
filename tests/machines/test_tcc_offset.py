@@ -16,9 +16,9 @@ import threading
 import unittest
 from unittest import mock
 
-from hydroc import ec as ec_mod
 from hydroc import tcc
-from hydroc.ec import EC, REG_TCC_OFFSET
+from hydroc.ec import EC, REG_TCC_OFFSET, Transport
+from vendors.chassis.uniwill import ec as transport_mod
 from hydroc.hardware import Hardware
 
 
@@ -261,20 +261,20 @@ class CrossProcessLockTest(unittest.TestCase):
         self.lock = os.path.join(self.tmp.name, "run", "ec.lock")
         self.call = os.path.join(self.tmp.name, "call")
         open(self.call, "w").close()
-        p = mock.patch.object(ec_mod, "LOCK_PATH", self.lock)
+        p = mock.patch.object(transport_mod, "LOCK_PATH", self.lock)
         p.start()
         self.addCleanup(p.stop)
-        old = EC._lockfd
-        EC._lockfd = None
+        old = Transport._lockfd
+        Transport._lockfd = None
         self.addCleanup(self._restore, old)
 
     def _restore(self, old):
-        if EC._lockfd not in (None, -1):
-            os.close(EC._lockfd)
-        EC._lockfd = old
+        if Transport._lockfd not in (None, -1):
+            os.close(Transport._lockfd)
+        Transport._lockfd = old
 
     def test_a_call_waits_for_another_holder(self):
-        EC._process_lock()                       # create the lock file
+        Transport._process_lock()                       # create the lock file
         other = os.open(self.lock, os.O_RDWR)    # another process's handle
         self.addCleanup(os.close, other)
         fcntl.flock(other, fcntl.LOCK_EX)
@@ -291,9 +291,9 @@ class CrossProcessLockTest(unittest.TestCase):
         self.assertTrue(done.wait(2), "the call never got the lock")
 
     def test_without_a_lock_file_it_still_works(self):
-        with mock.patch.object(ec_mod, "LOCK_PATH", "/proc/no-such/ec.lock"):
-            EC._lockfd = None
-            self.assertIsNone(EC._process_lock())
+        with mock.patch.object(transport_mod, "LOCK_PATH", "/proc/no-such/ec.lock"):
+            Transport._lockfd = None
+            self.assertIsNone(Transport._process_lock())
             EC(self.call)._call("\\_SB.INOU.ECRR 0x786")
 
 
