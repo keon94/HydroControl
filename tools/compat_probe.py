@@ -45,7 +45,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
-from hydroc import gpumode, model           # noqa: E402
+from hydroc import gpumode, machine         # noqa: E402
 from hydroc.ec import EC, ECUnavailable      # noqa: E402
 from hydroc.hardware import PLATFORM, Hardware, find_hwmon   # noqa: E402
 
@@ -77,8 +77,8 @@ LAYOUT = {
 }
 
 # What the next G2 decisions need, read and never written. Each is named for
-# the decision it feeds (hydroc/model.py keeps the G2's EC read-only until
-# then). 0x0786 is here to learn what the G2 keeps there -- a fan PWM default
+# the decision it feeds (config/ has the G2 write its mode register and
+# nothing else until then). 0x0786 is here to learn what the G2 keeps there -- a fan PWM default
 # per the vendor's Windows tool -- not to treat it as a TCC offset.
 G2_OPEN = {
     0x072A: "GPU_STATUS mux mirror (G2: 0 hybrid, 1 dGPU, 2 iGPU)",
@@ -171,7 +171,7 @@ def collect() -> dict:
             os.readlink(os.path.join(PLATFORM, "driver")))
     except OSError:
         info["driver"] = None
-    info["model"] = model.detect(ec=ec).summary()
+    info["model"] = machine.summary()
     info["gpu_mode"] = _gpu_mode()
     return info
 
@@ -182,7 +182,7 @@ def _gpu_mode() -> dict:
         st = gpumode.status()
     except Exception as e:                       # noqa: BLE001
         return {"error": str(e)}
-    return {k: st.get(k) for k in ("supported", "layout", "mode", "error",
+    return {k: st.get(k) for k in ("supported", "mode", "error",
                                    "igpu_present", "dgpu_present")}
 
 
@@ -199,11 +199,11 @@ def describe(info: dict) -> None:
           f"{' (' + info['driver'] + ')' if info.get('driver') else ''}")
     m = info.get("model")
     if m:
-        print(f"  model  : {m['name']} -- {m['source']}"
-              f"{'; ' + m['why'] if m.get('why') else ''}")
+        print(f"  model  : {m['name'] or 'unidentified'} -- {m['why']}"
+              f"{'; ' + m['error'] if m.get('error') else ''}")
     g = info.get("gpu_mode")
     if g and g.get("supported"):
-        print(f"  GPU mode: {g.get('mode') or g.get('error')} ({g.get('layout')})")
+        print(f"  GPU mode: {g.get('mode') or g.get('error')}")
 
     ec = info["ec"]
     if not ec["reachable"]:

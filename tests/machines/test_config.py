@@ -2,10 +2,10 @@
 """The real files in config/: they load, the schemas document themselves,
 and the data says what today's code says.
 
-The agreement tests (G1Agrees, G2Agrees) compare the YAML with the Python it
-will replace, so moving a number from code to data can't change it. They go
-with that code: the G1's in migration step 5, the G2's as each part moves
-into its class.
+G1Agrees compares the G1's YAML with the Python it replaces, so moving a
+number from code to data couldn't change it; it goes with that code in
+migration step 5. The G2's code reads config/ itself since step 4, so there
+is nothing left to compare it with.
 """
 
 import os
@@ -150,52 +150,6 @@ class Descriptions(unittest.TestCase):
         self.assertEqual(self.missing(doc, "t"), ["t/properties/a/items", "t/properties/b"])
 
 
-class G2Agrees(unittest.TestCase):
-    """config/ against hydroc/nativemode.py and hydroc/gpumode.py."""
-
-    def setUp(self):
-        self.v = _config().variants["eluktronics/hydroc-16/g2"].data
-
-    def test_modes(self):
-        from hydroc import nativemode
-        lay = nativemode.G2
-        modes = self.v["modes"]
-        self.assertEqual({k: m["value"] for k, m in modes.items()}, lay.writes)
-        reads = {}
-        for k, m in modes.items():
-            for value in [m["value"], *m.get("reads", [])]:
-                reads[value] = k
-        self.assertEqual(reads, lay.reads)
-        self.assertEqual(tuple(self.v["mode_cycle"]), lay.cycle)
-
-    def test_registers(self):
-        from hydroc import nativemode, model
-        regs = self.v["registers"]
-        self.assertEqual(regs["mode"]["addr"], nativemode.REG_FAN_MODE)
-        self.assertEqual(regs["mode_record"]["addr"], nativemode.G2_MODE_STATE)
-        mask = sum(1 << f["bit"] for f in regs["mode_record"]["fields"].values())
-        self.assertEqual(mask, nativemode.G2_MODE_BITS)
-        writable = {r["addr"] for r in regs.values() if r["access"] == "rw"}
-        self.assertEqual(writable, model.G2.ec_writable)
-        self.assertEqual(self.v["match"]["chassis"]["project_id"], model.G2.project_id)
-
-    def test_gpu_mode(self):
-        from hydroc import gpumode
-        lay, g = gpumode.G2, self.v["gpu_mode"]
-        self.assertEqual({f"{x['name']}-{x['guid']}": (x["offset"], x["size"])
-                          for x in g["variables"]}, lay.vars)
-        self.assertEqual(f"{g['unlock']['name']}-{g['unlock']['guid']}", lay.door)
-        self.assertEqual(g["igpu_vendor"], lay.igpu_vendor)
-        self.assertEqual({k: m["value"] for k, m in g["modes"].items()}, lay.modes)
-        self.assertEqual({k: m["label"] for k, m in g["modes"].items()}, lay.labels)
-        self.assertEqual({k: " ".join(m["note"].split()) for k, m in g["modes"].items()},
-                         lay.notes)
-        self.assertEqual({k: m["panel"] for k, m in g["modes"].items()}, lay.panel)
-        self.assertEqual({k for k, m in g["modes"].items() if m.get("writable", True)},
-                         lay.writable_modes)
-        self.assertEqual(" ".join(g["recovery"].split()), lay.recovery)
-
-
 class G1Agrees(unittest.TestCase):
     """config/ against the G1 code that migration step 5 removes."""
 
@@ -220,7 +174,7 @@ class G1Agrees(unittest.TestCase):
         self.assertEqual(sorted(self.v["defaults"]["presets"]), sorted(presets.PRESETS))
 
     def test_registers(self):
-        from hydroc import ec, model, nativemode
+        from hydroc import ec, nativemode
         r = self.v["registers"]
         same = {
             "mode": nativemode.REG_FAN_MODE, "custom_profile": ec.REG_CUSTOM_PROFILE,
@@ -244,20 +198,6 @@ class G1Agrees(unittest.TestCase):
                          ec.BIT_DOUBLE_PL4.bit_length() - 1)
         self.assertEqual(r["mode"]["fields"]["boost"]["bit"],
                          nativemode.BIT_FAN_BOOST.bit_length() - 1)
-        self.assertEqual(self.v["match"]["chassis"]["project_id"], model.G1.project_id)
-
-    def test_gpu_mode(self):
-        from hydroc import gpumode
-        lay, g = gpumode.G1, self.v["gpu_mode"]
-        self.assertEqual({f"{x['name']}-{x['guid']}": (x["offset"], x["size"])
-                          for x in g["variables"]}, lay.vars)
-        self.assertEqual({k: m["value"] for k, m in g["modes"].items()}, lay.modes)
-        self.assertEqual({k: m["label"] for k, m in g["modes"].items()}, lay.labels)
-        self.assertEqual({k: " ".join(m["note"].split()) for k, m in g["modes"].items()},
-                         {k: n.replace(" — ", ": ") for k, n in lay.notes.items()})
-        self.assertEqual({k: (m["igpu_on_bus"], m["dgpu_on_bus"]) for k, m in g["modes"].items()},
-                         lay.expect)
-        self.assertEqual(" ".join(g["recovery"].split()), lay.recovery)
 
 
 if __name__ == "__main__":

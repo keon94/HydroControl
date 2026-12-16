@@ -17,7 +17,7 @@ import json
 import os
 import sys
 
-from . import found, model
+from . import found, machine
 from .hardware import Hardware
 
 PROFILE_PATHS = ["/etc/hydroc/profile.json",
@@ -173,64 +173,48 @@ def diagnose(hw) -> list[dict]:
 
     # 1. right machine?
     #
-    # board_name is the WRONG field to rely on alone. Prema Mod rewrites it
-    # ("HYDROC-16 powered by premamod.com"), and a BIOS flash clears the DMI
-    # strings -- the vendor package ships AMIDEWIN tools precisely to stamp
-    # them back. So the one field most likely to be missing or vendor-specific
-    # was the only one this checked, and a legitimate firmware update would
-    # have refused to run the daemon on its own machine.
+    # Asked of config/, by DMI alone (machine.by_dmi): the doctor may not be
+    # root, and the chassis reading that confirms it needs acpi_call. The
+    # daemon still confirms it before writing anything, so a pass here
+    # never means a write there.
     #
-    # Any of the three identifying fields will do. sys_vendor still has to be
-    # Eluktronics, so this does not open the guard to another chassis -- the
-    # hard stop it exists for is unchanged. The vendor is matched on its
-    # first word: the G1 says "ELUKTRONICS", the G2 "Eluktronics Inc.".
+    # The hard stop this exists for is unchanged: EC register layouts differ
+    # between chassis, and a machine config/ doesn't list is not one to
+    # write. A variant config/ refuses (the G1: no base_firmware) fails too,
+    # with the reason.
     #
-    # Which generation it is matters as much as whether it is a HYDROC-16:
-    # the G2 shares the name and the EC interface but not the register map
-    # (hydroc/model.py), so it is accepted with its EC controls read-only.
-    # DMI names the generation in product_name/product_sku; where it does
-    # not, the daemon asks the EC (PROJECT_ID at 0x0740) before writing.
-    vendor = _first_line("/sys/class/dmi/id/sys_vendor")
-    ids = {f: _first_line(f"/sys/class/dmi/id/{f}")
-           for f in ("board_name", "product_name", "product_sku")}
-    named = [v for v in ids.values() if v.upper().startswith("HYDROC-16")]
-    matched = model.vendor_ok(vendor) and bool(named)
-    gen, _ = model.from_dmi(read=lambda f: _first_line(f"/sys/class/dmi/id/{f}"))
-
-    # An escape hatch for the one case the three fields cannot cover: DMI
-    # comes back blank after a firmware flash and has not been stamped yet.
-    # Deliberately an environment variable and not a default -- the guard
-    # must not open on its own, because "ELUKTRONICS" alone also describes
-    # the owner's Mech 15 G3R, a different chassis with a different EC map.
-    # It does not choose a register map: the daemon still identifies the
-    # machine from the EC, and writes nothing to one it does not recognise.
-    #
-    # It stays visible when used. A check that reads as a clean pass while an
-    # override is holding it up is how someone later believes the hardware was
-    # verified when it was asserted.
+    # An escape hatch for the one case DMI cannot cover: it comes back blank
+    # after a firmware flash and has not been stamped yet. Deliberately an
+    # environment variable and not a default, and it stays visible when used:
+    # a check that reads as a clean pass while an override is holding it up
+    # is how someone later believes the hardware was verified when it was
+    # asserted. It chooses nothing: the daemon still writes nothing to a
+    # machine it can't identify.
+    verdict = machine.by_dmi()
     override = os.environ.get("HYDROC_ASSUME_SUPPORTED") == "1"
-    supported = matched or override
-    shown = ((gen.name if gen else None) or (named[0] if named else None)
-             or ids["board_name"] or "unknown")
-    if matched and gen is model.G2:
-        detail = (f"{vendor} / {shown} — EC controls are read-only on the G2 "
-                  f"until each is verified on one")
-    elif matched and gen is None:
-        detail = (f"{vendor} / {shown} — generation not in DMI; the EC's "
-                  f"PROJECT_ID decides before anything is written")
-    elif matched:
-        detail = f"{vendor} / {shown}"
+    unknown_machine = verdict.variant is None
+    supported = verdict.supported or (override and unknown_machine)
+    where = f"{verdict.vendor} / {verdict.shown}"
+    if verdict.supported:
+        detail = where
+    elif verdict.variant is not None:
+        detail = f"{where} — {verdict.why}"
     elif override:
-        detail = (f"{vendor} / {shown} — NOT identified as a HYDROC-16; "
+        detail = (f"{where} — NOT identified ({verdict.why}); "
                   f"running on HYDROC_ASSUME_SUPPORTED=1")
     else:
-        detail = f"this is {vendor} / {shown}"
+        detail = f"this is {where}: {verdict.why}"
+    if verdict.config_error is not None:
+        detail = f"{verdict.why}: {verdict.config_error}"
     add("supported model", supported, detail,
         None if supported else
-        "HydroControl is only validated on the Eluktronics HYDROC-16 G1 "
-        "(and the G2, read-only). EC register layouts differ between "
-        "chassis; do not run it here. If you have just flashed firmware and "
-        "DMI is blank, re-stamp it with the vendor's DMI tool, or set "
+        "Install PyYAML and jsonschema 4.18 or later for the system Python "
+        "(Fedora: python3-pyyaml python3-jsonschema; Arch: python-yaml "
+        "python-jsonschema)." if verdict.config_error is not None else
+        "HydroControl runs on the machines in config/ (today the Eluktronics "
+        "HYDROC-16 G2). EC register layouts differ between chassis; do not "
+        "run it elsewhere. If you have just flashed firmware and DMI is "
+        "blank, re-stamp it with the vendor's DMI tool, or set "
         "HYDROC_ASSUME_SUPPORTED=1 if you are certain this is the right "
         "machine.")
 
@@ -442,14 +426,6 @@ def doctor(hw) -> int:
         if any(c.get("repair") for c in checks if not c["ok"]):
             print("  Most of these are fixed by:  make repair   (in the HydroControl folder)")
     return 0 if bad == 0 else 1
-
-
-def _first_line(path: str) -> str:
-    try:
-        with open(path) as fh:
-            return fh.read().strip()
-    except OSError:
-        return ""
 
 
 def fmt(d: dict) -> str:

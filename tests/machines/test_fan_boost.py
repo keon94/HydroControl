@@ -14,7 +14,6 @@ alone.
 
 from tests import REPO_ROOT
 import unittest
-from unittest import mock
 
 from hydroc import nativemode as nm
 
@@ -81,60 +80,6 @@ class SetBoostTest(unittest.TestCase):
         nm.set_boost(ec, True)
         self.assertTrue(nm.current(ec)["boost"])
         self.assertEqual(nm.current(ec)["mode"], "office")
-
-
-class ApplyIntegrationTest(unittest.TestCase):
-    """How hardware.apply() routes it."""
-
-    @staticmethod
-    def _hw():
-        from hydroc import hardware
-        return hardware
-
-    def run_apply(self, desired, actual):
-        hw_mod = self._hw()
-        hw = hw_mod.Hardware.__new__(hw_mod.Hardware)
-        hw.ec = mock.MagicMock()
-        with mock.patch.object(hw_mod.Hardware, "read_state",
-                               return_value=actual), \
-             mock.patch.object(hw_mod.Hardware, "normalize",
-                               side_effect=lambda d: dict(d)), \
-             mock.patch.object(hw_mod.nativemode, "apply") as m_apply, \
-             mock.patch.object(hw_mod.nativemode, "set_boost") as m_boost:
-            changes = hw_mod.Hardware.apply(hw, desired)
-        return changes, m_apply, m_boost
-
-    def test_boost_alone_does_not_re_apply_the_mode(self):
-        """The point of the whole exercise: 1 register write, not 96."""
-        _, m_apply, m_boost = self.run_apply(
-            {"native_mode": "beast", "fan_boost": True},
-            {"native_mode": "beast", "fan_boost": False})
-        m_apply.assert_not_called()
-        m_boost.assert_called_once()
-        self.assertIs(m_boost.call_args.args[1], True)
-
-    def test_a_mode_change_carries_the_boost_with_it(self):
-        """One reconcile, not two -- and no second write to 0x0751."""
-        _, m_apply, m_boost = self.run_apply(
-            {"native_mode": "beast", "fan_boost": True},
-            {"native_mode": "office", "fan_boost": False})
-        m_apply.assert_called_once()
-        self.assertIs(m_apply.call_args.kwargs["boost"], True)
-        m_boost.assert_not_called()
-
-    def test_an_unchanged_boost_writes_nothing(self):
-        _, m_apply, m_boost = self.run_apply(
-            {"native_mode": "beast", "fan_boost": True},
-            {"native_mode": "beast", "fan_boost": True})
-        m_apply.assert_not_called()
-        m_boost.assert_not_called()
-
-    def test_omitting_boost_leaves_it_alone(self):
-        """A request that says nothing about boost must not turn it off."""
-        _, _, m_boost = self.run_apply(
-            {"native_mode": "beast"},
-            {"native_mode": "beast", "fan_boost": True})
-        m_boost.assert_not_called()
 
 
 class UIWiringTest(unittest.TestCase):

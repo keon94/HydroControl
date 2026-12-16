@@ -7,10 +7,11 @@ vendors/chassis/uniwill/ec.py and is re-exported here, so the probe scripts
 that import hydroc.ec keep working. What stays here until the engine moves to
 vendors/ (docs/declarative-vendors.md, steps 4 and 5):
 
-* the write guard by model (hydroc.model), which step 4 replaces with the
-  guard by register name in vendors/chassis/uniwill/ec.py;
+* a write guard that refuses everything: since step 4 the engine writes
+  through the machine's class (hydroc.machine), whose EC is guarded by
+  register name in vendors/chassis/uniwill/ec.py, and never by address;
 * the G1's register addresses and helpers (power limits, the custom latch,
-  the TCC offset), which step 5 removes.
+  the TCC offset), read-only now, which step 5 removes.
 
 Two windows matter, both reached through the same accessors:
 
@@ -79,25 +80,24 @@ BIT_HAS_FAN_CTRL = 1 << 6
 
 
 class EC(Transport):
-    """The transport, with today's write guard and the G1's helpers.
+    """The transport, read-only, with the G1's helpers.
 
-    The guard asks hydroc.model which addresses this machine may have
-    written: all of them on the G1, 0x0751 alone on the G2, none on a
-    machine it can't identify.
+    Nothing writes through this object: what a machine may write is its
+    class's business (vendors/), by register name from its data. An address
+    reaching here is one no identified machine's data has offered.
     """
 
     @override
     def may_write(self, addr: int) -> bool:
-        from . import model
-        return model.current().may_write_ec(addr)
+        return False
 
     @override
     def refusal(self, addr: int) -> str:
-        from . import model
-        m = model.current()
-        return (f"0x{addr:04X}: not written -- EC writes are not enabled on "
-                f"{m.name}{' (' + m.why + ')' if m.why else ''}; its register "
-                f"map has not been verified")
+        from . import machine
+        d = machine.current()
+        return (f"0x{addr:04X}: not written -- the engine writes no EC register "
+                f"itself; {d.name}'s writes go through its class in vendors/"
+                f"{' (' + d.why + ')' if d.why else ''}")
 
     # -- capability -------------------------------------------------------
 

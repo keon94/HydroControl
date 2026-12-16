@@ -35,7 +35,7 @@ from vendors.compat import override
 from .cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
 from .hardware import Hardware
-from . import fancurve, found, gpumode, model, presets, rgb
+from . import fancurve, found, gpumode, machine, presets, rgb
 from . import nativemode
 from . import apitoken, batterylight, colorprofile, displayd, lockkeys, powersaver
 from .hotkeys import ProfileButton
@@ -153,9 +153,9 @@ def apply_native(name: str, boost: bool | None = None) -> dict:
     """Hand the machine to the EC in one of its own modes.
 
     `boost` rides along so that selecting a mode and setting boost is one
-    reconcile rather than two: apply() passes it to nativemode.apply() when
-    the mode is changing, and does a read-modify-write of bit 6 when it is
-    not. Left None, the current setting is untouched.
+    reconcile rather than two, on a machine with fan boost; on one without
+    (every machine today) apply() drops it. Left None, the current setting
+    is untouched.
     """
     settings = {"native_mode": name}
     if boost is not None:
@@ -190,19 +190,22 @@ def _on_profile_button() -> None:
     before: every preset arms the custom latch, and the EC drives the LED
     white for the whole time that bit is up. `button_cycle: "presets"` in the
     profile keeps the old behaviour -- where presets can be written at all.
-    A model without the custom profile (the G2) cycles modes whatever the
+    A machine without the custom profile (the G2) cycles modes whatever the
     setting says: a preset there is refused, and a press that does nothing
-    is the bug this function exists to fix.
+    is the bug this function exists to fix. A machine without modes of its
+    own does nothing.
     """
     state = _hw.read_state()
     profile, _ = load_profile()
     if (profile.get("button_cycle") == "presets"
-            and model.current().allows("custom_profile")):
+            and machine.supports("custom_profile")):
         apply_preset(presets.next_in_cycle(presets.match(state)))
-    else:
-        # Mode only: the button cycles modes, and carrying boost here would
-        # make a mode change silently also change the fan setting.
-        apply_native(nativemode.next_in_cycle(state.get("native_mode")))
+        return
+    # Mode only: the button cycles modes, and carrying boost here would
+    # make a mode change silently also change the fan setting.
+    nxt = nativemode.next_in_cycle(machine.get(), state.get("native_mode"))
+    if nxt is not None:
+        apply_native(nxt)
 
 
 _button = ProfileButton(_on_profile_button)
@@ -534,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
                 # The machine's own modes, listed beside ours because they
                 # are a different kind of thing: these hand control to the
                 # EC, the presets above keep it here.
-                "native": nativemode.describe(),
+                "native": nativemode.describe(machine.get()),
                 "native_active": state.get("native_mode"),
                 "button_cycle": profile.get("button_cycle", "native"),
                 "button": _button.status()})
@@ -787,7 +790,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/native":
             name = payload.get("mode", "")
-            if name not in nativemode.MODES:
+            if name not in nativemode.ids(machine.get()):
                 return self._json(
                     {"ok": False, "error": f"unknown mode {name!r}"}, 400)
             boost = payload.get("boost")
@@ -902,11 +905,11 @@ def main() -> int:
         # temperatures, and the EC would keep running whatever we last wrote.
         # Firmware control is the safe resting state, and this is cheap.
         try:
-            # Only where we can have set a curve. On a model without the fan
-            # feature the enable bit may be the firmware's own (on the G2,
-            # Windows tools set 0x07C6 bit 2 at start-up), and is not ours
-            # to clear.
-            if (model.current().allows("fan_curve")
+            # Only where we can have set a curve. On a machine without the
+            # fan_curve capability the enable bit may be the firmware's own
+            # (on the G2, Windows tools set 0x07C6 bit 2 at start-up), and is
+            # not ours to clear.
+            if (machine.supports("fan_curve")
                     and fancurve.is_enabled(_hw.ec)):
                 print("returning fans to firmware control")
                 fancurve.disable(_hw.ec)

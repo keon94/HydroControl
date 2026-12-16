@@ -533,6 +533,21 @@ def firmware_from_dmi(dmi: Mapping[str, str]) -> Firmware | None:
 
 # -- identification ------------------------------------------------------------
 
+def dmi_fields(config: Config) -> list[str]:
+    """Every DMI field some variant matches on, and the firmware's."""
+    fields = {f for v in config.variants.values() for f in v.data["match"]["dmi"]}
+    return sorted(fields | set(FIRMWARE_FIELDS))
+
+
+def dmi_candidates(config: Config, dmi: Mapping[str, str]) -> list[Variant]:
+    """The variants whose DMI strings all match. DMI alone never identifies
+    a machine (a firmware flash can blank it); this is for what must decide
+    before the chassis can be read, such as the installer."""
+    return [v for v in config.variants.values()
+            if all(dmi.get(f, "").strip() in accepted
+                   for f, accepted in v.data["match"]["dmi"].items())]
+
+
 def identify(config: Config, dmi: Mapping[str, str],
              read_chassis: Callable[[str], Mapping[str, object] | None]) -> Identity:
     """Exactly one variant whose DMI strings and chassis readings all match.
@@ -543,11 +558,7 @@ def identify(config: Config, dmi: Mapping[str, str],
     chassis with a DMI candidate, once each. A chassis that can't be read
     matches nothing: DMI strings alone can be blanked by a firmware flash.
     """
-    def dmi_ok(v):
-        return all(dmi.get(f, "").strip() in accepted
-                   for f, accepted in v.data["match"]["dmi"].items())
-
-    candidates = [v for v in config.variants.values() if dmi_ok(v)]
+    candidates = dmi_candidates(config, dmi)
     if not candidates:
         return Identity(None, "no variant's DMI strings match this machine")
 
@@ -681,8 +692,7 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
         return Detected(None, None, "the machine classes in vendors/ are broken",
                         "\n".join(problems))
 
-    fields = {f for v in config.variants.values() for f in v.data["match"]["dmi"]}
-    dmi = read_dmi(sorted(fields | set(FIRMWARE_FIELDS)), dmi_dir)
+    dmi = read_dmi(dmi_fields(config), dmi_dir)
     ident = identify(config, dmi, read_chassis or _read_chassis(config))
     v = ident.variant
     if v is None:

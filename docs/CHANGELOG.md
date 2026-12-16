@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### The engine drives the machine's class
+
+The daemon no longer has its own idea of which machine it is on.
+`hydroc/model.py` is gone; `hydroc/machine.py` asks `vendors/` once and
+keeps the machine's class, and everything that wrote hardware asks that
+class for a capability instead of a model for a feature.
+
+- **The G1 is refused.** Its data stays in `config/` without a
+  `base_firmware`, so the daemon reads it and writes nothing. Its power
+  limits, fan curves, TCC offset, presets and fan boost aren't any
+  machine's capability yet, so a saved profile's values for them are
+  dropped quietly rather than failing on every reconcile.
+- **One copy of the G2's facts.** The mode values, the GPU-mode variables,
+  labels and notes now come only from `config/`; the copies in
+  `nativemode.py` and `gpumode.py` are gone. `gpumode.py` keeps what's the
+  operating system's: the pre-flight checks, which GPU drives the panel,
+  and the confirm and risk gates.
+- **The engine's EC writes nothing.** Every write goes through the
+  machine's class, by register name, and only to registers its data marks
+  `rw`.
+- **The installer and the doctor ask `config/`.** By DMI, since the chassis
+  can't be read before acpi_call is set up; the daemon still confirms it
+  from the EC before writing. A missing PyYAML or jsonschema is named as
+  such instead of reading as "wrong laptop". `HYDROC_ASSUME_SUPPORTED=1`
+  still gets past blank DMI after a firmware flash, and still chooses
+  nothing: an unidentified machine is read-only.
+- `/api/status` carries `machine`: the name, why, each capability and where
+  it comes from (`config` or `driver`), and the firmware status.
+
 ### HYDROC-16 G2: its own performance modes
 
 The G2's three modes now switch from HydroControl, and the Performance button

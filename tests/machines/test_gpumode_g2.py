@@ -1,115 +1,87 @@
 # SPDX-License-Identifier: MIT
-"""The HYDROC-16 G2's GPU mode: OemMagicVariable[0x62], AMD encoding, a door.
+"""The HYDROC-16 G2's GPU mode, through the engine: OemMagicVariable[0x62],
+the AMD encoding, and the door.
 
-Reading is enabled. Writing is not -- model.G2 lacks "gpu_mode" until a
-switch has been captured on one -- but the write path is exercised here with
-a model that has it, so that enabling it is a one-word change to code that
-is already pinned: the door written 0x01 first, never created, and the mode
-never written past a door that would not open.
+The G2 class does the reading and writing (vendors/brands/eluktronics/
+hydroc16/g2.py, from config/); hydroc.gpumode puts the operating system's
+side around it. test_g2_recorded.py pins what was measured; this adds the
+edges: the labels, a structure of the wrong size, a door that won't open,
+a mode the BIOS can't undo, and how a pending reboot is told.
 
-No firmware is touched: the variable directory is a temp dir.
+No firmware is touched: the machine is tests/machines/fake_machine.py's.
 """
 
-import dataclasses
 import os
 import tempfile
 import unittest
 from unittest import mock
 
 from hydroc import gpumode as gm
-from hydroc import model
+from hydroc import machine
+from tests.machines.fake_machine import OEM_GUID, FakeMachine
 
-OEM = "OemMagicVariable-9f33f85c-13ca-4fd1-9c4a-96217722c593"
-DOOR = "OemMagicDoor-9f33f85c-13ca-4fd1-9c4a-96217722c593"
-UW = "UniWillVariable-9f33f85c-13ca-4fd1-9c4a-96217722c593"
-
-# The G2 with switching withdrawn: the gate itself must keep working.
-G2_READ_ONLY = dataclasses.replace(model.G2, features=frozenset())
+OEM = f"OemMagicVariable-{OEM_GUID}"
+DOOR = f"OemMagicDoor-{OEM_GUID}"
 
 
 class Fake(unittest.TestCase):
 
-    MODEL = model.G2
-
     def setUp(self):
-        model.pin(self.MODEL)
-        self.addCleanup(model.pin, model.G1)
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        for target, value in ((gm, "EFIVARS"),):
-            p = mock.patch.object(target, value, self.tmp.name)
+        # Preflight and the bus are the operating system's, and this one's
+        # are real: keep them out.
+        for p in (mock.patch.object(gm, "preflight", return_value=[]),
+                  mock.patch.object(gm, "topology", return_value=(True, True))):
             p.start()
             self.addCleanup(p.stop)
-        for p in (mock.patch.object(gm.subprocess, "run", return_value=None),
-                  mock.patch.object(gm, "preflight", return_value=[]),
-                  mock.patch.object(gm, "topology",
-                                    return_value=(True, True))):
-            p.start()
-            self.addCleanup(p.stop)
-        self.writes = []
-        real = gm._write
 
-        def spy(name, attrs, data):
-            self.writes.append((name.split("-")[0], bytes(data)))
-            return real(name, attrs, data)
-        p = mock.patch.object(gm, "_write", side_effect=spy)
-        p.start()
-        self.addCleanup(p.stop)
+    def machine(self, byte=0x00, **kw) -> FakeMachine:
+        machine.pin(None)
+        self.addCleanup(machine.pin, machine.UNIDENTIFIED)
+        m = FakeMachine(gpu_mode=byte, **kw).start()
+        self.addCleanup(m.stop)
+        return m
 
-    def put(self, name, data, attrs=7):
-        with open(os.path.join(self.tmp.name, name), "wb") as fh:
-            fh.write(attrs.to_bytes(4, "little") + bytes(data))
-
-    def oem(self, byte=0x00, length=180, door=True):
-        data = bytearray(length)
-        if 0x62 < length:
-            data[0x62] = byte
-        data[0x6E] = 0x5A                 # a neighbour that must survive
-        self.put(OEM, data)
-        if door:
-            self.put(DOOR, b"\x01")
-
-    def byte(self):
-        with open(os.path.join(self.tmp.name, OEM), "rb") as fh:
-            raw = fh.read()[4:]
-        return raw[0x62], raw
+    def byte(self, m):
+        return m.var(OEM)[1][0x62]
 
 
 class ReadTest(Fake):
 
     def test_the_amd_encoding(self):
         for byte, mode in ((0x00, "dynamic"), (0x01, "dgpu"), (0x02, "igpu")):
-            self.oem(byte)
-            st = gm.status()
-            self.assertEqual(st["mode"], mode, hex(byte))
-            self.assertEqual(st["layout"], "oem_magic")
+            with self.subTest(byte=hex(byte)):
+                m = self.machine(byte)
+                self.assertEqual(gm.status()["mode"], mode)
+                m.stop()
 
     def test_hybrid_is_named_as_the_vendor_names_it(self):
-        self.oem(0x00)
+        self.machine(0x00)
         self.assertEqual(gm.status()["label"], "Hybrid")
 
     def test_the_g1_dynamic_byte_is_not_a_g2_mode(self):
         # 0x04 is Dynamic on the G1. Reading it as anything here would be a
         # guess.
-        self.oem(0x04)
+        self.machine(0x04)
         st = gm.status()
         self.assertIsNone(st["mode"])
-        self.assertIn("0x04", st["error"])
-
-    def test_the_g1_variable_alone_is_not_supported_on_a_g2(self):
-        self.put(UW, bytearray(180))
-        self.assertFalse(gm.status()["supported"])
+        self.assertIn("not one this build knows", st["error"])
 
     def test_a_wrong_length_is_refused(self):
-        self.oem(0x00, length=179)
+        m = self.machine()
+        m.put_var(OEM, bytes(179))
         st = gm.status()
         self.assertIsNone(st["mode"])
         self.assertIn("expected 180", st["error"])
+        with self.assertRaises(gm.GpuModeError):
+            gm.set_mode("dgpu", confirm=True)
+        self.assertEqual(m.uefi_writes, [])
 
     def pending(self, byte, panel):
-        self.oem(byte)
+        m = self.machine(byte)
         with mock.patch.object(gm, "panel_vendor", return_value=panel):
-            return gm.status()["reboot_pending"]
+            out = gm.status()["reboot_pending"]
+        m.stop()
+        return out
 
     def test_the_panel_owner_decides_not_the_bus(self):
         # Both GPUs are on the bus in Hybrid and in dGPU-only (measured), so
@@ -125,156 +97,71 @@ class ReadTest(Fake):
     def test_no_panel_reading_makes_no_claim(self):
         self.assertIsNone(self.pending(0x01, None))
 
-    def test_the_shipped_g2_can_switch(self):
-        self.oem(0x00)
-        st = gm.status()
-        self.assertTrue(st["writable"])
-        self.assertNotIn("why_read_only", st)
-
-
-class ReadOnlyTest(Fake):
-
-    MODEL = G2_READ_ONLY
-
-    def test_it_says_it_is_read_only_and_why(self):
-        self.oem(0x00)
-        st = gm.status()
-        self.assertFalse(st["writable"])
-        self.assertIn("HYDROC-16 G2", st["why_read_only"])
-
-    def test_set_mode_writes_nothing_without_the_feature(self):
-        self.oem(0x00)
-        with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("dgpu", confirm=True)
-        self.assertIn("not yet verified", str(cm.exception))
-        self.assertEqual(self.writes, [])
-        self.assertEqual(self.byte()[0], 0x00)
-
 
 class WritePathTest(Fake):
-    """The G2 as shipped: door, then the NVRAM byte -- and never the EC."""
-
-    MODEL = model.G2
-
-    def test_no_ec_write(self):
-        from hydroc import ec
-        self.oem(0x00)
-        with mock.patch.object(ec.EC, "write",
-                               side_effect=AssertionError("EC written")), \
-             mock.patch.object(ec.EC, "_call",
-                               side_effect=AssertionError("EC called")):
-            self.assertTrue(gm.set_mode("dgpu", confirm=True)["changed"])
-
-    def test_the_door_then_the_variable(self):
-        self.oem(0x00)
-        r = gm.set_mode("dgpu", confirm=True)
-        self.assertTrue(r["changed"])
-        self.assertEqual([w[0] for w in self.writes],
-                         ["OemMagicDoor", "OemMagicVariable"])
-        self.assertEqual(self.writes[0][1], b"\x01")
-        byte, raw = self.byte()
-        self.assertEqual(byte, 0x01)
-        self.assertEqual(raw[0x6E], 0x5A)          # read-modify-write
-        self.assertEqual(len(raw), 180)
 
     def test_back_to_hybrid_is_zero(self):
-        self.oem(0x02)
+        m = self.machine(0x02)
         r = gm.set_mode("dynamic", confirm=True)
-        self.assertEqual(self.byte()[0], 0x00)
+        self.assertEqual(self.byte(m), 0x00)
         self.assertEqual(r["was"], "igpu")
 
     def test_an_unchanged_mode_opens_no_door(self):
-        self.oem(0x01)
-        r = gm.set_mode("dgpu", confirm=True)
-        self.assertFalse(r["changed"])
-        self.assertEqual(self.writes, [])
-
-    def test_a_missing_door_is_never_created(self):
-        self.oem(0x00, door=False)
-        with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("dgpu", confirm=True)
-        self.assertIn("OemMagicDoor", str(cm.exception))
-        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, DOOR)))
-        self.assertEqual(self.writes, [])
+        m = self.machine(0x01)
+        self.assertFalse(gm.set_mode("dgpu", confirm=True)["changed"])
+        self.assertEqual(m.uefi_writes, [])
 
     def test_a_door_that_will_not_open_stops_the_write(self):
-        self.oem(0x00)
-        real = gm._write.side_effect
+        m = self.machine(0x00)
+        real = os.open
 
-        def door_fails(name, attrs, data):
-            if name.startswith("OemMagicDoor"):
+        def door_fails(path, flags, *a, **kw):
+            if "OemMagicDoor" in str(path) and flags & (os.O_WRONLY | os.O_RDWR):
                 raise PermissionError("EPERM")
-            return real(name, attrs, data)
-        gm._write.side_effect = door_fails
-        with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("dgpu", confirm=True)
+            return real(path, flags, *a, **kw)
+        with mock.patch.object(os, "open", door_fails):
+            with self.assertRaises(gm.GpuModeError) as cm:
+                gm.set_mode("dgpu", confirm=True)
         self.assertIn("nothing was written", str(cm.exception))
-        self.assertEqual(self.byte()[0], 0x00)
+        self.assertEqual(self.byte(m), 0x00)
 
     def test_an_unknown_current_value_is_not_overwritten(self):
-        self.oem(0x04)
+        m = self.machine(0x04)
         with self.assertRaises(gm.GpuModeError):
             gm.set_mode("dgpu", confirm=True)
-        self.assertEqual(self.writes, [])
+        self.assertEqual(m.uefi_writes, [])
 
     def test_confirm_is_still_required(self):
-        self.oem(0x00)
+        m = self.machine(0x00)
         with self.assertRaises(gm.GpuModeError):
             gm.set_mode("dgpu")
-        self.assertEqual(self.writes, [])
+        self.assertEqual(m.uefi_writes, [])
 
 
 class BiosReachableTest(Fake):
     """The G2 BIOS menu has Hybrid and dGPU-only. iGPU-only would be a mode
     the BIOS cannot set back, so it is shown when found but never written."""
 
-    MODEL = model.G2
-
     def ids(self):
         return [m["id"] for m in gm.status()["modes"]]
 
     def test_igpu_is_not_offered(self):
-        self.oem(0x00)
+        self.machine(0x00)
         self.assertEqual(self.ids(), ["dynamic", "dgpu"])
 
-    def test_igpu_is_refused_and_nothing_written(self):
-        self.oem(0x00)
-        with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("igpu", confirm=True, acknowledge_risks=True)
-        self.assertIn("BIOS", str(cm.exception))
-        self.assertEqual(self.writes, [])
-        self.assertEqual(self.byte()[0], 0x00)
-
     def test_igpu_set_elsewhere_is_shown_and_can_be_left(self):
-        self.oem(0x02)
-        st = gm.status()
-        self.assertEqual(st["mode"], "igpu")
+        m = self.machine(0x02)
+        self.assertEqual(gm.status()["mode"], "igpu")
         self.assertEqual(self.ids(), ["dynamic", "dgpu", "igpu"])
         self.assertTrue(gm.set_mode("dynamic", confirm=True)["changed"])
-        self.assertEqual(self.byte()[0], 0x00)
-
-    def test_the_g1_still_offers_all_three(self):
-        self.assertIsNone(gm.G1.writable_modes)
-        self.assertTrue(all(gm.G1.may_write(k) for k in gm.G1.modes))
-
-
-class UnknownModelTest(Fake):
-
-    MODEL = model.UNKNOWN
-
-    def test_no_layout_no_reading(self):
-        self.oem(0x00)
-        self.put(UW, bytearray(180))
-        self.assertFalse(gm.status()["supported"])
+        self.assertEqual(self.byte(m), 0x00)
 
 
 class TopologyTest(unittest.TestCase):
-    """The G2 finds its GPUs by vendor: the Radeon is at 07:00.0 in Hybrid,
+    """GPUs are found by vendor: the G2's Radeon is at 07:00.0 in Hybrid,
     an address that need not survive the mux removing a device."""
 
     def setUp(self):
-        model.pin(model.G2)
-        self.addCleanup(model.pin, model.G1)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         p = mock.patch.object(gm, "PCI", self.tmp.name)
@@ -292,20 +179,22 @@ class TopologyTest(unittest.TestCase):
         self.dev("0000:01:00.0", "0x10de", "0x030000")
         self.dev("0000:07:00.0", "0x1002", "0x030000")
         self.dev("0000:07:00.1", "0x1002", "0x040300")   # HDMI audio
-        self.assertEqual(gm.topology(), (True, True))
+        self.assertEqual(gm.topology("amd"), (True, True))
 
     def test_amd_audio_alone_is_not_an_igpu(self):
         self.dev("0000:01:00.0", "0x10de", "0x030000")
         self.dev("0000:06:00.1", "0x1002", "0x040300")
-        self.assertEqual(gm.topology(), (False, True))
+        self.assertEqual(gm.topology("amd"), (False, True))
 
     def test_the_radeon_at_another_address(self):
         self.dev("0000:01:00.0", "0x1002", "0x030000")
+        self.assertEqual(gm.topology("amd"), (True, False))
+
+    def test_without_a_named_vendor_any_other_gpu_is_the_igpu(self):
+        self.dev("0000:00:02.0", "0x8086", "0x030000")
         self.assertEqual(gm.topology(), (True, False))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.dev("0000:01:00.0", "0x10de", "0x030000")
+        self.assertEqual(gm.topology(), (True, True))
 
 
 class PanelTest(unittest.TestCase):
@@ -347,3 +236,7 @@ class PanelTest(unittest.TestCase):
     def test_nothing_connected_is_unknown(self):
         self.conn("card1", "eDP-1", "0x1002", "disconnected")
         self.assertIsNone(gm.panel_vendor())
+
+
+if __name__ == "__main__":
+    unittest.main()

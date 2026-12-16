@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: MIT
-"""What Hardware does differently on a G2: less, and quietly.
+"""What Hardware does with the machine's capabilities: only those, quietly.
 
-The G2's EC is read-only to this code until each control is measured on one;
-so far that is the performance mode in 0x0751 and nothing else.
-A saved profile still carries G1 keys -- the built-in default has PL1 75 W --
-so those keys must be dropped, not attempted, and not reported as drift a
-write could never clear.
+A setting belongs to a capability (hardware.FEATURE_KEYS). On a machine
+without it -- and today that's every capability but "modes", on every
+machine -- the setting is dropped, not attempted, and not reported as drift
+a write could never clear. A saved profile still carries the G1's keys (the
+built-in default has PL1 75 W), so this is the common case, not an edge.
 """
 
 import unittest
 from unittest import mock
 
-from hydroc import hardware, model
+from hydroc import hardware, machine
 from hydroc.hardware import Hardware
+from tests.engine.stub_machine import NoModes, StubMachine, detected
 
 
 class _Stub:
@@ -34,33 +35,50 @@ class _Stub:
 G1_PROFILE = {"custom_profile": True, "cpu_pl1": 75, "cpu_pl2": 75,
               "cpu_pl4": 124, "cpu_tcc_enable": True, "cpu_tcc_offset": 10,
               "fan_mode": "auto", "native_mode": None, "fan_boost": False}
-G2_ACTUAL = {"custom_profile": True, "cpu_pl1": 0, "cpu_pl2": 0, "cpu_pl4": 0,
-             "fan_mode": "auto", "native_mode": None, "fan_boost": False}
+ACTUAL = {"custom_profile": True, "cpu_pl1": 0, "cpu_pl2": 0, "cpu_pl4": 0,
+          "fan_mode": "auto", "native_mode": "even", "fan_boost": False}
 
 
-class G2Test(unittest.TestCase):
+class Pinned(unittest.TestCase):
+
+    def pin(self, m):
+        machine.pin(detected(m))
+        self.addCleanup(machine.pin, machine.UNIDENTIFIED)
+        return m
+
+
+class ModesTest(Pinned):
 
     def setUp(self):
-        model.pin(model.G2)
-        self.addCleanup(model.pin, model.G1)
+        self.m = self.pin(StubMachine())
 
     def test_apply_writes_only_the_mode(self):
-        stub = _Stub(G2_ACTUAL)
-        with mock.patch.object(hardware.nativemode, "apply") as nm, \
-             mock.patch.object(hardware.fancurve, "disable") as fd:
-            changes = Hardware.apply(stub, dict(G1_PROFILE, native_mode="beast"))
+        stub = _Stub(ACTUAL)
+        with mock.patch.object(hardware.fancurve, "disable") as fd:
+            changes = Hardware.apply(stub, dict(G1_PROFILE, native_mode="fast"))
         self.assertEqual([c.setting for c in changes], ["native_mode"])
-        for name in ("set_custom_profile", "set_power_limit", "set_tcc_offset"):
+        self.assertTrue(changes[0].ok)
+        self.assertEqual(self.m.applied, ["fast"])
+        for name in ("set_custom_profile", "set_power_limit", "set_tcc_offset",
+                     "write", "update_bits"):
             getattr(stub.ec, name).assert_not_called()
-        nm.assert_called_once_with(stub.ec, "beast", boost=False)
         fd.assert_not_called()
 
+    def test_the_current_mode_is_not_reapplied(self):
+        self.assertEqual(Hardware.apply(_Stub(ACTUAL), {"native_mode": "even"}), [])
+        self.assertEqual(self.m.applied, [])
+
+    def test_a_refusal_is_a_failed_change_not_an_exception(self):
+        self.m.fail = "the firmware did not take it"
+        changes = Hardware.apply(_Stub(ACTUAL), {"native_mode": "quiet"})
+        self.assertEqual([(c.setting, c.ok) for c in changes],
+                         [("native_mode", False)])
+        self.assertIn("did not take it", changes[0].error)
+
     def test_g1_keys_alone_write_nothing(self):
-        stub = _Stub(G2_ACTUAL)
-        with mock.patch.object(hardware.nativemode, "apply") as nm:
-            changes = Hardware.apply(stub, dict(G1_PROFILE))
-        self.assertEqual(changes, [])
-        nm.assert_not_called()
+        stub = _Stub(ACTUAL)
+        self.assertEqual(Hardware.apply(stub, dict(G1_PROFILE)), [])
+        self.assertEqual(self.m.applied, [])
 
     def test_driver_backed_settings_still_apply(self):
         stub = _Stub({"fn_lock": False})
@@ -70,19 +88,14 @@ class G2Test(unittest.TestCase):
         w.assert_called_once()
 
     def test_g1_keys_are_not_drift(self):
-        stub = _Stub(G2_ACTUAL)
-        self.assertEqual(Hardware.drift(stub, G1_PROFILE, G2_ACTUAL), {})
+        self.assertEqual(Hardware.drift(_Stub(ACTUAL), G1_PROFILE, ACTUAL), {})
 
-    def test_the_tcc_offset_is_not_read(self):
+    def test_read_state_reports_the_mode_and_nothing_g1(self):
         hw = Hardware.__new__(Hardware)
         hw.ec = mock.MagicMock()
         with mock.patch.object(hardware.EC, "available",
                                return_value=(True, "")), \
              mock.patch.object(hardware.gpumode, "status", return_value={}), \
-             mock.patch.object(hardware.nativemode, "current",
-                               return_value={"custom_latched": False,
-                                             "mode": "balanced",
-                                             "boost": False}), \
              mock.patch.object(hardware.fancurve, "is_enabled",
                                return_value=False), \
              mock.patch.object(hardware.fancurve, "is_split",
@@ -94,38 +107,30 @@ class G2Test(unittest.TestCase):
                                "pl4_live")}
             state = Hardware.read_state(hw)
         hw.ec.get_tcc_offset.assert_not_called()
+        hw.ec.custom_profile_enabled.assert_not_called()
         applied.assert_not_called()
+        self.assertEqual(state["native_mode"], "even")
         for k in ("cpu_tcc_enable", "cpu_tcc_offset", "cpu_tcc_applied",
-                  "cpu_tjmax"):
+                  "cpu_tjmax", "fan_boost", "custom_profile"):
             self.assertNotIn(k, state)
-        # The mode is reported, but not the G1 latch or fan boost: the G2
-        # boots with 0x0727 = 0x40 at times, which a G1 reading would call
-        # "Custom", and boost is not measured on it.
-        self.assertEqual(state["native_mode"], "balanced")
-        for k in ("fan_boost", "custom_profile"):
-            self.assertNotIn(k, state)
-        # The live limits are reported as read.
-        self.assertIn("cpu_pl1_live", state)
+
+    def test_only_the_mode_is_supported(self):
+        self.assertEqual(
+            hardware.unsupported_keys(self.m),
+            frozenset(k for cap, keys in hardware.FEATURE_KEYS.items()
+                      if cap != "modes" for k in keys))
 
 
-class G1Test(unittest.TestCase):
-    """The same profile on a G1 is acted on exactly as before."""
+class NoCapabilityTest(Pinned):
 
-    def test_apply_still_writes(self):
-        stub = _Stub({"custom_profile": False, "cpu_pl1": 60,
-                      "cpu_tcc_enable": False, "cpu_tcc_offset": 0})
-        Hardware.apply(stub, {"custom_profile": True, "cpu_pl1": 75,
-                              "cpu_tcc_enable": True, "cpu_tcc_offset": 10})
-        stub.ec.set_custom_profile.assert_called_once_with(True)
-        stub.ec.set_power_limit.assert_called_once_with("pl1", 75)
-        stub.ec.set_tcc_offset.assert_called_once_with(True, 10)
+    def test_unidentified_drops_every_capability_key(self):
+        keys = {k for keys in hardware.FEATURE_KEYS.values() for k in keys}
+        self.assertEqual(hardware.unsupported_keys(None), keys)
+        self.assertEqual(hardware.unsupported_keys(self.pin(NoModes())), keys)
 
-    def test_unsupported_keys_is_empty(self):
-        self.assertEqual(hardware.unsupported_keys(model.G1), frozenset())
-
-    def test_every_g1_ec_feature_has_its_keys_listed(self):
-        self.assertEqual(set(hardware.FEATURE_KEYS) - {"rgb_reactive"},
-                         set(model.EC_FEATURES) - {"rgb_reactive"})
+    def test_a_mode_is_not_attempted(self):
+        self.pin(NoModes())
+        self.assertEqual(Hardware.apply(_Stub(ACTUAL), {"native_mode": "fast"}), [])
 
 
 if __name__ == "__main__":

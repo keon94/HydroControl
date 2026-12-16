@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 
 # The suite must not depend on the machine it runs on. Without this, running
-# it on a HYDROC-16 G2 would detect a G2 from real DMI and every G1 test that
-# reaches EC.write() would be refused. Tests about detection itself call
-# model.detect() with their own DMI, or pin a different model and unpin.
+# it on a HYDROC-16 G2 would detect the real G2 (and read its EC). Pinned
+# unidentified, the engine writes nothing; tests about a machine pin their
+# own (tests/engine/stub_machine.py) or fake one whole and unpin
+# (tests/machines/fake_machine.py).
 import os as _os
 
-from hydroc import model as _model
+from hydroc import machine as _machine
 
 # The repository root, for tests that read files in it. One definition, so
 # moving a test between tests/ui, tests/machines, ... never changes it.
@@ -25,4 +26,4 @@ def load_script(relpath: str):
     spec.loader.exec_module(mod)
     return mod
 
-_model.pin(_model.G1)
+_machine.pin(_machine.UNIDENTIFIED)

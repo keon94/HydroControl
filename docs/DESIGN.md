@@ -83,8 +83,8 @@ directly for anything with a driver-backed sysfs path. Every write goes through
 §3.1 (CPU power limits), §3.2 (battery), §3.6 (fans) and §3.7 (performance
 modes) were findings about the G1's EC. They are in
 [`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) under the same
-numbers. Which features each model has is set in `hydroc/model.py` today, and
-moves to `config/` with the migration.
+numbers. Which capabilities each machine has is its class's in `vendors/`,
+with its data in `config/` ([`declarative-vendors.md`](declarative-vendors.md)).
 
 The chin bar and keyboard controllers below are the same parts on the G2: `lsusb` shows `048d:7001` and `048d:600b` there too.
 
@@ -666,10 +666,11 @@ As built:
 | desktop app (`hydroc/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
 | `hydroc.cli` | either | status · state · telemetry · drift · apply · doctor |
 
-**Which machine it is.** `hydroc/model.py` identifies the model from DMI and the EC
-project ID. `EC.write()` refuses any address that model does not allow, so a code
-path that forgets to check a feature still cannot write. This is moving to the
-declarative config described in
+**Which machine it is.** `hydroc/machine.py` asks `vendors/` once
+(`loader.detect()`: DMI and the EC project ID against `config/`) and keeps
+the machine's class. The engine asks it for capabilities, never for a model
+or a register; the class writes only the registers its data marks `rw`, by
+name. The engine's own `EC` object writes nothing. See
 [`docs/declarative-vendors.md`](declarative-vendors.md).
 
 **Design rules:**
@@ -679,7 +680,7 @@ declarative config described in
    thing. Read first, show the truth, then re-apply.
 2. **Prefer driver sysfs over raw EC access.** Use `charge_types`, hwmon and the
    platform attributes wherever they exist. Reserve `ECRR`/`ECRW` for what has
-   no driver path, and only for addresses the model allows.
+   no driver path, and only through the machine's class.
 3. **The profile file is intent; the hardware is state.** Keep them separate and
    surface drift rather than hiding it.
 4. **One owner per device.** Two processes writing the chin bar produced the

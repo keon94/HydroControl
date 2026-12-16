@@ -525,8 +525,8 @@ class G2(MachineProtocol):
 
 `ec.write(name, value)` resolves `name` through the merged `registers:` map
 and refuses anything that isn't `access: rw`. Writing by address is not
-offered to classes. This replaces `Model.ec_writable` and the check in
-today's `EC.write()`. The transport underneath checks too: its allow-list is
+offered to classes. This replaced `Model.ec_writable` and the check by
+model in `EC.write()` (step 4); `hydroc/ec.py`'s own `EC` now writes nothing. The transport underneath checks too: its allow-list is
 the addresses of the variant's `rw` registers, and a transport built without
 one is read-only. Diagnostic scripts keep a narrow raw route by address
 with their own allow-list, as `tmp/` probes do now, and `hydroc/ec.py`
@@ -626,9 +626,9 @@ define its registers. Read-only overlap is allowed.
 ## The engine
 
 ```python
-machine = loader.detect()
-if machine.supports("modes"):
-    machine.apply_mode("office")
+m = machine.get()                    # hydroc/machine.py: loader.detect(), kept
+if m is not None and m.supports("modes"):
+    m.apply_mode("office")
 ```
 
 - `hardware.py` asks `machine.supports(...)` instead of `model.allows(...)`.
@@ -693,7 +693,8 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
 1. Tests recording the G2's current EC and UEFI writes and decoding.
 2. Schemas (three levels), loader, `config/` with the G1 and G2 data, and
    their tests. Nothing uses them yet. *Done.* `tests/machines/test_config.py`
-   also checks the YAML says what today's code says, until the code goes.
+   also checks the YAML says what today's code says, until the code goes
+   (the G2's went in step 4, the G1's go in step 5).
 3. `vendors/`: `protocols.py`, `chassis/uniwill/ec.py` (today's `EC` class
    moves here; `hydroc/ec.py` re-exports it), `generic/uefi.py`, and the
    G2's class with modes and GPU mode. The Uniwill package also checks what
@@ -708,10 +709,22 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    driver adapter and capability fallback, and DKMS building the stock
    source plus the patches. `uniwill-laptop/` goes.
 4. The engine switches to `loader.detect()` and `MachineProtocol`; the G1 is
-   refused. `model.py`, `model.allows` and `ec_writable` go.
+   refused. `model.py`, `model.allows` and `ec_writable` go. *Done.* As
+   built: `hydroc/machine.py` keeps the detected machine (retrying while
+   unidentified) and reports it in `/api/status` as `machine`, with the old
+   `model` shape beside it for the UI's banners until step 6. The modes go
+   through the class; `gpumode.py` keeps only the operating system's side
+   (preflight, topology, the panel's GPU, the confirm and risk gates) around
+   the class's `set_gpu_mode()`. Gates are capabilities: everything but
+   `modes` and `gpu_mode` is no machine's yet, so the G1's settings in a
+   saved profile are dropped, not attempted. The installer and the doctor
+   ask `config/` by DMI (`machine.by_dmi()`), since the chassis can't be
+   read before acpi_call is set up. `tests/__init__.py` pins the machine
+   unidentified; engine tests pin a stub (`tests/engine/stub_machine.py`).
 5. Remove the G1's runtime code and its tests: the G1 mode sequence, the
    register code in `fancurve.py`, `presets.py`'s values, power limits, the
-   TCC offset and the EC part of `rgb.py`. `tests/__init__.py` pins the G2.
+   TCC offset and the EC part of `rgb.py`, and the G1 tests that drive them
+   with stand-in ECs.
    The generic concepts stay, as above.
 
 6. The UI, split into `hydroc/ui/{client,common,web,app}`:

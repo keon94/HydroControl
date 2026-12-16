@@ -19,7 +19,8 @@ config files; a false positive gates a legitimate change behind a scary wall of
 text, and the next one gets clicked through without reading. Dynamic and dGPU
 are never checked, and a value naming mesa is not a pin.
 
-No firmware and no real config files are touched.
+No firmware and no real config files are touched: the machine is
+tests/engine/stub_machine.py's, whose GPU mode is a name in memory.
 """
 
 import os
@@ -28,6 +29,7 @@ import unittest
 from unittest import mock
 
 from hydroc import gpumode as gm
+from tests.engine.stub_machine import StubGpu
 
 
 class Sandbox(unittest.TestCase):
@@ -54,7 +56,7 @@ class Sandbox(unittest.TestCase):
         return os.path.join(self.tmp.name, *parts)
 
     def topology(self, igpu, dgpu):
-        self.patch("topology", lambda: (igpu, dgpu))
+        self.patch("topology", lambda *_: (igpu, dgpu))
 
     def cmdline(self, text):
         self._cmdline = text
@@ -165,51 +167,43 @@ class GateTest(Sandbox):
 
     def setUp(self):
         super().setUp()
-        self.efi = tempfile.TemporaryDirectory()
-        self.addCleanup(self.efi.cleanup)
-        self.patch("EFIVARS", self.efi.name)
-        p = mock.patch.object(gm.subprocess, "run", return_value=None)
-        p.start()
-        self.addCleanup(p.stop)
-        for name, off, ln in (
-                ("UniWillVariable-9f33f85c-13ca-4fd1-9c4a-96217722c593", 0x62, 180),
-                ("TpvSetup-1c3483d5-1e7e-4450-9806-dede002c974b", 0x01, 11)):
-            data = bytearray(ln)
-            data[off] = 0x04                                   # dynamic
-            with open(os.path.join(self.efi.name, name), "wb") as fh:
-                fh.write((7).to_bytes(4, "little") + bytes(data))
+        self.m = StubGpu("dynamic")
+
+    def set(self, mode, **kw):
+        return gm.set_mode(mode, m=self.m, **kw)
 
     def test_risky_change_is_refused_without_acknowledgement(self):
         self.topology(False, True)
         with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("igpu", confirm=True)
+            self.set("igpu", confirm=True)
         self.assertIn("acknowledge_risks", str(cm.exception))
 
     def test_the_refusal_names_the_risk_and_the_way_back(self):
         self.topology(False, True)
         with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("igpu", confirm=True)
+            self.set("igpu", confirm=True)
         msg = str(cm.exception)
         self.assertIn("not on the bus", msg)
         self.assertIn("BIOS", msg)
 
     def test_refusal_writes_nothing(self):
         self.topology(False, True)
-        with mock.patch.object(gm, "_write") as w:
-            with self.assertRaises(gm.GpuModeError):
-                gm.set_mode("igpu", confirm=True)
-        w.assert_not_called()
+        with self.assertRaises(gm.GpuModeError):
+            self.set("igpu", confirm=True)
+        self.assertEqual(self.m.writes, [])
 
     def test_acknowledged_change_goes_through(self):
         self.topology(False, True)
-        out = gm.set_mode("igpu", confirm=True, acknowledge_risks=True)
+        out = self.set("igpu", confirm=True, acknowledge_risks=True)
         self.assertTrue(out["ok"])
         self.assertTrue(out["changed"])
+        self.assertEqual(out["was"], "dynamic")
         self.assertIn("BIOS", out["recovery"])
+        self.assertEqual(self.m.writes, ["igpu"])
 
     def test_a_clean_machine_needs_no_acknowledgement(self):
         """The gate must not become a rubber stamp people always tick."""
-        out = gm.set_mode("igpu", confirm=True)
+        out = self.set("igpu", confirm=True)
         self.assertTrue(out["ok"])
 
     def test_structural_refusals_come_before_the_risk_gate(self):
@@ -217,49 +211,57 @@ class GateTest(Sandbox):
         refusal than "this might not boot", and must be reported as itself --
         otherwise a risky mode masks a genuinely broken variable pair."""
         self.topology(False, True)              # risks present
-        tp = os.path.join(self.efi.name,
-                          "TpvSetup-1c3483d5-1e7e-4450-9806-dede002c974b")
-        data = bytearray(11)
-        data[0x01] = 0x02                       # disagrees with UniWill's 0x04
-        with open(tp, "wb") as fh:
-            fh.write((7).to_bytes(4, "little") + bytes(data))
+        self.m.broken = "the firmware variables disagree"
         with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("igpu", confirm=True)
+            self.set("igpu", confirm=True)
         self.assertIn("disagree", str(cm.exception))
         self.assertNotIn("acknowledge_risks", str(cm.exception))
+
+    def test_an_unknown_stored_mode_is_not_overwritten(self):
+        self.m.stored = None
+        with self.assertRaises(gm.GpuModeError) as cm:
+            self.set("dgpu", confirm=True)
+        self.assertIn("not a known mode", str(cm.exception))
+        self.assertEqual(self.m.writes, [])
+
+    def test_a_mode_the_bios_cannot_undo_is_refused_first(self):
+        self.m = StubGpu("dynamic", writable=("dynamic", "dgpu"))
+        self.topology(False, True)
+        with self.assertRaises(gm.GpuModeError) as cm:
+            self.set("igpu", confirm=True)
+        self.assertIn("BIOS", str(cm.exception))
+        self.assertNotIn("acknowledge_risks", str(cm.exception))
+        self.assertEqual(self.m.writes, [])
 
     def test_a_no_op_change_is_not_gated(self):
         """Re-selecting the current mode writes nothing, so there is no risk
         to acknowledge."""
-        self.topology(True, True)
-        out = gm.set_mode("dynamic", confirm=True)
+        out = self.set("dynamic", confirm=True)
         self.assertFalse(out["changed"])
+        self.assertEqual(self.m.writes, [])
 
     def test_confirm_is_still_required_first(self):
         self.topology(False, True)
         with self.assertRaises(gm.GpuModeError) as cm:
-            gm.set_mode("igpu", acknowledge_risks=True)
+            self.set("igpu", acknowledge_risks=True)
         self.assertIn("confirm=True", str(cm.exception))
+
+    def test_a_machine_without_the_capability_writes_nothing(self):
+        """Unidentified (tests/__init__.py pins it so): no machine, no write."""
+        with self.assertRaises(gm.GpuModeError):
+            gm.set_mode("dgpu", confirm=True)
+        self.assertEqual(gm.status(), {"supported": False})
 
 
 class StatusTest(Sandbox):
 
     def setUp(self):
         super().setUp()
-        self.efi = tempfile.TemporaryDirectory()
-        self.addCleanup(self.efi.cleanup)
-        self.patch("EFIVARS", self.efi.name)
-        for name, off, ln in (
-                ("UniWillVariable-9f33f85c-13ca-4fd1-9c4a-96217722c593", 0x62, 180),
-                ("TpvSetup-1c3483d5-1e7e-4450-9806-dede002c974b", 0x01, 11)):
-            data = bytearray(ln)
-            data[off] = 0x04
-            with open(os.path.join(self.efi.name, name), "wb") as fh:
-                fh.write((7).to_bytes(4, "little") + bytes(data))
+        self.m = StubGpu("dynamic")
 
     def test_status_carries_risks_per_mode_and_the_recovery_text(self):
         self.topology(False, True)
-        st = gm.status()
+        st = gm.status(self.m)
         by = {m["id"]: m for m in st["modes"]}
         self.assertTrue(by["igpu"]["risks"])
         self.assertEqual(by["dynamic"]["risks"], [])
@@ -268,9 +270,16 @@ class StatusTest(Sandbox):
     def test_status_survives_a_broken_preflight(self):
         """The reading must never be lost because a heuristic threw."""
         with mock.patch.object(gm, "preflight", side_effect=RuntimeError("boom")):
-            st = gm.status()
+            st = gm.status(self.m)
         self.assertEqual(st["mode"], "dynamic")
         self.assertEqual(st["modes"][0]["risks"], [])
+
+    def test_status_survives_an_unreadable_mode(self):
+        self.m.broken = "the firmware variables disagree"
+        st = gm.status(self.m)
+        self.assertTrue(st["supported"])
+        self.assertIsNone(st["mode"])
+        self.assertIn("disagree", st["error"])
 
 
 if __name__ == "__main__":

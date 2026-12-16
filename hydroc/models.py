@@ -2,14 +2,16 @@
 """The records hydroc/ passes around. Data only: each module that uses one
 keeps the table of them and the logic.
 
-(model.py, singular, is the per-model table that migration step 4 retires;
-the two Layout records in gpumode.py and nativemode.py go with the G1's code
-in steps 4 and 5.)
+(The Layout record in nativemode.py goes with the G1's code in step 5.)
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from vendors.models import Variant
 
 
 @dataclass(frozen=True)
@@ -58,3 +60,30 @@ class DisplayMode:
     """A display colour mode and its factory parameters."""
     name: str
     params: dict                     # brightness, red, green, blue, temperature
+
+
+@dataclass(frozen=True)
+class DmiVerdict:
+    """What DMI alone says this machine is: the installer's and the doctor's
+    answer, which can't wait for the chassis to be readable."""
+    variant: Variant | None          # the one variant DMI names, or None
+    why: str                         # for people: why it's that, or none
+    dmi: dict = field(default_factory=dict)
+    config_error: str | None = None  # config/ couldn't be loaded, so no answer
+
+    @property
+    def supported(self) -> bool:
+        """A variant the daemon will run (not one config/ refuses)."""
+        return self.variant is not None and not self.variant.refused
+
+    @property
+    def vendor(self) -> str:
+        return self.dmi.get("sys_vendor") or "unknown"
+
+    @property
+    def shown(self) -> str:
+        """The machine's name: the variant's, else what DMI calls it."""
+        if self.variant is not None:
+            return self.variant.name
+        return next((self.dmi[f] for f in ("product_sku", "product_name", "board_name")
+                     if self.dmi.get(f)), "unknown")

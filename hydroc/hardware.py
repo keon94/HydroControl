@@ -24,9 +24,10 @@ import glob
 import os
 import time
 from . import fancurve
-from . import nativemode, gpumode, model, tcc
+from . import gpumode, machine, nativemode, tcc
 from .ec import EC, ECUnavailable, ECWriteRejected
 from .models import Change
+from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
 # What a native mode takes over, listed once because apply() and drift() have
 # to agree about it.
@@ -41,13 +42,13 @@ NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
                 "cpu_power_limit", "fan_mode", "fan_curve_cpu",
                 "fan_curve_gpu")
 
-# Settings that belong to a per-model feature (hydroc/model.py). On a model
-# without the feature they are neither written nor reported as drift: they
-# are not unset intent, they are controls this machine does not have yet.
-# EC.write() refuses the registers behind them regardless; this is what keeps
-# that refusal from reading as a failure on every reconcile.
+# Settings that belong to a capability of the machine (hydroc/machine.py).
+# On a machine without it they are neither written nor reported as drift:
+# they are not unset intent, they are controls this machine does not have.
+# A capability no class offers yet (all but "modes" here: the G1's, until
+# one is measured on a G2) is unsupported everywhere, so its keys always go.
 FEATURE_KEYS = {
-    "native_mode": ("native_mode",),
+    "modes": ("native_mode",),
     "fan_boost": ("fan_boost",),
     "custom_profile": ("custom_profile",),
     "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4", "cpu_power_limit"),
@@ -56,9 +57,9 @@ FEATURE_KEYS = {
 }
 
 
-def unsupported_keys(m: "model.Model") -> frozenset:
-    return frozenset(k for f, keys in FEATURE_KEYS.items()
-                     if not m.allows(f) for k in keys)
+def unsupported_keys(m: MachineProtocol | None) -> frozenset:
+    return frozenset(k for cap, keys in FEATURE_KEYS.items()
+                     if m is None or not m.supports(cap) for k in keys)
 
 
 PLATFORM = "/sys/bus/platform/devices/INOU0000:00"
@@ -232,7 +233,9 @@ class Hardware:
             "ec_available": ec_ok,
             "ec_error": ec_why,
             "device": device_info(),
-            "model": model.current().summary(),
+            "machine": machine.summary(),
+            # The shape the UI's banners read until the UI split (step 6).
+            "model": machine.legacy_summary(),
         }
 
     # -- telemetry (read-only, safe without root) --------------------------
@@ -380,36 +383,30 @@ class Hardware:
         # Intel only. On the G2 0x0786 is a fan PWM default, so reading it as
         # a TCC offset would put a made-up temperature limit in the UI; the
         # keys stay absent and the UI hides the control.
-        m = model.current()
-        if m.allows("tcc_offset"):
+        m = machine.get()
+        if machine.supports("tcc_offset"):
             state["cpu_tcc_applied"] = tcc.applied()
             state["cpu_tjmax"] = tcc.tjmax()
 
         # Firmware GPU mode. Read from the EFI variables rather than stored
         # intent -- and separately from the live PCI topology, so "written but
         # not yet rebooted" is visible instead of looking like a failure.
-        gm = gpumode.status()
+        gm = gpumode.status(m)
         state["gpu_mode"] = gm.get("mode")
         state["gpu_mode_supported"] = gm.get("supported", False)
         state["gpu_reboot_pending"] = gm.get("reboot_pending", False)
 
+        # The machine's own performance mode, as its class reads it.
+        if m is not None and m.supports("modes"):
+            try:
+                state["native_mode"] = m.current_mode()
+            except (MachineError, Unsupported, ECUnavailable, OSError):
+                pass                 # degrade the reading, never the request
+
         ec_ok, _ = EC.available()
         if ec_ok:
             try:
-                # A native mode only means anything with the latch clear:
-                # armed, the EC treats the machine as Custom whatever 0x0751
-                # says, so reporting a mode name there would be a lie.
-                #
-                # The latch half is G1 semantics: on the G2 0x0727 read 0x40
-                # after one boot and 0x00 after the next, with nothing here
-                # writing it. nativemode.current() knows which layout it is
-                # reading and never reports the G2 as latched.
-                if m.allows("native_mode"):
-                    nm = nativemode.current(self.ec)
-                    state["native_mode"] = None if nm["custom_latched"] else nm["mode"]
-                    if m.allows("fan_boost"):
-                        state["fan_boost"] = nm["boost"]
-                if m.allows("custom_profile"):
+                if machine.supports("custom_profile"):
                     state["custom_profile"] = self.ec.custom_profile_enabled()
                 pl = self.ec.get_power_limits()
                 state["cpu_pl1"] = pl["pl1_setting"]
@@ -420,7 +417,7 @@ class Hardware:
                 state["cpu_pl2_live"] = pl["pl2_live"]
                 state["cpu_pl4_live"] = pl["pl4_live"]
                 state["charge_cycles"] = self.ec.get_charge_cycles()
-                if m.allows("tcc_offset"):
+                if machine.supports("tcc_offset"):
                     t = self.ec.get_tcc_offset()
                     state["cpu_tcc_enable"] = t["enabled"]
                     state["cpu_tcc_offset"] = t["offset"]
@@ -474,7 +471,8 @@ class Hardware:
         changes: list[Change] = []
         # Controls this model does not have are dropped before anything else
         # sees them -- a G1 profile's PL1 of 75 W means nothing to a G2's EC.
-        skip = unsupported_keys(model.current()) | _unexposed_platform_keys()
+        m = machine.get()
+        skip = unsupported_keys(m) | _unexposed_platform_keys()
         desired = {k: v for k, v in self.normalize(desired).items()
                    if k not in skip}
         actual = self.read_state()
@@ -517,11 +515,9 @@ class Hardware:
                             want_native)
                 if not dry_run:
                     try:
-                        nativemode.apply(self.ec, want_native,
-                                         boost=bool(want_boost))
-                    except (ECUnavailable, ECWriteRejected,
-                            nativemode.NativeModeError,
-                            fancurve.CurveError) as e:
+                        m.apply_mode(want_native)
+                    except (MachineError, Unsupported, ECUnavailable,
+                            ECWriteRejected) as e:
                         ch.ok, ch.error = False, str(e)
                     else:
                         mode_applied = True
@@ -706,7 +702,7 @@ class Hardware:
         """
         if actual is None:
             actual = self.read_state()
-        skip = unsupported_keys(model.current()) | _unexposed_platform_keys()
+        skip = unsupported_keys(machine.get()) | _unexposed_platform_keys()
         desired = {k: v for k, v in self.normalize(desired).items()
                    if k not in skip}
         # The same keys apply() refuses to act on. Reporting drift that no

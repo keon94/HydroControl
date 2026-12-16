@@ -93,7 +93,14 @@ class ReactiveTest(unittest.TestCase):
 
 class RegisterSafetyTest(unittest.TestCase):
 
-    def test_it_is_a_read_modify_write_on_the_right_bit(self):
+    def test_no_machine_has_it_yet_so_nothing_is_written(self):
+        """Not measured on the G2: the capability is no machine's, and the
+        bit is left as the firmware has it."""
+        import hydroc.ec as ec_mod
+        with mock.patch.object(ec_mod, "EC", side_effect=AssertionError("EC built")):
+            self.assertIsNone(rgb._set_reactive_bit(True))
+
+    def test_where_it_is_supported_it_is_a_read_modify_write_on_the_right_bit(self):
         writes = []
 
         class FakeEC:
@@ -103,7 +110,9 @@ class RegisterSafetyTest(unittest.TestCase):
                 writes.append((addr, mask, value))
 
         import hydroc.ec as ec_mod
-        with mock.patch.object(ec_mod, "EC", FakeEC):
+        from hydroc import machine
+        with mock.patch.object(ec_mod, "EC", FakeEC), \
+             mock.patch.object(machine, "supports", return_value=True):
             rgb._set_reactive_bit(True)
             rgb._set_reactive_bit(False)
         self.assertEqual(writes, [(0x0741, 0x08, 0x08), (0x0741, 0x08, 0x00)])

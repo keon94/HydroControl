@@ -727,9 +727,10 @@ function renderBanners(){
     h+=`<div class="banner warn"><div style="flex:1"><b>EC unavailable — ${esc(S.status.ec_error||'')}</b>
       CPU power limits cannot be read or written. Everything else works.</div></div>`;
   }
-  // A model whose EC map is not verified (hydroc/model.py): the daemon reads
-  // it but writes nothing, so controls that would write it do nothing. Say so
-  // once, here, rather than letting each one look broken.
+  // A machine the daemon can't identify, or one whose controls aren't
+  // measured (hydroc/machine.py, legacy_summary): the daemon reads it but
+  // writes nothing, so controls that would write it do nothing. Say so once,
+  // here, rather than letting each one look broken. Goes in the UI split.
   const md=S.status.model;
   if(md&&md.ec_writes==='none'&&!S.status.offline){
     h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: EC controls are read-only.</b>

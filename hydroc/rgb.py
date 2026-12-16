@@ -241,11 +241,12 @@ REACTIVE_EFFECTS = frozenset({"random", "ripple", "aurora", "fireworks"})
 
 def _set_reactive_bit(on: bool) -> str | None:
     """Set or clear EC 0x0741 bit 3. Returns an error string, or None."""
-    from . import model
+    from . import machine
     from .ec import EC, ECUnavailable, ECWriteRejected
-    if not model.current().allows("rgb_reactive"):
-        # Not measured on this model. The effect still runs; only the
-        # key-press reaction, which this bit gates, is left as it is.
+    if not machine.supports("rgb_reactive"):
+        # No machine has it yet (the G1's, until it's measured on a G2). The
+        # effect still runs; only the key-press reaction, which this bit
+        # gates, is left as it is.
         return None
     try:
         EC().update_bits(REG_AP_OEM, BIT_REACTIVE, BIT_REACTIVE if on else 0)

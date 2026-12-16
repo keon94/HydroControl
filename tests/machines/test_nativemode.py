@@ -259,12 +259,6 @@ class ReconcileTest(unittest.TestCase):
                         "the native mode must be applied before the latch "
                         "reconciliation it replaces")
 
-    def test_state_reports_no_mode_while_the_latch_is_armed(self):
-        """With the latch armed the EC is in Custom whatever 0x0751 holds.
-        Reporting a mode name there would be a lie the UI repeats."""
-        src = open(self.hw.__file__, encoding="utf-8").read()
-        self.assertIn('None if nm["custom_latched"] else nm["mode"]', src)
-
     def test_the_profile_default_is_none_not_a_mode(self):
         """Defaulting to a native mode would change every existing install's
         behaviour on upgrade."""
@@ -288,19 +282,31 @@ class ButtonCycleTest(unittest.TestCase):
     def test_the_cycle_is_the_vendor_order(self):
         self.assertEqual(self.m.CYCLE, ["office", "balanced", "beast"])
 
-    def test_it_advances_and_wraps(self):
-        self.assertEqual(self.m.next_in_cycle("office"), "balanced")
-        self.assertEqual(self.m.next_in_cycle("balanced"), "beast")
-        self.assertEqual(self.m.next_in_cycle("beast"), "office")
+    def test_it_walks_the_machine_s_own_order_and_wraps(self):
+        from tests.engine.stub_machine import StubMachine
+        m = StubMachine()
+        self.assertEqual(self.m.next_in_cycle(m, "fast"), "even")
+        self.assertEqual(self.m.next_in_cycle(m, "even"), "quiet")
+        self.assertEqual(self.m.next_in_cycle(m, "quiet"), "fast")
 
     def test_anything_unrecognised_starts_over(self):
         """A press after the EC reverted at power-on, or while a custom
         preset is active, has to land somewhere defined."""
+        from tests.engine.stub_machine import StubMachine
         for start in (None, "custom", "performance", ""):
-            self.assertEqual(self.m.next_in_cycle(start), "office")
+            self.assertEqual(self.m.next_in_cycle(StubMachine(), start), "fast")
+
+    def test_a_machine_without_modes_goes_nowhere(self):
+        from tests.engine.stub_machine import NoModes
+        self.assertIsNone(self.m.next_in_cycle(None, "fast"))
+        self.assertIsNone(self.m.next_in_cycle(NoModes(), "fast"))
+        self.assertEqual(self.m.describe(None), [])
 
     def test_describe_is_in_cycle_order(self):
-        self.assertEqual([d["id"] for d in self.m.describe()], self.m.CYCLE)
+        from tests.engine.stub_machine import StubMachine
+        d = self.m.describe(StubMachine())
+        self.assertEqual([x["id"] for x in d], ["fast", "even", "quiet"])
+        self.assertEqual(d[0], {"id": "fast", "name": "Fast", "desc": "all of it"})
 
 
 class PresetExclusionTest(unittest.TestCase):

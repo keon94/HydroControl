@@ -19,7 +19,6 @@ from unittest import mock
 from hydroc import tcc
 from hydroc.ec import EC, REG_TCC_OFFSET, Transport
 from vendors.chassis.uniwill import ec as transport_mod
-from hydroc.hardware import Hardware
 
 
 def _write(path, text):
@@ -89,125 +88,6 @@ class EcByteTest(unittest.TestCase):
         # The low bits mean nothing without bit 7; reporting them would be a
         # phantom offset in the UI and phantom drift in the banner.
         self.assertEqual(self.ec(0x0A).get_tcc_offset()["offset"], 0)
-
-
-class _EC:
-    def __init__(self):
-        self.set_tcc_offset = mock.Mock()
-
-    def has_double_pl4(self):
-        return True
-
-    def quantize_power_limit(self, which, watts):
-        return int(watts)
-
-
-class _Stub:
-    def __init__(self, actual):
-        self._actual = actual
-        self.ec = _EC()
-
-    def read_state(self):
-        return dict(self._actual)
-
-    def driver_bound(self):
-        return True
-
-    def normalize(self, desired):
-        return Hardware.normalize(self, desired)
-
-
-class ApplyTest(unittest.TestCase):
-
-    ACTUAL = {"cpu_tcc_enable": False, "cpu_tcc_offset": 0, "cpu_tcc_applied": 5}
-
-    def apply(self, desired, actual=None):
-        stub = _Stub(actual or self.ACTUAL)
-        changes = Hardware.apply(stub, desired)
-        return stub.ec.set_tcc_offset, [c for c in changes if c.setting == "cpu_tcc_offset"]
-
-    def test_enabling_writes_once_for_both_keys(self):
-        w, ch = self.apply({"cpu_tcc_enable": True, "cpu_tcc_offset": 10})
-        w.assert_called_once_with(True, 10)
-        self.assertEqual((ch[0].was, ch[0].now), ("firmware", "-10 °C"))
-
-    def test_unset_keys_write_nothing(self):
-        w, ch = self.apply({"cpu_tcc_enable": None, "cpu_tcc_offset": None})
-        w.assert_not_called()
-        self.assertEqual(ch, [])
-
-    def test_disabling_hands_back_to_firmware(self):
-        w, _ = self.apply({"cpu_tcc_enable": False, "cpu_tcc_offset": 10},
-                          actual={"cpu_tcc_enable": True, "cpu_tcc_offset": 10})
-        w.assert_called_once_with(False, 0)
-
-    def test_matching_hardware_is_not_rewritten(self):
-        w, _ = self.apply({"cpu_tcc_enable": True, "cpu_tcc_offset": 10},
-                          actual={"cpu_tcc_enable": True, "cpu_tcc_offset": 10})
-        w.assert_not_called()
-
-    def test_an_offset_alone_keeps_the_enable_the_ec_holds(self):
-        w, _ = self.apply({"cpu_tcc_offset": 12},
-                          actual={"cpu_tcc_enable": True, "cpu_tcc_offset": 10})
-        w.assert_called_once_with(True, 12)
-
-    # A boot puts the mode default back in the CPU (T4), and the EC only acts
-    # on a change to 0x0786 (T2/T3). So a matching EC byte is no proof.
-
-    def test_a_cpu_that_lost_the_limit_gets_it_back_with_an_edge(self):
-        w, ch = self.apply({"cpu_tcc_enable": True, "cpu_tcc_offset": 10},
-                           actual={"cpu_tcc_enable": True, "cpu_tcc_offset": 10,
-                                   "cpu_tcc_applied": 5})
-        self.assertEqual(w.call_args_list, [mock.call(False), mock.call(True, 10)])
-        self.assertIn("CPU at -5", ch[0].was)
-
-    def test_a_cpu_that_agrees_is_left_alone(self):
-        w, _ = self.apply({"cpu_tcc_enable": True, "cpu_tcc_offset": 10},
-                          actual={"cpu_tcc_enable": True, "cpu_tcc_offset": 10,
-                                  "cpu_tcc_applied": 10})
-        w.assert_not_called()
-
-    def test_the_firmware_default_is_not_enforced(self):
-        # Disabled, the CPU runs whatever the EC's mode default is; that is
-        # the EC's to decide, not ours to correct.
-        w, _ = self.apply({"cpu_tcc_enable": False},
-                          actual={"cpu_tcc_enable": False, "cpu_tcc_offset": 0,
-                                  "cpu_tcc_applied": 10})
-        w.assert_not_called()
-
-    def test_an_unreadable_cpu_is_not_a_reason_to_write(self):
-        w, _ = self.apply({"cpu_tcc_enable": True, "cpu_tcc_offset": 10},
-                          actual={"cpu_tcc_enable": True, "cpu_tcc_offset": 10,
-                                  "cpu_tcc_applied": None})
-        w.assert_not_called()
-
-    def test_not_owned_by_a_native_mode(self):
-        # Control Center writes it in every mode.
-        w, _ = self.apply({"native_mode": None, "cpu_tcc_enable": True,
-                           "cpu_tcc_offset": 10})
-        w.assert_called_once()
-
-
-class DriftTest(unittest.TestCase):
-
-    def drift(self, desired, actual):
-        stub = _Stub(actual)
-        return Hardware.drift(stub, desired, actual)
-
-    def test_a_remembered_offset_under_a_disabled_limit_is_not_drift(self):
-        self.assertEqual(self.drift({"cpu_tcc_enable": False, "cpu_tcc_offset": 10},
-                                    {"cpu_tcc_enable": False, "cpu_tcc_offset": 0}), {})
-
-    def test_an_ec_that_dropped_the_setting_is_drift(self):
-        d = self.drift({"cpu_tcc_enable": True, "cpu_tcc_offset": 10},
-                       {"cpu_tcc_enable": False, "cpu_tcc_offset": 0})
-        self.assertIn("cpu_tcc_enable", d)
-
-    def test_what_the_cpu_runs_is_never_drift(self):
-        # cpu_tcc_applied is the EC's to set; it is evidence, not a setting.
-        self.assertEqual(self.drift({"cpu_tcc_enable": True, "cpu_tcc_offset": 10},
-                                    {"cpu_tcc_enable": True, "cpu_tcc_offset": 10,
-                                     "cpu_tcc_applied": 5}), {})
 
 
 class CardTest(unittest.TestCase):

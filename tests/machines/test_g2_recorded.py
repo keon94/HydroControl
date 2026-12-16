@@ -22,20 +22,20 @@ from tests.machines.fake_machine import FakeMachine
 # ---------------------------------------------------------------- ADAPTER --
 # The only part of this file later steps may edit.
 
-from hydroc import gpumode, hardware, model, nativemode
+from hydroc import gpumode, hardware, machine, nativemode
 
 
 def fresh_identity():
-    """Forget the pinned test model: identify from the fake machine."""
-    model.pin(None)
+    """Forget the pinned test machine: identify from the fake machine."""
+    machine.pin(None)
 
 
 def restore_identity():
-    model.pin(model.G1)              # tests/__init__.py's default
+    machine.pin(machine.UNIDENTIFIED)    # tests/__init__.py's default
 
 
 def machine_name():
-    return model.current().name
+    return machine.current().name
 
 
 def engine():
@@ -53,7 +53,7 @@ def mode_of(eng):
 
 def next_mode(current):
     """What the Performance button moves to from `current`."""
-    return nativemode.next_in_cycle(current)
+    return nativemode.next_in_cycle(machine.get(), current)
 
 
 def set_gpu_mode(mode):

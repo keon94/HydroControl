@@ -40,7 +40,7 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
 from hydroc.gpumode import (                                     # noqa: E402
-    MODES, GpuModeError, available, preflight, set_mode, status)
+    MODE_IDS, GpuModeError, preflight, set_mode, status)
 
 
 def show_status() -> int:
@@ -54,7 +54,7 @@ def show_status() -> int:
     print(f"mode          {st.get('mode')}")
     print(f"igpu present  {st.get('igpu_present')}")
     print(f"dgpu present  {st.get('dgpu_present')}")
-    for mode in sorted(MODES):
+    for mode in (m["id"] for m in st["modes"]):
         risks = preflight(mode) or []
         mark = "ok" if not risks else f"{len(risks)} risk(s)"
         print(f"  -> {mode:<10} {mark}")
@@ -67,8 +67,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--set", metavar="MODE", choices=sorted(MODES),
-                    help=f"one of {', '.join(sorted(MODES))}")
+    ap.add_argument("--set", metavar="MODE", choices=MODE_IDS,
+                    help=f"one of {', '.join(MODE_IDS)}")
     ap.add_argument("--dry-run", action="store_true",
                     help="show the risks and write nothing")
     ap.add_argument("--yes", action="store_true",
@@ -80,8 +80,8 @@ def main(argv=None) -> int:
     if os.geteuid() != 0:
         print("needs root: sudo python3 tools/gpu_mode.py ...")
         return 1
-    if not available():
-        print("this machine has no GPU mode firmware variables")
+    if not status().get("supported"):
+        print("this machine has no GPU mode this build can switch")
         return 1
     if not args.set:
         return show_status()

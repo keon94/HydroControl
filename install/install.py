@@ -31,7 +31,8 @@ DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if DIR not in sys.path:
     sys.path.append(DIR)
 
-from hydroc import deps, kmod, model  # noqa: E402
+from hydroc import deps, kmod, machine  # noqa: E402
+from vendors.models import Variant  # noqa: E402
 
 # Every platform module install.detect() may choose from.
 PLATFORMS = ("arch", "fedora", "opensuse")
@@ -94,48 +95,40 @@ def modinfo_ok(name: str) -> bool:
 # ── 1. right machine? ────────────────────────────────────────────────────────
 # EC register layouts differ between chassis. Writing HYDROC-16 addresses on a
 # different board could set anything at all, so this is a hard stop. The
-# answer comes from hydroc.model -- the daemon's own -- so the installer and
-# the daemon cannot disagree about what machine this is.
+# answer comes from config/, through hydroc.machine -- the daemon's own -- so
+# the installer and the daemon cannot disagree about what machine this is.
+# By DMI alone: the chassis reading that confirms it needs acpi_call, which
+# this installs. The daemon confirms it before writing anything.
 
-def check_hardware(dmi_dir: str = DMI) -> model.Model | None:
+def check_hardware(dmi_dir: str = DMI) -> Variant | None:
     step("Checking hardware")
-
-    def read(field):
-        try:
-            with open(os.path.join(dmi_dir, field)) as fh:
-                return fh.readline().strip()
-        except OSError:
-            return ""
-
-    vendor = read("sys_vendor") or "unknown"
-    ids = [read(f) for f in ("board_name", "product_name", "product_sku")]
-    named = [v for v in ids if v.upper().startswith("HYDROC-16")]
-    board = (named[-1] if named else next((v for v in ids if v), "unknown"))
-    gen, _ = model.from_dmi(read=read)
-
-    if model.vendor_ok(vendor) and named:
-        ok(f"{vendor} / {board}" + (f" ({gen.key.upper()})" if gen else ""))
-        if gen is model.G2:
-            # Same EC interface, different register map (hydroc/model.py).
-            # The daemon reads the EC on a G2 but writes nothing to it until
-            # each control has been verified on one.
-            warn("HYDROC-16 G2: EC controls (power limits, fans, modes) are\n"
-                 "       read-only on this generation for now.")
-        return gen
-    if os.environ.get("HYDROC_ASSUME_SUPPORTED") == "1":
-        # Same escape hatch as the daemon, and just as loud. For blank DMI
-        # after a firmware flash -- not for another chassis.
-        warn(f"{vendor} / {board} — NOT identified as a HYDROC-16; proceeding on\n"
-             "       HYDROC_ASSUME_SUPPORTED=1. If this is not a HYDROC-16, stop now:\n"
+    verdict = machine.by_dmi(dmi_dir)
+    if verdict.config_error is not None:
+        bad(verdict.why)
+        raise Abort(f"{verdict.config_error}\n"
+                    "       The machine data needs PyYAML and jsonschema 4.18 or later\n"
+                    "       for the system Python (Fedora: python3-pyyaml python3-jsonschema;\n"
+                    "       Arch: python-yaml python-jsonschema; openSUSE: python3-PyYAML\n"
+                    "       python3-jsonschema).")
+    where = f"{verdict.vendor} / {verdict.shown}"
+    if verdict.supported:
+        ok(where)
+        return verdict.variant
+    if verdict.variant is None and os.environ.get("HYDROC_ASSUME_SUPPORTED") == "1":
+        # Same escape hatch as the doctor, and just as loud. For blank DMI
+        # after a firmware flash -- not for another chassis. The daemon
+        # still writes nothing to a machine it can't identify.
+        warn(f"{where} — NOT identified ({verdict.why}); proceeding on\n"
+             "       HYDROC_ASSUME_SUPPORTED=1. If this is not a HYDROC-16 G2, stop now:\n"
              "       its EC register map is specific to this chassis.")
         return None
-    bad(f"{vendor} / {board}")
-    raise Abort("HydroControl is only validated on the Eluktronics HYDROC-16 G1\n"
-                "       (and the G2, with its EC controls read-only).\n"
-                "       Its EC register map is specific to this chassis — running it\n"
-                "       elsewhere could write unknown values to your embedded\n"
-                "       controller. Not proceeding. If you have just flashed firmware,\n"
-                "       the DMI strings may need re-stamping with the vendor's DMI tool.")
+    bad(f"{where}: {verdict.why}")
+    raise Abort("HydroControl runs on the machines in config/ (today the\n"
+                "       Eluktronics HYDROC-16 G2). EC register maps are specific to\n"
+                "       each chassis — running it elsewhere could write unknown\n"
+                "       values to your embedded controller. Not proceeding. If you\n"
+                "       have just flashed firmware, the DMI strings may need\n"
+                "       re-stamping with the vendor's DMI tool.")
 
 
 # ── 2. prerequisites ─────────────────────────────────────────────────────────
