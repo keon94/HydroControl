@@ -17,6 +17,7 @@ import os
 import sys
 
 from . import trust
+from .models import LightbarMode
 
 # ── where ite8291r3-ctl may be imported from ─────────────────────────────────
 # Root imports only from directories root alone can write.
@@ -342,11 +343,11 @@ LB_LIST_LENGTH    = 8
 # and directions 0x00/0x01/0x02, and turns the bar off every time. It exists
 # upstream only for PID 0x6010.
 LB_MODES = {
-    "static":    (0x01, LB_SOURCE_PALETTE, "slot"),
-    "breathing": (0x02, LB_SOURCE_LIST,    "list"),
-    "wave":      (0x03, LB_SOURCE_PALETTE, None),
-    "clash":     (0x04, LB_SOURCE_PALETTE, "slot"),
-    "catchup":   (0x05, LB_SOURCE_PALETTE, None),
+    "static":    LightbarMode(0x01, LB_SOURCE_PALETTE, "slot"),
+    "breathing": LightbarMode(0x02, LB_SOURCE_LIST,    "list"),
+    "wave":      LightbarMode(0x03, LB_SOURCE_PALETTE, None),
+    "clash":     LightbarMode(0x04, LB_SOURCE_PALETTE, "slot"),
+    "catchup":   LightbarMode(0x05, LB_SOURCE_PALETTE, None),
 }
 
 
@@ -379,8 +380,8 @@ def lb_effect(mode: str, speed: int = 5, brightness: int = 100,
     entry = LB_MODES.get(mode)
     if entry is None:
         return f"unknown lightbar mode {mode!r}"
-    code, default_source, colour_from = entry
-    src = default_source if source is None else source
+    code, colour_from = entry.code, entry.colour_from
+    src = entry.source if source is None else source
 
     b = max(0, min(100, int(brightness)))
     if b <= 0:

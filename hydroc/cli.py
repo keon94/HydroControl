@@ -730,8 +730,8 @@ def locks_command(argv: list[str], profile_path: str | None,
     if not argv:
         st = lockkeys.state()
         profile, _ = load_profile(profile_path)
-        st["defaults"] = {lock: profile.get(key)
-                          for lock, (_, _, key) in lockkeys.LOCKS.items()}
+        st["defaults"] = {lock: profile.get(spec.profile_key)
+                          for lock, spec in lockkeys.LOCKS.items()}
         if as_json:
             print(json.dumps(st, indent=2))
         elif not st["available"]:
@@ -751,7 +751,7 @@ def locks_command(argv: list[str], profile_path: str | None,
     if os.geteuid() != 0:
         raise SystemExit("setting a lock needs root: it writes to the keyboard's "
                          "input device")
-    key = lockkeys.LOCKS[lock][2]
+    key = lockkeys.LOCKS[lock].profile_key
     if val == "default":
         # Clear the default -- leave this lock to the desktop from now on.
         profile, src = load_profile(profile_path)

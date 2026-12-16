@@ -19,11 +19,12 @@ from __future__ import annotations
 import glob
 import os
 import re
-from dataclasses import dataclass
 from typing import Mapping
 
-from vendors.protocols import (ChargeMode, DriverAdapter, MachineError, Reading,
-                               Toggle, Unsupported)
+from vendors.chassis.uniwill.models import DmiMatch, MachineFile, Sensor
+from vendors.compat import override
+from vendors.models import ChargeMode, Reading, RegisterSet, Toggle
+from vendors.protocols import DriverAdapter, MachineError, Unsupported
 
 # -- the machine files ---------------------------------------------------------
 
@@ -36,24 +37,6 @@ _CALL = re.compile(
     r'\s*MATCH\((?P<matches>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*,'   # one level of (...)
     r'(?P<flags>[^()]+)\)$', re.S)
 _MATCH = re.compile(r'(DMI_MATCH|DMI_EXACT_MATCH)\(\s*DMI_([A-Z_]+)\s*,\s*"([^"\\]*)"\s*\)')
-
-
-@dataclass(frozen=True)
-class DmiMatch:
-    field: str                       # the /sys/class/dmi/id name: sys_vendor
-    exact: bool                      # DMI_EXACT_MATCH; else a substring
-    value: str
-
-    def accepts(self, s: str) -> bool:
-        return s == self.value if self.exact else self.value in s
-
-
-@dataclass(frozen=True)
-class MachineFile:
-    id: str
-    ident: str
-    matches: tuple[DmiMatch, ...]
-    flags: frozenset[str]            # lower case, prefix dropped: fn_lock
 
 
 def parse(text: str) -> MachineFile:
@@ -95,7 +78,7 @@ def _rw_bytes(registers: Mapping) -> dict[int, str]:
 
 
 def problems(machine: MachineFile, driver: Mapping, variant: Mapping,
-             register_sets: list[tuple[str, Mapping]], where: str) -> list[str]:
+             register_sets: list[RegisterSet], where: str) -> list[str]:
     """A machine file against its variant.
 
     `register_sets` is the variant's registers, then each firmware patch's
@@ -117,10 +100,10 @@ def problems(machine: MachineFile, driver: Mapping, variant: Mapping,
                 out.append(f"{where}: the variant matches {m.field} {v!r}, which "
                            f"{how} {m.value!r}: the driver wouldn't bind it")
     taken = owned(machine, driver["writes"])
-    for label, registers in register_sets:
-        for a, name in sorted(_rw_bytes(registers).items()):
+    for rs in register_sets:
+        for a, name in sorted(_rw_bytes(rs.registers).items()):
             if a in taken:
-                out.append(f"{where}: {label}registers/{name} is rw, but 0x{a:04X} is "
+                out.append(f"{where}: {rs.label}registers/{name} is rw, but 0x{a:04X} is "
                            f"written by {taken[a]}; drop the flag, or make it ro")
     return out
 
@@ -153,8 +136,8 @@ CHARGE_MODES = {
     "Trickle": ChargeMode("stationary", "Stationary", "For a machine that stays plugged in."),
 }
 
-SENSORS = (("cpu_temp", "temp1", "°C", 1000), ("gpu_temp", "temp2", "°C", 1000),
-           ("fan1", "fan1", "RPM", 1), ("fan2", "fan2", "RPM", 1))
+SENSORS = (Sensor("cpu_temp", "temp1", "°C", 1000), Sensor("gpu_temp", "temp2", "°C", 1000),
+           Sensor("fan1", "fan1", "RPM"), Sensor("fan2", "fan2", "RPM"))
 
 
 def _read(path: str) -> str | None:
@@ -177,11 +160,13 @@ class Driver(DriverAdapter):
     def _path(self, *parts: str) -> str:
         return os.path.join(self.root, *parts)
 
+    @override
     def bound(self) -> bool:
         # INOU0000:00 is ACPI's, there with or without a driver; the
         # `driver` link is the binding.
         return os.path.islink(self._path(PLATFORM, "driver"))
 
+    @override
     def offers(self, capability: str) -> bool:
         if not self.bound():
             return False
@@ -195,7 +180,8 @@ class Driver(DriverAdapter):
             return self._hwmon() is not None
         return False
 
-    def _write(self, path: str, value: str) -> None:
+    @staticmethod
+    def _write(path: str, value: str) -> None:
         # sysfs can't create files, so a missing attribute fails as EACCES;
         # name the real cause instead.
         if not os.path.exists(path):
@@ -215,6 +201,7 @@ class Driver(DriverAdapter):
 
     # -- toggles -------------------------------------------------------------
 
+    @override
     def toggles(self) -> list[Toggle]:
         if not self.bound():
             return []
@@ -227,9 +214,11 @@ class Driver(DriverAdapter):
                               f"on this machine")
         return self._path(PLATFORM, toggle)
 
+    @override
     def toggle(self, toggle: str) -> bool | None:
         return {"1": True, "0": False}.get(_read(self._toggle_path(toggle)))
 
+    @override
     def set_toggle(self, toggle: str, on: bool) -> None:
         self._write(self._toggle_path(toggle), "1" if on else "0")
         if self.toggle(toggle) is not on:
@@ -250,13 +239,16 @@ class Driver(DriverAdapter):
     def _mode(token: str) -> ChargeMode:
         return CHARGE_MODES.get(token) or ChargeMode(token.lower(), token.replace("_", " "))
 
+    @override
     def charge_modes(self) -> list[ChargeMode]:
         return [self._mode(t) for t in self._charge_types()[0]]
 
+    @override
     def current_charge_mode(self) -> str | None:
         active = self._charge_types()[1]
         return self._mode(active).id if active else None
 
+    @override
     def set_charge_mode(self, mode: str) -> None:
         tokens, _ = self._charge_types()
         token = next((t for t in tokens if self._mode(t).id == mode), None)
@@ -268,11 +260,13 @@ class Driver(DriverAdapter):
 
     # -- charge_limit --------------------------------------------------------
 
+    @override
     def charge_limit(self) -> int | None:
         self._require("charge_limit")
         v = _read(self._path(BATTERY, "charge_control_end_threshold"))
         return int(v) if v and v.isdigit() else None
 
+    @override
     def set_charge_limit(self, percent: int) -> None:
         self._require("charge_limit")
         if not 1 <= int(percent) <= 100:
@@ -288,18 +282,19 @@ class Driver(DriverAdapter):
                 return d
         return None
 
+    @override
     def sensors(self) -> list[Reading]:
         self._require("sensors")
         h = self._hwmon()
         out = []
-        for id, stem, unit, scale in SENSORS:
-            raw = _read(os.path.join(h, f"{stem}_input"))
-            if raw is None and not os.path.exists(os.path.join(h, f"{stem}_input")):
+        for s in SENSORS:
+            raw = _read(os.path.join(h, f"{s.stem}_input"))
+            if raw is None and not os.path.exists(os.path.join(h, f"{s.stem}_input")):
                 continue                         # the descriptor doesn't claim it
-            label = _read(os.path.join(h, f"{stem}_label")) or id
+            label = _read(os.path.join(h, f"{s.stem}_label")) or s.id
             try:
-                value = int(raw) / scale if scale > 1 else int(raw)
+                value = int(raw) / s.scale if s.scale > 1 else int(raw)
             except (TypeError, ValueError):
                 value = None
-            out.append(Reading(id, label, unit, value))
+            out.append(Reading(s.id, label, s.unit, value))
         return out

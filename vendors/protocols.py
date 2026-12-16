@@ -36,8 +36,10 @@ base_firmware has a class and every class has a variant.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
-from typing import Mapping
+
+from vendors.compat import override
+from vendors.models import (ChargeMode, FirmwareStatus, GpuModes, Mode, Reading,
+                            Toggle, VariantData)
 
 
 class Unsupported(Exception):
@@ -47,72 +49,6 @@ class Unsupported(Exception):
 class MachineError(RuntimeError):
     """A capability refused a request, or the hardware didn't follow it.
     The message is for people, and says whether anything was written."""
-
-
-# -- the data a class is built from ---------------------------------------------
-
-@dataclass(frozen=True)
-class FirmwareStatus:
-    status: str                      # "base", "patch" or "unverified"
-    running: dict | None             # {ec, bios}, or None if unreadable
-    note: str | None = None          # what to tell people; None when measured
-
-
-@dataclass(frozen=True)
-class VariantData:
-    key: str                         # <brand>/<family>/<variant>
-    name: str
-    chassis: Mapping = field(repr=False)     # config/chassis/<chassis>.yaml
-    data: Mapping = field(repr=False)        # the variant, patch applied
-    firmware: FirmwareStatus = FirmwareStatus("unverified", None)
-    driver: "DriverAdapter | None" = None    # None: the chassis declares no driver
-
-
-# -- what capabilities return --------------------------------------------------
-
-@dataclass(frozen=True)
-class Mode:
-    id: str
-    label: str
-    description: str = ""
-
-
-@dataclass(frozen=True)
-class GpuMode:
-    id: str                          # igpu, dgpu or dynamic
-    label: str
-    note: str
-    writable: bool                   # False: shown when current, never written
-    panel: str | None = None         # the GPU vendor driving the panel in it
-
-
-@dataclass(frozen=True)
-class GpuModes:
-    modes: tuple[GpuMode, ...]
-    recovery: str                    # how to get back if the machine won't boot
-    igpu_vendor: str | None = None   # None: GPUs are found by PCI address
-
-
-@dataclass(frozen=True)
-class Toggle:
-    id: str
-    label: str
-    description: str = ""
-
-
-@dataclass(frozen=True)
-class ChargeMode:
-    id: str
-    label: str
-    description: str = ""
-
-
-@dataclass(frozen=True)
-class Reading:
-    id: str                          # cpu_temp, gpu_temp, fan1, fan2
-    label: str
-    unit: str                        # "°C" or "RPM"
-    value: float | None              # None: unreadable, which is not zero
 
 
 # Each capability, and the methods a class must override to have it.
@@ -126,12 +62,13 @@ CAPABILITY_METHODS: dict[str, tuple[str, ...]] = {
 }
 
 
-class _Capabilities:
+class _Capabilities(ABC):
     """The capability methods, each unsupported until overridden. Shared by
     the machine classes and the driver adapters, so both have one shape."""
 
-    def _unsupported(self, capability: str):
-        raise NotImplementedError
+    @abstractmethod
+    def _unsupported(self, capability: str) -> Exception:
+        """The exception to raise for a capability this doesn't have."""
 
     # -- modes: the machine's own performance modes ---------------------------
 
@@ -203,7 +140,7 @@ class _Capabilities:
         raise self._unsupported("sensors")
 
 
-class DriverAdapter(_Capabilities, ABC):
+class DriverAdapter(_Capabilities):
     """A chassis's kernel driver, as the capabilities it offers through
     sysfs. Built by the loader for a chassis that declares `driver:`."""
 
@@ -224,11 +161,12 @@ class DriverAdapter(_Capabilities, ABC):
                     f"(`make repair` rebuilds it)")
         return f"the {self.module} driver doesn't offer {capability} on this machine"
 
-    def _unsupported(self, capability: str):
+    @override
+    def _unsupported(self, capability: str) -> Exception:
         return Unsupported(self.why_not(capability))
 
 
-class MachineProtocol(_Capabilities, ABC):
+class MachineProtocol(_Capabilities):
     CAPABILITIES: frozenset[str] = frozenset()
     KEY: str = ""                    # set by @variant
 
@@ -265,7 +203,8 @@ class MachineProtocol(_Capabilities, ABC):
             return d.why_not(capability)
         return f"{self.name} has no {capability} capability"
 
-    def _unsupported(self, capability: str):
+    @override
+    def _unsupported(self, capability: str) -> Exception:
         why = self.unavailable(capability) or f"{capability} is supported"
         return Unsupported(why if self.data.driver is None
                            else f"{self.name}, {capability}: {why}")

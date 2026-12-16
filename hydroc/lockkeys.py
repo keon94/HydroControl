@@ -45,6 +45,10 @@ import struct
 import threading
 import time
 
+from vendors.compat import override
+
+from .models import Lock
+
 KEYBOARD_NAME = "AT Translated Set 2 keyboard"
 
 EVENT_FORMAT = "llHHi"                       # struct input_event
@@ -52,10 +56,9 @@ EV_SYN = 0x00
 EV_KEY = 0x01
 SYN_REPORT = 0
 
-# lock -> (key code, LED name, profile key)
 LOCKS = {
-    "num": (69, "numlock", "numlock_default"),     # KEY_NUMLOCK
-    "caps": (58, "capslock", "capslock_default"),  # KEY_CAPSLOCK
+    "num": Lock(69, "numlock", "numlock_default"),     # KEY_NUMLOCK
+    "caps": Lock(58, "capslock", "capslock_default"),  # KEY_CAPSLOCK
 }
 
 LEDS = "/sys/class/leds"
@@ -96,7 +99,7 @@ def find_keyboard(name: str = KEYBOARD_NAME,
 
 
 def led_path(input_name: str, lock: str, leds: str = LEDS) -> str:
-    return os.path.join(leds, f"{input_name}::{LOCKS[lock][1]}", "brightness")
+    return os.path.join(leds, f"{input_name}::{LOCKS[lock].led}", "brightness")
 
 
 def read_led(input_name: str, lock: str, leds: str = LEDS) -> bool | None:
@@ -186,7 +189,7 @@ def set_lock(lock: str, on: bool, keyboard: tuple[str, str] | None = None,
     """
     if lock not in LOCKS:
         raise LockKeyError(f"unknown lock {lock!r}")
-    code = LOCKS[lock][0]
+    code = LOCKS[lock].key_code
     res = {"lock": lock, "was": None, "now": None, "changed": False,
            "ok": False, "error": ""}
     kb = keyboard or find_keyboard()
@@ -233,8 +236,8 @@ def set_lock(lock: str, on: bool, keyboard: tuple[str, str] | None = None,
 def defaults(profile: dict) -> dict:
     """{lock: True/False} for every lock the profile sets a default for."""
     out = {}
-    for lock, (_, _, key) in LOCKS.items():
-        v = profile.get(key)
+    for lock, spec in LOCKS.items():
+        v = profile.get(spec.profile_key)
         if isinstance(v, bool):
             out[lock] = v
     return out
@@ -333,6 +336,7 @@ class SessionWatcher(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
 
+    @override
     def run(self) -> None:
         seen = graphical_sessions(self._root)
         pending: dict[str, list[float]] = {}

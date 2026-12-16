@@ -13,6 +13,8 @@ from tests import REPO_ROOT
 from tests.machines.fake_machine import FakeMachine, G2_DMI
 from tests.machines.test_loader import Fixture, family, variant
 from vendors import loader, protocols
+from vendors.compat import override
+from vendors.models import Mode, Toggle, VariantData
 from vendors.chassis.uniwill import ec as uw
 from vendors.protocols import MachineProtocol
 
@@ -46,7 +48,7 @@ class Capabilities(unittest.TestCase):
         self.assertIn("not a capability", protocols.check_class(_cls({"turbo"}))[0])
 
     def test_what_isnt_built_raises_unsupported(self):
-        m = _cls()(protocols.VariantData("a/b/c", "Probe", {}, {}))
+        m = _cls()(VariantData("a/b/c", "Probe", {}, {}))
         self.assertFalse(m.supports("modes"))
         with self.assertRaises(protocols.Unsupported):
             m.apply_mode("fast")
@@ -61,21 +63,25 @@ class _Driver(protocols.DriverAdapter):
         super().__init__("probe-laptop")
         self._bound, self._offers = bound, set(offers)
 
+    @override
     def bound(self):
         return self._bound
 
+    @override
     def offers(self, capability):
         return self._bound and capability in self._offers
 
+    @override
     def toggles(self):
-        return [protocols.Toggle("fn_lock", "Fn lock")]
+        return [Toggle("fn_lock", "Fn lock")]
 
+    @override
     def modes(self):
-        return [protocols.Mode("driver", "Driver")]
+        return [Mode("driver", "Driver")]
 
 
 def _machine(cls, driver):
-    return cls(protocols.VariantData("a/b/c", "Probe", {}, {}, driver=driver))
+    return cls(VariantData("a/b/c", "Probe", {}, {}, driver=driver))
 
 
 class Fallback(unittest.TestCase):

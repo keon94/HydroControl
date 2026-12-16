@@ -8,6 +8,8 @@ linux-headers -- so it is asked of pacman rather than assumed.
 
 import subprocess
 
+from vendors.compat import override
+
 from .platform import Platform
 
 
@@ -24,6 +26,7 @@ class Arch(Platform):
         "gtk4": "gtk4", "webkit": "webkitgtk-6.0", "gobject": "python-gobject",
     }
 
+    @override
     def package(self, need, kernel):
         if need == "headers":
             return f"{self.kernel_package(kernel)}-headers"
@@ -41,10 +44,12 @@ class Arch(Platform):
             name = ""
         return name or "linux"
 
+    @override
     def install_command(self, packages):
         # paru, not pacman: acpi_call-dkms has lived in the AUR.
         return "paru -S " + " ".join(packages)
 
+    @override
     def acpi_call_hint(self):
         return "acpi_call-dkms:  paru -S acpi_call-dkms"
 

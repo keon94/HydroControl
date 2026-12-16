@@ -19,6 +19,7 @@ from unittest import mock
 
 from tests import REPO_ROOT
 from vendors import loader
+from vendors.models import Firmware
 
 REAL = os.path.join(REPO_ROOT, "config")
 
@@ -383,8 +384,8 @@ class Patches(Fixture):
 
 
 class Resolve(Fixture):
-    BASE = {"ec": "1.00", "bios": "B1"}
-    FW2 = {"ec": "1.02", "bios": "B2"}
+    BASE = Firmware("1.00", "B1")
+    FW2 = {"ec": "1.02", "bios": "B2"}           # as config/ lists it
 
     def variant(self, **changes):
         return self.load(family(variant(**changes))).variants["acme/rocket/r1"]
@@ -398,7 +399,7 @@ class Resolve(Fixture):
         v = self.variant(patches=[{"firmwares": [self.FW2],
                                    "registers": {"record": {"addr": 0x07E9}},
                                    "modes": {"fast": {"reads": [0x11]}}}])
-        r = loader.resolve(v, self.FW2)
+        r = loader.resolve(v, Firmware.of(self.FW2))
         self.assertEqual(r.status, "patch")
         # Maps merge one key at a time ...
         self.assertEqual(r.data["registers"]["record"],
@@ -411,7 +412,7 @@ class Resolve(Fixture):
         self.assertEqual(loader.resolve(v, self.BASE).data["registers"]["record"]["addr"], 0x07E8)
 
     def test_other_firmware_is_the_base_unverified(self):
-        r = loader.resolve(self.variant(), {"ec": "1.00", "bios": "B9"})
+        r = loader.resolve(self.variant(), Firmware("1.00", "B9"))
         self.assertEqual(r.status, "unverified")
         self.assertEqual(r.data["registers"]["mode"]["addr"], 0x0751)
         self.assertIn("EC 1.00 / BIOS B9", r.note)
@@ -432,7 +433,7 @@ class Resolve(Fixture):
     def test_firmware_from_dmi(self):
         self.assertEqual(loader.firmware_from_dmi({"ec_firmware_release": "1.50\n",
                                                    "bios_version": "N.1.39ELU10"}),
-                         {"ec": "1.50", "bios": "N.1.39ELU10"})
+                         Firmware("1.50", "N.1.39ELU10"))
         self.assertIsNone(loader.firmware_from_dmi({"bios_version": "N.1.39ELU10"}))
 
 

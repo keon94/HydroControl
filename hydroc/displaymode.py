@@ -43,6 +43,8 @@ from __future__ import annotations
 
 import math
 
+from .models import DisplayMode
+
 NEUTRAL = {"brightness": 100, "red": 128, "green": 128, "blue": 128,
            "temperature": 6500}
 
@@ -51,11 +53,11 @@ LIMITS = {"brightness": (50, 110), "red": (0, 255), "green": (0, 255),
           "blue": (0, 255), "temperature": (2500, 10000)}
 
 MODES = {
-    "standard": {"name": "Standard", "params": dict(NEUTRAL)},
-    "gaming": {"name": "Gaming", "params": dict(NEUTRAL)},
-    "video": {"name": "Video", "params": {**NEUTRAL, "brightness": 104}},
-    "read": {"name": "Read", "params": {**NEUTRAL, "blue": 0}},
-    "custom": {"name": "Custom", "params": dict(NEUTRAL)},
+    "standard": DisplayMode("Standard", dict(NEUTRAL)),
+    "gaming": DisplayMode("Gaming", dict(NEUTRAL)),
+    "video": DisplayMode("Video", {**NEUTRAL, "brightness": 104}),
+    "read": DisplayMode("Read", {**NEUTRAL, "blue": 0}),
+    "custom": DisplayMode("Custom", dict(NEUTRAL)),
 }
 ORDER = ("standard", "gaming", "video", "read", "custom")
 
@@ -121,7 +123,7 @@ def matrix(params: dict) -> tuple[float, ...]:
 
 def new_state() -> dict:
     return {"mode": "standard",
-            "modes": {k: dict(v["params"]) for k, v in MODES.items()}}
+            "modes": {k: dict(v.params) for k, v in MODES.items()}}
 
 
 def normalise_state(state: dict | None) -> dict:
@@ -139,7 +141,7 @@ def normalise_state(state: dict | None) -> dict:
 
 def describe(state: dict) -> list[dict]:
     """The mode list the UI renders."""
-    return [{"id": k, "name": MODES[k]["name"], "params": state["modes"][k],
-             "default": MODES[k]["params"],
-             "edited": state["modes"][k] != MODES[k]["params"]}
+    return [{"id": k, "name": MODES[k].name, "params": state["modes"][k],
+             "default": MODES[k].params,
+             "edited": state["modes"][k] != MODES[k].params}
             for k in ORDER]

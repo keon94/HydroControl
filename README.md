@@ -116,7 +116,8 @@ Boot on, enrol DKMS's signing key once (`make check` prints the command).
 git clone <repo> HydroControl && cd HydroControl
 make check      # verify prerequisites, change nothing
 make install    # build + install (asks for sudo)
-make repair     # later: fix what doctor (python3 -m hydroc.cli doctor) finds broken
+make doctor     # later: check the install and the hardware (asks for sudo)
+make repair     # fix what doctor finds broken
 ```
 
 The logic lives in the `install/` package: `install.py` does what is the same
@@ -189,7 +190,7 @@ re-running the installer.
 The same diagnosis is available from the terminal:
 
 ```bash
-sudo python3 -m hydroc.cli doctor
+make doctor          # or: sudo python3 -m hydroc.cli doctor
 ```
 
 ### "hwmon is down" / most controls missing

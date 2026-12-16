@@ -29,21 +29,14 @@ never `False` -- DESIGN.md §4.3.
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+
+from .models import Dep
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # systemd gives a service almost nothing. Reproducing that is the whole point:
 # inheriting PYTHONPATH or the caller's HOME is what made the old checks lie.
 _SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-
-
-@dataclass(frozen=True)
-class Dep:
-    label: str
-    probe: str          # python source; exit 0 = present, prints a detail line
-    remedy: str
-    optional: bool = True
 
 
 DEPS: dict[str, Dep] = {

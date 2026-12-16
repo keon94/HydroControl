@@ -26,6 +26,7 @@ import time
 from vendors.chassis.uniwill.ec import (  # noqa: F401 -- re-exported
     CALL, EC_DELAY_S, ECRR, ECRW, LOCK_PATH, ECUnavailable, ECWriteRejected,
     Transport, parse_reply)
+from vendors.compat import override
 
 # --- settings window (writable) ---
 REG_AP_OEM         = 0x0741     # bit 0 = ENABLE_MANUAL_CTRL, the master switch
@@ -85,10 +86,12 @@ class EC(Transport):
     machine it can't identify.
     """
 
+    @override
     def may_write(self, addr: int) -> bool:
         from . import model
         return model.current().may_write_ec(addr)
 
+    @override
     def refusal(self, addr: int) -> str:
         from . import model
         m = model.current()

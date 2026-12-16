@@ -28,6 +28,8 @@ import socket
 import subprocess
 import sys
 
+from vendors.compat import override
+
 from . import trust
 
 # -- WebKit on an NVIDIA-only machine ------------------------------------
@@ -605,6 +607,7 @@ class App(Gtk.Application):
     def __init__(self) -> None:
         super().__init__(application_id=APP_ID)
 
+    @override
     def do_activate(self) -> None:
         start_display_service()
         win = self.props.active_window or Window(self)

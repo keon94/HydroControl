@@ -6,6 +6,8 @@ repositories. Fedora does not package acpi_call, so it comes from source
 through DKMS -- the generic hint.
 """
 
+from vendors.compat import override
+
 from .platform import Platform
 
 
@@ -21,11 +23,13 @@ class Fedora(Platform):
         "gtk4": "gtk4", "webkit": "webkitgtk6.0", "gobject": "python3-gobject",
     }
 
+    @override
     def package(self, need, kernel):
         if need == "headers":
             return f"kernel-devel-{kernel}"
         return self.PACKAGES[need]
 
+    @override
     def install_command(self, packages):
         return "sudo dnf install " + " ".join(packages)
 

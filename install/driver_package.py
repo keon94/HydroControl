@@ -24,25 +24,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from dataclasses import dataclass
+
+from .models import Package
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREPARE = os.path.join(HERE, "dkms_prepare.py")
-
-
-@dataclass(frozen=True)
-class Package:
-    module: str
-    version: str
-    files: dict[str, bytes]          # name -> contents
-    machine: str                     # the machine file it adds, as in patches/
-
-    @property
-    def src(self) -> str:
-        return f"/usr/src/{self.module}-{self.version}"
-
-    def mode(self, name: str) -> int:
-        return 0o755 if name == "prepare.py" else 0o644
 
 
 def _read(path: str) -> bytes:

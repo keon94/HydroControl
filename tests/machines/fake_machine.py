@@ -38,6 +38,8 @@ import subprocess
 import tempfile
 from unittest import mock
 
+from vendors.compat import override
+
 ACPI_CALL = "/proc/acpi/call"
 DMI = "/sys/class/dmi/id"
 EFIVARS = "/sys/firmware/efi/efivars"
@@ -110,6 +112,7 @@ class _ChargeTypes(io.StringIO):
         super().__init__()
         self.path = path
 
+    @override
     def close(self):
         if not self.closed:
             want = self.getvalue().strip()

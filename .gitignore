@@ -68,3 +68,8 @@ GMxIX*
 
 # uv sync
 .venv/
+
+# IDE project files. Root's git (sudo make install, doctor) doesn't read the
+# user's global ignore file, so without these the build stamp reads -dirty.
+*.iml
+.idea/

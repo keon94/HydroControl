@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""The engine reaches vendors/ through vendors.loader and vendors.protocols
-only (docs/declarative-vendors.md, "The engine"). Everything that knows a
-machine stays behind those two.
+"""The engine reaches vendors/ through vendors.loader and vendors.protocols,
+and the records they hand back (vendors.models), only
+(docs/declarative-vendors.md, "The engine"). Everything that knows a machine
+stays behind those. vendors.compat knows nothing of machines: it fills in
+what older Pythons lack.
 
 One exception, until the migration ends: hydroc/ec.py re-exports the Uniwill
 transport for the probe scripts that import hydroc.ec.
@@ -13,7 +15,8 @@ import unittest
 
 from tests import REPO_ROOT
 
-ALLOWED = {"vendors", "vendors.loader", "vendors.protocols"}
+ALLOWED = {"vendors", "vendors.loader", "vendors.protocols", "vendors.models",
+           "vendors.compat"}
 SHIM = {os.path.join("hydroc", "ec.py"): {"vendors.chassis.uniwill.ec"}}
 
 

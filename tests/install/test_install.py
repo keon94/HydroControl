@@ -98,7 +98,7 @@ class PlatformContractTest(unittest.TestCase):
         """A platform file nobody added to PLATFORMS is never chosen."""
         here = os.path.join(_ROOT, "install")
         common = {"__init__", "__main__", "install", "repair", "platform",
-                  "driver_package", "dkms_prepare"}
+                  "driver_package", "dkms_prepare", "models"}
         files = {f[:-3] for f in os.listdir(here) if f.endswith(".py")} - common
         self.assertEqual(files, set(install.PLATFORMS))
 

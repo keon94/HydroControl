@@ -38,9 +38,11 @@ written: the G2's BIOS menu can't set it, so the BIOS couldn't undo it.
 from __future__ import annotations
 
 from vendors.chassis.uniwill import ec
+from vendors.compat import override
 from vendors.generic import uefi
-from vendors.protocols import (GpuMode, GpuModes, MachineError,
-                               MachineProtocol, Mode, variant)
+from vendors.generic.models import Variable, VariableByte
+from vendors.models import GpuMode, GpuModes, Mode
+from vendors.protocols import MachineError, MachineProtocol, variant
 
 
 @variant("eluktronics/hydroc-16/g2")
@@ -60,12 +62,14 @@ class G2(MachineProtocol):
     def _mode_data(self) -> dict:
         return self.data.data["modes"]
 
+    @override
     def modes(self) -> list[Mode]:
         data = self._mode_data()
         order = self.data.data.get("mode_cycle", list(data))
         return [Mode(k, data[k]["label"], data[k].get("description", "").strip())
                 for k in order]
 
+    @override
     def current_mode(self) -> str | None:
         raw = self.ec.read("mode")
         for name, m in self._mode_data().items():
@@ -73,6 +77,7 @@ class G2(MachineProtocol):
                 return name
         return None
 
+    @override
     def apply_mode(self, mode: str) -> None:
         spec = self._mode_data().get(mode)
         if spec is None:
@@ -93,6 +98,7 @@ class G2(MachineProtocol):
     def _gpu(self) -> dict:
         return self.data.data["gpu_mode"]
 
+    @override
     def gpu_modes(self) -> GpuModes:
         g = self._gpu()
         return GpuModes(
@@ -102,27 +108,27 @@ class G2(MachineProtocol):
             recovery=g["recovery"].strip(),
             igpu_vendor=g.get("igpu_vendor"))
 
-    def _variables(self) -> list[tuple[str, int, int]]:
-        """(file name, offset, size) for each variable holding the byte."""
-        return [(uefi.full_name(v["name"], v["guid"]), v["offset"], v["size"])
+    def _variables(self) -> list[VariableByte]:
+        """Each variable holding the byte."""
+        return [VariableByte(uefi.full_name(v["name"], v["guid"]), v["offset"], v["size"])
                 for v in self._gpu()["variables"]]
 
-    def _read_gpu(self) -> tuple[int, dict[str, tuple[int, bytes]]]:
-        """The stored byte, and each variable's (attrs, data). Raises when a
+    def _read_gpu(self) -> tuple[int, dict[str, Variable]]:
+        """The stored byte, and each variable as read. Raises when a
         variable is missing, isn't the size measured, or they disagree."""
         found, values = {}, set()
-        for name, off, size in self._variables():
+        for vb in self._variables():
             try:
-                attrs, data = self.uefi.read(name)
+                var = self.uefi.read(vb.name)
             except uefi.UefiError as e:
                 raise MachineError(str(e)) from e
-            if len(data) != size:
+            if len(var.data) != vb.size:
                 raise MachineError(
-                    f"{name.split('-')[0]}: expected {size} data bytes, got "
-                    f"{len(data)} -- refusing to touch a structure this build "
+                    f"{vb.name.split('-')[0]}: expected {vb.size} data bytes, got "
+                    f"{len(var.data)} -- refusing to touch a structure this build "
                     f"does not recognise")
-            found[name] = (attrs, data)
-            values.add(data[off])
+            found[vb.name] = var
+            values.add(var.data[vb.offset])
         if len(values) != 1:
             raise MachineError("the firmware variables disagree; set the mode "
                                "once in the BIOS to resynchronise")
@@ -131,10 +137,12 @@ class G2(MachineProtocol):
     def _by_value(self) -> dict[int, str]:
         return {m["value"]: k for k, m in self._gpu()["modes"].items()}
 
+    @override
     def current_gpu_mode(self) -> str | None:
         byte, _ = self._read_gpu()
         return self._by_value().get(byte)
 
+    @override
     def set_gpu_mode(self, mode: str) -> bool:
         g = self._gpu()
         spec = g["modes"].get(mode)
@@ -167,17 +175,16 @@ class G2(MachineProtocol):
             # write itself is checked. A door that can't be written stops
             # everything: the mode is never written blind.
             try:
-                attrs, _ = self.uefi.read(door_name)
-                self.uefi.write(door_name, attrs, b"\x01")
+                self.uefi.write(door_name, self.uefi.read(door_name).attrs, b"\x01")
             except uefi.UefiError as e:
                 raise MachineError(f"could not unlock {door['name']} ({e}); "
                                    f"nothing was written") from e
-        offsets = {name: off for name, off, _ in self._variables()}
-        for name, (attrs, data) in current.items():
-            buf = bytearray(data)
+        offsets = {vb.name: vb.offset for vb in self._variables()}
+        for name, var in current.items():
+            buf = bytearray(var.data)
             buf[offsets[name]] = target
             try:
-                self.uefi.write(name, attrs, bytes(buf))
+                self.uefi.write(name, var.attrs, bytes(buf))
             except uefi.UefiError as e:
                 raise MachineError(f"{e}. Set the mode in the BIOS to "
                                    f"resynchronise") from e

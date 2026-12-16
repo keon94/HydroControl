@@ -49,7 +49,7 @@ sees none of it.
 | A variant class in `vendors/brands/` | All runtime logic for one model: the order of steps, waits, read-backs, safety checks, quirks | Addresses or values. It asks for registers by name |
 | `vendors/chassis/`, `vendors/generic/` | Transports and procedures shared by more than one model, used by the variant classes (composition, not inheritance) | Anything about one model |
 | `patches/` | The kernel driver's additions, as C the driver compiles: one hook per chassis, one machine entry per variant. GPL-2.0-or-later | Anything HydroControl's Python reads at runtime, except the flags the loader checks |
-| The engine in `hydroc/` | When to act (UI, boot restore, resume, Performance button), saving settings, reporting, operating-system checks, generic concepts such as presets and the fan-curve editor | Any knowledge of registers, chassis, brands or models. It imports only `vendors.protocols` and `vendors.loader` |
+| The engine in `hydroc/` | When to act (UI, boot restore, resume, Performance button), saving settings, reporting, operating-system checks, generic concepts such as presets and the fan-curve editor | Any knowledge of registers, chassis, brands or models. It imports only `vendors.protocols`, `vendors.loader` and `vendors.models` |
 
 ## Layout
 
@@ -57,14 +57,20 @@ sees none of it.
 vendors/
   protocols.py              the capability interfaces the engine codes against,
                             MachineProtocol, @variant, Unsupported
+  models.py                 the records: VariantData, Mode, Toggle, Reading, ...,
+                            and what the loader reads (Variant, Firmware, ...)
   loader.py                 detect(): load and validate the YAML, identify,
                             merge patches, build the variant's object
+  compat.py                 what Python 3.10 lacks (typing.override)
   generic/                  standards, not a vendor
     uefi.py                 UEFI variables
+    models.py
   chassis/
     uniwill/
       ec.py                 EC transport: acpi_call, ECRR/ECRW, the 6 ms gap,
                             the lock, the write guard, and the raw route for probes
+      driver.py             the kernel driver: machine-file checks, the adapter
+      models.py
   brands/
     eluktronics/
       hydroc16/
@@ -101,6 +107,11 @@ and generic helpers. The variant key is `<brand>/<family>/<variant>`,
 built from the YAML; the loader connects each variant to the class
 registered under the same key. A family subpackage (`hydroc16/`) keeps a
 brand's second "G2" from colliding.
+
+Records (dataclasses) live in a `models.py` beside the code that uses them,
+and a table of records beats a table of tuples: `SENSORS` is `Sensor`s, not
+`(id, stem, unit, scale)`. A method that replaces its base's says so with
+`@override` (from `vendors.compat` until the floor is Python 3.12).
 
 ## The YAML
 
@@ -632,7 +643,8 @@ if machine.supports("modes"):
   pins, env vars, modeset) and topology. Only the UEFI read and write move
   into the vendor class.
 - A test enforces that nothing under `hydroc/` imports anything under
-  `vendors/` except `vendors.protocols` and `vendors.loader`.
+  `vendors/` except `vendors.protocols`, `vendors.loader`, the records in
+  `vendors.models`, and `vendors.compat`.
 
 ## Later: accessories and new capabilities
 

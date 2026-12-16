@@ -23,11 +23,10 @@ from __future__ import annotations
 import glob
 import os
 import time
-from dataclasses import dataclass, field
-
 from . import fancurve
 from . import nativemode, gpumode, model, tcc
 from .ec import EC, ECUnavailable, ECWriteRejected
+from .models import Change
 
 # What a native mode takes over, listed once because apply() and drift() have
 # to agree about it.
@@ -89,20 +88,6 @@ def _tcc_label(enabled, offset) -> str:
     if enabled is None:
         return "unknown"
     return f"-{offset} °C" if enabled else "firmware"
-
-
-@dataclass
-class Change:
-    setting: str
-    was: object
-    now: object
-    ok: bool = True
-    error: str = ""
-
-    def __str__(self) -> str:
-        arrow = f"{self.was!r} -> {self.now!r}"
-        return (f"{self.setting}: {arrow}" if self.ok
-                else f"{self.setting}: {arrow} FAILED ({self.error})")
 
 
 def read_text(path: str) -> str | None:

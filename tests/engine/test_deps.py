@@ -27,6 +27,7 @@ def quiet():
         yield
 
 from hydroc import deps
+from hydroc.models import Dep
 
 
 class UnknownWhenUnprivilegedTest(unittest.TestCase):
@@ -55,7 +56,7 @@ class ProbeEnvironmentTest(unittest.TestCase):
 
     @mock.patch("os.geteuid", return_value=0)
     def test_caller_pythonpath_does_not_leak_into_the_probe(self, _):
-        probe = deps.Dep(
+        probe = Dep(
             label="leak", remedy="",
             probe="import os, sys; sys.stdout.write(repr(os.environ.get('PYTHONPATH')))")
         with mock.patch.dict(deps.DEPS, {"_leak": probe}), \
@@ -67,7 +68,7 @@ class ResultShapeTest(unittest.TestCase):
 
     @mock.patch("os.geteuid", return_value=0)
     def test_missing_module_reports_missing_with_a_remedy(self, _):
-        probe = deps.Dep(label="absent", probe="import definitely_not_a_module",
+        probe = Dep(label="absent", probe="import definitely_not_a_module",
                          remedy="install the thing")
         with mock.patch.dict(deps.DEPS, {"_absent": probe}):
             r = deps.check("_absent")
@@ -78,7 +79,7 @@ class ResultShapeTest(unittest.TestCase):
 
     @mock.patch("os.geteuid", return_value=0)
     def test_present_module_reports_ok_and_no_remedy(self, _):
-        probe = deps.Dep(label="present", remedy="unused",
+        probe = Dep(label="present", remedy="unused",
                          probe="import sys; sys.stdout.write('1.2.3')")
         with mock.patch.dict(deps.DEPS, {"_present": probe}):
             r = deps.check("_present")

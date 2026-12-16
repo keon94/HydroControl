@@ -18,6 +18,8 @@ import os
 import struct
 import threading
 
+from vendors.compat import override
+
 DEVICE_NAME = "Uniwill WMI hotkeys"
 
 EVENT_FORMAT = "llHHi"                       # struct input_event
@@ -71,6 +73,7 @@ class ProfileButton(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
 
+    @override
     def run(self) -> None:
         self._path = find_device()
         if not self._path:

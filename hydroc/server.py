@@ -30,6 +30,8 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from vendors.compat import override
+
 from .cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
 from .hardware import Hardware
@@ -314,6 +316,7 @@ class PowerWatcher(threading.Thread):
         else:
             self.rtx_awake_since = None
 
+    @override
     def run(self) -> None:
         import time
         while True:
@@ -397,8 +400,8 @@ def power_saver_status() -> dict:
 def locks_status() -> dict:
     st = lockkeys.state()
     profile, _ = load_profile()
-    st["defaults"] = {lock: profile.get(key)
-                      for lock, (_, _, key) in lockkeys.LOCKS.items()}
+    st["defaults"] = {lock: profile.get(spec.profile_key)
+                      for lock, spec in lockkeys.LOCKS.items()}
     st["session_watcher"] = {"running": _sessions.is_alive(),
                              "error": _sessions.error}
     return st
@@ -421,7 +424,7 @@ def set_lock(payload: dict) -> tuple[dict, int]:
         if not result["ok"]:
             return {**result, "locks": locks_status()}, 200
     profile, _ = load_profile()
-    profile[lockkeys.LOCKS[lock][2]] = on
+    profile[lockkeys.LOCKS[lock].profile_key] = on
     try:
         result["persisted"] = save_profile(profile)
     except OSError as e:
@@ -448,6 +451,7 @@ def icc_fetch() -> dict:
 class Handler(BaseHTTPRequestHandler):
     server_version = "hydrocd/0.1"
 
+    @override
     def log_message(self, fmt, *args):        # quieter than the default
         if "--verbose" in sys.argv:
             super().log_message(fmt, *args)

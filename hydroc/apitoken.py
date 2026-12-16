@@ -30,6 +30,8 @@ import secrets
 import sys
 import threading
 
+from vendors.compat import override
+
 HEADER = "X-HydroControl-Token"
 RUN_DIR = "/run/hydroc"
 TOKEN_PATH = os.path.join(RUN_DIR, "token")
@@ -138,6 +140,7 @@ class TokenKeeper(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
 
+    @override
     def run(self) -> None:
         self.refresh()
         while not self._stop.wait(self.POLL):

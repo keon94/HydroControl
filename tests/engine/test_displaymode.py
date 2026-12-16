@@ -17,7 +17,7 @@ from hydroc import displayd, displaymode as dm
 class MatrixTest(unittest.TestCase):
 
     def test_standard_is_exactly_identity(self):
-        self.assertEqual(dm.matrix(dm.MODES["standard"]["params"]), dm.IDENTITY)
+        self.assertEqual(dm.matrix(dm.MODES["standard"].params), dm.IDENTITY)
 
     def test_6500k_is_identity(self):
         self.assertEqual(dm.temperature_gains(6500), (1.0, 1.0, 1.0))
@@ -41,7 +41,7 @@ class MatrixTest(unittest.TestCase):
         self.assertLess(cool[0], cool[2])
 
     def test_read_is_the_half_scale_blue_cut(self):
-        m = dm.matrix(dm.MODES["read"]["params"])
+        m = dm.matrix(dm.MODES["read"].params)
         self.assertEqual((m[0], m[4]), (1.0, 1.0))
         self.assertAlmostEqual(m[8], 0.5)
 

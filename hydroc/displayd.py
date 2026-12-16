@@ -219,7 +219,8 @@ class Service:
         self.error: str | None = None
         client.on_outputs_changed = self.apply
 
-    def panel(self) -> str | None:
+    @staticmethod
+    def panel() -> str | None:
         p = colorprofile.internal_panel()
         return p["connector"] if p else None
 
@@ -256,7 +257,7 @@ class Service:
                 self.state["modes"][mode] = displaymode.clamp_params(
                     {**self.state["modes"][mode], **req["params"]})
             if req.get("reset"):
-                self.state["modes"][mode] = dict(displaymode.MODES[mode]["params"])
+                self.state["modes"][mode] = dict(displaymode.MODES[mode].params)
             self.state["mode"] = mode
             self.apply()
             try:

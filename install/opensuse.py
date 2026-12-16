@@ -8,6 +8,8 @@ desktop app actually imports. acpi_call comes from source through DKMS (the
 generic hint).
 """
 
+from vendors.compat import override
+
 from .platform import Platform
 
 
@@ -25,6 +27,7 @@ class OpenSUSE(Platform):
         "gobject": "python3-gobject",
     }
 
+    @override
     def package(self, need, kernel):
         if need == "headers":
             # "6.12.3-1-default" -> kernel-default-devel
@@ -32,6 +35,7 @@ class OpenSUSE(Platform):
             return f"kernel-{flavour}-devel"
         return self.PACKAGES[need]
 
+    @override
     def install_command(self, packages):
         return "sudo zypper install " + " ".join(packages)
 

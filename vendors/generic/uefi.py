@@ -15,6 +15,8 @@ from __future__ import annotations
 import os
 import subprocess
 
+from vendors.generic.models import Variable
+
 EFIVARS = "/sys/firmware/efi/efivars"
 
 
@@ -27,6 +29,7 @@ def full_name(name: str, guid: str) -> str:
 
 
 class Variables:
+    """The variables under one efivarfs mount."""
 
     def __init__(self, root: str = EFIVARS):
         self.root = root
@@ -40,8 +43,7 @@ class Variables:
     def exists(self, name: str) -> bool:
         return os.path.exists(self.path(name))
 
-    def read(self, name: str) -> tuple[int, bytes]:
-        """(attributes, data)."""
+    def read(self, name: str) -> Variable:
         try:
             with open(self.path(name), "rb") as fh:
                 raw = fh.read()
@@ -49,7 +51,7 @@ class Variables:
             raise UefiError(f"{name}: {e.strerror or e}") from e
         if len(raw) < 5:
             raise UefiError(f"{name}: only {len(raw)} bytes")
-        return int.from_bytes(raw[:4], "little"), raw[4:]
+        return Variable(int.from_bytes(raw[:4], "little"), raw[4:])
 
     def write(self, name: str, attrs: int, data: bytes) -> None:
         """Rewrite an existing variable.
