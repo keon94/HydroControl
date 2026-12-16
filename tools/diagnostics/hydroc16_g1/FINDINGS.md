@@ -914,7 +914,7 @@ all.
 
 **The reference driver is NOT ahead of the vendored one on battery writes.**
 `hydroc-driver/uniwill-acpi.c` routes `0x07B9` through the `SCHG` ACPI method —
-but **`SCHG` exists in no DSDT on this machine** (0 hits in both `kbctrl/dsdt.dsl`
+but **`SCHG` exists in no DSDT on this machine** (0 hits in both `dsdt.dsl`
 and `hydroc-driver/dsdt.dsl`; it lives only in the never-loaded FIXCGLM overlay,
 `hydroc-driver/acpi_table_fix.asl` / `Misc/ssdt12.dsl`). The reference driver is
 older upstream plus April-session patches calling a method that does not exist in

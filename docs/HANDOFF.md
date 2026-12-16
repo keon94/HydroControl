@@ -9,7 +9,7 @@ EC project ID `0x19`) and is now developed on the **HYDROC-16 G2** (Ryzen 9
 - The G2 is identified. Its EC is read-only except the performance mode
   (`0x0751`), and its GPU mode switches through the UEFI variable.
 - The rest is being unlocked one measured feature at a time.
-- The code is moving to a declarative design: [`design/declarative-vendors.md`](design/declarative-vendors.md).
+- The code is moving to a declarative design: [`docs/declarative-vendors.md`](declarative-vendors.md).
   Step 2 (schemas, loader, config) is done.
 
 **License:** MIT, apart from the GPL carve-out below. There is a browser UI and a
@@ -30,12 +30,12 @@ sudo python3 -m hydroc.cli doctor     # every prerequisite, with fixes
 Read in this order:
 1. **`README.md`**, for what a user sees.
 2. **`DESIGN.md`**, for the rules of the chassis.
-3. **[`design/declarative-vendors.md`](design/declarative-vendors.md)**, for where the code is going.
+3. **[`docs/declarative-vendors.md`](declarative-vendors.md)**, for where the code is going.
 4. **`config/`**, for what each register means on each machine.
 5. This file.
 6. The code.
 
-The G1's research record is in [`tools/diagnostics/hydroc16_g1/`](tools/diagnostics/hydroc16_g1/README.md).
+The G1's research record is in [`tools/diagnostics/hydroc16_g1/`](../tools/diagnostics/hydroc16_g1/README.md).
 Its findings are summarised in `FINDINGS.md` there.
 
 ---
@@ -149,16 +149,15 @@ hydroc/            the application (daemon, CLI, desktop app, UI)
 vendors/           the loader (config/ → a class per variant), the Uniwill EC
                    transport, UEFI variables, and the G2's class
 config/            schemas and machine data, YAML (see config/brands/README.md)
-design/            design documents for work in progress
+docs/              DESIGN · HANDOFF (this file) · CHANGELOG · design documents
 install/           make check / install / repair, per distribution
 tools/             standalone diagnostics; all of tools/*.py ships in the bundle
   diagnostics/     per-machine research records; nothing here ships
 tests/             machines/ · engine/ · ui/ · tools/ · install/  (see tests/README.md)
-kbctrl/            RGB transports (ITE 8291 libusb, ITE 8233 hidraw)
 uniwill-laptop/    patched kernel module — GPL-2.0-or-later, do NOT copy out
 ```
 
-Probes are described in [`tools/README.md`](tools/README.md). Scripts that write
+Probes are described in [`tools/README.md`](../tools/README.md). Scripts that write
 the EC directly are G1-only and refuse anything else.
 
 **Optional matugen palette.** `matugen/hydrocontrol.css` is a template; matugen
@@ -183,7 +182,7 @@ lightness, and render the template before believing it.
 
 **MIT**, except `uniwill-laptop/`, which is **GPL-2.0-or-later** (derived from
 tuxedo-drivers). The boundary is one-way: MIT code may go into the GPL tree, but
-nothing comes out of `uniwill-laptop/` into `hydroc/`, `vendors/` or `kbctrl/`.
+nothing comes out of `uniwill-laptop/` into `hydroc/` or `vendors/`.
 `ite8291r3-ctl` and `acpi_call` are GPL-2.0. They are installed separately, not
 redistributed.
 
@@ -312,7 +311,7 @@ and working. DESIGN.md §4.3.
 
 **`ite8291r3-ctl` changed its API between 0.3 and 0.4** (`usb_channel` removed,
 `get()` re-signatured). `_ite_handle` picks by capability probe. `0x600B` is in
-no released version's `PRODUCT_IDS`, so `kbctrl` owns its own list.
+no released version's `PRODUCT_IDS`, so `hydroc/ite.py` owns its own list.
 
 **A cached BLE address is not a reachable device.** `bluetoothctl devices` keeps
 entries long after a peripheral goes silent. The LPP dock stops advertising once
@@ -338,7 +337,7 @@ in tuxedo-drivers, the LPP protocol was in LibreLPP, and bleak's own source
 explained a reconnect failure that three rounds of guessing did not. Sources
 worth checking first: `uniwill-laptop/uniwill-acpi.c` (**our own vendored
 driver — read the headers**), `tuxedo-drivers`, `qc71_laptop`, OpenRGB, the
-DSDT in `kbctrl/dsdt.dsl`, and the Windows app's own
+G1 DSDT in `tools/diagnostics/hydroc16_g1/dsdt.dsl`, and the Windows app's own
 config and strings (use `strings -el` — .NET stores UTF-16).
 
 

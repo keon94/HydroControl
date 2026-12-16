@@ -53,7 +53,7 @@ class FloorTest(unittest.TestCase):
     def test_the_two_dependencies_and_no_more(self):
         """The daemon runs as root at boot, and every dependency is something
         that can fail to import there. Two are allowed, to read and check the
-        machine data in config/ (design/declarative-vendors.md); a third
+        machine data in config/ (docs/declarative-vendors.md); a third
         appearing here means someone should ask why."""
         self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18"]', self.toml)
         lock = read("uv.lock")

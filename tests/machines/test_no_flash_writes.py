@@ -76,7 +76,7 @@ class NoFlashWriteTest(unittest.TestCase):
 
     def test_lb_off_still_turns_the_bar_off(self):
         """The fix flips one byte; it must not have dropped the packet."""
-        src = (ROOT / "kbctrl" / "kbctrl" / "hardware.py").read_text()
+        src = (ROOT / "hydroc" / "ite.py").read_text()
         body = src.split("def lb_off(")[1].split("\ndef ")[0]
         self.assertIn("0x1A", body)
         self.assertIn("0x12", body)

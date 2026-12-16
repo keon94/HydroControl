@@ -19,4 +19,4 @@ and jsonschema are installed.
 Files that read the repository use `REPO_ROOT` from `tests/__init__.py`, so
 moving a test between folders never changes its paths. `tests/__init__.py`
 also pins the G1 for the whole suite, until the vendors/ migration
-(design/declarative-vendors.md) replaces that.
+(docs/declarative-vendors.md) replaces that.

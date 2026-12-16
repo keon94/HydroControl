@@ -31,7 +31,6 @@ import time
 
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))  # the repository root
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, "kbctrl"))
 
 from hydroc.rgb import COLUMN_ORDER          # noqa: E402
 
@@ -63,7 +62,7 @@ def main() -> int:
         print("needs root for raw USB: sudo python3 tools/diagnostics/hydroc16_g1/kb_matrix_sweep.py")
         return 1
 
-    from kbctrl.hardware import HardwareDriver
+    from hydroc.ite import HardwareDriver
     drv = HardwareDriver()
     if not drv.connected():
         print(f"keyboard not connected: {drv.error}")

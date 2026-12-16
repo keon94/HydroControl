@@ -30,7 +30,7 @@ import sys
 
 # Packages the bundle ships. Imports of anything else are somebody else's
 # problem and are deliberately not checked here.
-OWN_PACKAGES = ("hydroc", "kbctrl", "install", "vendors")
+OWN_PACKAGES = ("hydroc", "install", "vendors")
 
 # The installer copies these out of the bundle to build the module. make-bundle.sh
 # skips missing ones without complaint, so assert them explicitly.
@@ -93,13 +93,9 @@ def check_imports(bundle: str) -> None:
             checked += 1
             if dotted.split(".")[0] not in OWN_PACKAGES:
                 continue
-            # Callers add <bundle>/kbctrl to sys.path before importing
-            # kbctrl.hardware, so that directory is a package root too.
-            roots = (bundle, os.path.join(bundle, "kbctrl"))
-            stems = [os.path.join(r, *dotted.split(".")) for r in roots]
-            if not any(os.path.isfile(st + ".py")
-                       or os.path.isfile(os.path.join(st, "__init__.py"))
-                       for st in stems):
+            st = os.path.join(bundle, *dotted.split("."))
+            if not (os.path.isfile(st + ".py")
+                    or os.path.isfile(os.path.join(st, "__init__.py"))):
                 missing.add(f"{dotted}  (imported by "
                             f"{os.path.relpath(path, bundle)})")
 

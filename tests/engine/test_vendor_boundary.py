@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The engine reaches vendors/ through vendors.loader and vendors.protocols
-only (design/declarative-vendors.md, "The engine"). Everything that knows a
+only (docs/declarative-vendors.md, "The engine"). Everything that knows a
 machine stays behind those two.
 
 One exception, until the migration ends: hydroc/ec.py re-exports the Uniwill

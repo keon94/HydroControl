@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """
-gpu_mode.py -- read or change the firmware GPU mode, from a terminal.
+tools/gpu_mode.py -- read or change the firmware GPU mode, from a terminal.
 
 The package has no CLI for this and the UI route is the only other way in,
 so this stays. What it no longer does is implement any of it.
@@ -22,10 +22,10 @@ acknowledge_risks stops a deliberate one going through when the machine will
 plausibly come back without a desktop. Only the second was implemented here,
 and only sometimes.
 
-    sudo python3 gpu_mode.py                      # show current mode
-    sudo python3 gpu_mode.py --set dynamic        # asks before writing
-    sudo python3 gpu_mode.py --set igpu --dry-run
-    sudo python3 gpu_mode.py --set igpu --yes --accept-risks
+    sudo python3 tools/gpu_mode.py                      # show current mode
+    sudo python3 tools/gpu_mode.py --set dynamic        # asks before writing
+    sudo python3 tools/gpu_mode.py --set igpu --dry-run
+    sudo python3 tools/gpu_mode.py --set igpu --yes --accept-risks
 
 This takes effect at the NEXT BOOT and a power cycle will not undo it. If the
 machine comes back with no display, the way out is the BIOS.
@@ -37,7 +37,7 @@ import argparse
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
 from hydroc.gpumode import (                                     # noqa: E402
     MODES, GpuModeError, available, preflight, set_mode, status)
@@ -78,7 +78,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     if os.geteuid() != 0:
-        print("needs root: sudo python3 gpu_mode.py ...")
+        print("needs root: sudo python3 tools/gpu_mode.py ...")
         return 1
     if not available():
         print("this machine has no GPU mode firmware variables")

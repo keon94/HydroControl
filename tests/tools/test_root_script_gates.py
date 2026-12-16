@@ -37,7 +37,7 @@ def source(name):
 class GpuModeCliTest(unittest.TestCase):
 
     def setUp(self):
-        self.src = source("gpu_mode.py")
+        self.src = source(os.path.join("tools", "gpu_mode.py"))
 
     def test_it_delegates_rather_than_reimplementing(self):
         self.assertIn("from hydroc.gpumode import", self.src)

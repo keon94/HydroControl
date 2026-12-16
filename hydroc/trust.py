@@ -6,8 +6,7 @@ home fails that however it is invoked -- systemd, sudo or a pkexec prompt --
 because whatever can write to the checkout can rewrite what root is about to
 execute, and a genuine password dialog then approves the result.
 
-kbctrl.hardware carries its own copy of these two checks, because kbctrl is
-also used without this package.
+hydroc.ite uses them too, to decide where root may import ite8291r3-ctl from.
 """
 
 from __future__ import annotations

@@ -9,9 +9,9 @@ the HYDROC-16 G2 (AMD) now.
 | | |
 |---|---|
 | this file | the rules for the whole chassis: access paths, the devices beyond the EC, corrections, the volatility model, and how the application is put together |
-| [`design/declarative-vendors.md`](design/declarative-vendors.md) | where the architecture is going: each machine described as data in `config/`, with one class per variant in `vendors/` |
+| [`docs/declarative-vendors.md`](declarative-vendors.md) | where the architecture is going: each machine described as data in `config/`, with one class per variant in `vendors/` |
 | `config/` | what each register means on each machine, with a description on every field |
-| [`tools/diagnostics/hydroc16_g1/FINDINGS.md`](tools/diagnostics/hydroc16_g1/FINDINGS.md) | the G1's register-level findings, under their old numbers here: §3.1 power limits, §3.2 battery, §3.6 fans, §3.7 performance modes, §7 open questions |
+| [`tools/diagnostics/hydroc16_g1/FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) | the G1's register-level findings, under their old numbers here: §3.1 power limits, §3.2 battery, §3.6 fans, §3.7 performance modes, §7 open questions |
 
 **Which machine.** Most of what follows was measured on the G1. Anything
 measured on the G2 says so. Everything else is a lead on the G2, not a fact.
@@ -82,7 +82,7 @@ directly for anything with a driver-backed sysfs path. Every write goes through
 
 §3.1 (CPU power limits), §3.2 (battery), §3.6 (fans) and §3.7 (performance
 modes) were findings about the G1's EC. They are in
-[`FINDINGS.md`](tools/diagnostics/hydroc16_g1/FINDINGS.md) under the same
+[`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) under the same
 numbers. Which features each model has is set in `hydroc/model.py` today, and
 moves to `config/` with the migration.
 
@@ -399,7 +399,7 @@ All were measured on the G1 unless marked. On the G2 they are strong leads, not 
 | **`0x16` effect-selector family** | Wrong family — that is the ITE **8291 keyboard's** effect selector. The 8233 uses `08 22`. A 142-candidate sweep of `0x16` found nothing. |
 | **Writing `0x046A`/`0x046B`** to set power limits | Accepted by `ECRW`, silently discarded. That window is the live readback. Write `0x0783`/`0x0784`. |
 | **WMI mailbox as a special latch** | `WKBC`/`RKBC`/`SCMD` are a generic EC read/write channel (`FUNCTION_WRITE=0`, `READ=1`, `FEATURE_TOGGLE=5`). tuxedo-drivers sets the charging profile with a plain `0x07A6` read-modify-write, exactly as we do. There is no magic commit command. |
-| **FIXCGLM overlay premise** ("ECRW→MMRW writes to CGLM are silently ignored") | **Disproven on this EC** (2026-08-27, `tools/charge_path_probe.py`, artifact saved). Plain ECRW writes to `0x07B9` and `0x07A6` land and hold for hours — and a discriminating re-test showed **WKBC writes `0x07B9` too**, so the premise fails in both directions. The overlay was never loaded here (stock SSDT12 is 14.8 KB; FIXCGLM is 338 bytes) and **`SCHG` exists in no DSDT on this machine**, so the reference driver's SCHG routing is dead without it. Its "shadow set" is not a set to write: `0x0497` and `0x04AB` are in the `0x04xx` live window and cannot be written, `0x087F` rejects writes, and `0x07CD` is the overlay's own GCHG scratch slot. See [`FINDINGS.md`](tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.2. |
+| **FIXCGLM overlay premise** ("ECRW→MMRW writes to CGLM are silently ignored") | **Disproven on this EC** (2026-08-27, `tools/charge_path_probe.py`, artifact saved). Plain ECRW writes to `0x07B9` and `0x07A6` land and hold for hours — and a discriminating re-test showed **WKBC writes `0x07B9` too**, so the premise fails in both directions. The overlay was never loaded here (stock SSDT12 is 14.8 KB; FIXCGLM is 338 bytes) and **`SCHG` exists in no DSDT on this machine**, so the reference driver's SCHG routing is dead without it. Its "shadow set" is not a set to write: `0x0497` and `0x04AB` are in the `0x04xx` live window and cannot be written, `0x087F` rejects writes, and `0x07CD` is the overlay's own GCHG scratch slot. See [`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.2. |
 | **`WQBA` WMI MOF** | Decodes to Microsoft's stock `AcpiTest_*` sample template (GUIDs `ABBC0F60`–`ABBC0F72`). `GetSetULong` is the generic pipe; no semantics. Command meanings live in `GamingCenter3_Cross.dll`. |
 | **`ec_sys` / `/sys/kernel/debug/ec/ec0/io`** | The true EmbeddedControl region (`ECMP`) holds only `XSEC` at 0x40 and `DEVS` at 0x7B. Everything interesting is in the MMIO windows. |
 
@@ -604,7 +604,7 @@ feature is discoverable, but confident wrong advice costs the user real time.
 ### 4.4 How the daemon is started changes what it can import
 
 `ite8291r3-ctl` lives in a pipx venv under the user's home. `kbctrl.hardware`
-found it by searching `$HOME` and `~$SUDO_USER` — which works under `sudo`, and
+(now `hydroc/ite.py`) found it by searching `$HOME` and `~$SUDO_USER` — which works under `sudo`, and
 fails under systemd, where `HOME=/root` and `SUDO_USER` is unset.
 
 Nothing about the machine changed. The *launch path* changed: the desktop app
@@ -641,7 +641,7 @@ after every boot, so it is volatile too. The rest has not been measured there.
 | Charging profile (`0x07A6`) | EC RAM | **No** — observed reverting to `HIGH_CAPACITY` after reboot |
 | Custom-profile latch (`0x0727` bit 6) | EC RAM | No |
 | CPU power limits (`0x0783`/`0x0784`) | EC RAM | No |
-| Charge threshold (`0x07B9`) | EC RAM | Restored by the driver on resume; enforced below the ~4.175 V/cell ceiling, see [`FINDINGS.md`](tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.2 |
+| Charge threshold (`0x07B9`) | EC RAM | Restored by the driver on resume; enforced below the ~4.175 V/cell ceiling, see [`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.2 |
 | Platform toggles (`INOU0000:00`) | EC | Believed yes — unverified |
 
 This corrects an earlier assumption that the EC keeps its own persistent copy. It does
@@ -670,7 +670,7 @@ As built:
 project ID. `EC.write()` refuses any address that model does not allow, so a code
 path that forgets to check a feature still cannot write. This is moving to the
 declarative config described in
-[`design/declarative-vendors.md`](design/declarative-vendors.md).
+[`docs/declarative-vendors.md`](declarative-vendors.md).
 
 **Design rules:**
 
@@ -701,7 +701,7 @@ access stays in the daemon.
 ## 7. Open questions
 
 The G1's open questions are in
-[`FINDINGS.md`](tools/diagnostics/hydroc16_g1/FINDINGS.md) §7. The LPP dock's
+[`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) §7. The LPP dock's
 are in §3.5 and the chin bar's in §3.3. On the G2, each feature is unlocked in
 the same order: measure it, run one reversible write test, then add the variant
 entry. Its open items are noted where that work happens.
@@ -710,7 +710,7 @@ entry. Its open items are noted where that work happens.
 
 ## 8. Where this is going
 
-[`design/declarative-vendors.md`](design/declarative-vendors.md): each machine
+[`docs/declarative-vendors.md`](declarative-vendors.md): each machine
 described as data in `config/` with an enforced schema, one class per variant in
 `vendors/`, and the G1's code removed rather than ported.
 

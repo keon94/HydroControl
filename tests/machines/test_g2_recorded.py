@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What the HYDROC-16 G2 gets written, recorded before the vendors/ migration.
 
-design/declarative-vendors.md moves identification, the EC transport, the
+docs/declarative-vendors.md moves identification, the EC transport, the
 mode code and the GPU-mode code into vendors/ and config/. This file pins
 what reaches the hardware while that happens: the exact EC writes and
 firmware-variable writes for every G2 operation, and what each reading

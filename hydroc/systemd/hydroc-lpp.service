@@ -1,6 +1,6 @@
 [Unit]
 Description=HydroControl — LPP cooling dock (Bluetooth LE)
-Documentation=file:@INSTALL_DIR@/DESIGN.md
+Documentation=file:@INSTALL_DIR@/docs/DESIGN.md
 # The dock forgets its fan and pump settings when it loses power, the same way
 # the EC forgets its power limits. This daemon holds the BLE link and re-sends
 # saved intent every time the dock comes back.

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Root runs only code root alone can change.
 
-Two ways this failed. kbctrl.hardware put every home's ~/.local site-packages
+Two ways this failed. kbctrl.hardware (now hydroc.ite) put every home's ~/.local site-packages
 and pipx venv at the front of sys.path, inside a daemon running as root, so a
 file any account dropped there ran as root. And the desktop window handed
 pkexec the checkout's own install.sh and package, so whatever could edit the
@@ -18,11 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-_ROOT = REPO_ROOT
-sys.path.insert(0, os.path.join(_ROOT, "kbctrl"))
-
-import kbctrl.hardware as kb  # noqa: E402
-from hydroc import trust      # noqa: E402
+from hydroc import ite as kb
+from hydroc import trust
 
 try:
     from hydroc import desktop
@@ -44,16 +41,12 @@ class TrustTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertFalse(trust.root_only(d))
             self.assertFalse(trust.tree_root_only(d))
-            self.assertFalse(kb._root_only(d))
-            self.assertFalse(kb._tree_root_only(d))
 
     def test_root_owned_system_directory_is(self):
         self.assertTrue(trust.root_only("/usr/bin"))
-        self.assertTrue(kb._root_only("/usr/bin"))
 
     def test_missing_path_is_not_trusted(self):
         self.assertFalse(trust.root_only("/nonexistent/hydroc"))
-        self.assertFalse(kb._root_only("/nonexistent/hydroc"))
 
     @unittest.skipIf(os.geteuid() == 0, "a root test run owns its temp files")
     def test_a_root_owned_path_inside_a_user_home_is_not(self):
@@ -100,7 +93,7 @@ class PrivilegedRootTest(unittest.TestCase):
 
     def _tree(self, d):
         open(os.path.join(d, "Makefile"), "w").close()
-        for sub in ("hydroc", "install", "kbctrl/kbctrl", "uniwill-laptop"):
+        for sub in ("hydroc", "install", "vendors", "config", "uniwill-laptop"):
             os.makedirs(os.path.join(d, sub))
 
     def test_a_checkout_you_can_edit_is_never_offered(self):

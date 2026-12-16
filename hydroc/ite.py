@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""
-kbctrl.hardware — ITE 8291 keyboard + ITE 8233 lightbar drivers.
+"""ITE 8291 keyboard + ITE 8233 lightbar transports.
 
 Handles the bcdDevice bypass needed for HYDROC-16 (PID 0x600B) and finding
 ite8291r3-ctl, which pipx keeps out of the system sys.path.
+
+This was kbctrl/kbctrl/hardware.py, the one part of kbctrl HydroControl used;
+the TUI, the kbctrld daemon and their services were retired with it.
 """
 
 from __future__ import annotations
@@ -12,8 +14,9 @@ import array
 import fcntl
 import glob as _glob
 import os
-import stat as _stat
 import sys
+
+from . import trust
 
 # ── where ite8291r3-ctl may be imported from ─────────────────────────────────
 # Root imports only from directories root alone can write.
@@ -33,38 +36,6 @@ import sys
 # no longer reaches into anyone else's. Paths are appended, never inserted
 # first, so they cannot shadow anything already importable.
 
-def _root_only(path: str) -> bool:
-    """True if `path` and every directory above it is root's alone."""
-    try:
-        p = os.path.realpath(path)
-        while True:
-            st = os.stat(p)
-            if st.st_uid != 0 or st.st_mode & 0o022:
-                return False
-            up = os.path.dirname(p)
-            if up == p:
-                return True
-            p = up
-    except OSError:
-        return False
-
-
-def _tree_root_only(top: str) -> bool:
-    """_root_only(top), and nothing under it is a symlink or non-root's."""
-    if not _root_only(top):
-        return False
-    for d, dirs, files in os.walk(top):
-        for name in dirs + files:
-            try:
-                st = os.lstat(os.path.join(d, name))
-            except OSError:
-                return False
-            if (_stat.S_ISLNK(st.st_mode) or st.st_uid != 0
-                    or st.st_mode & 0o022):
-                return False
-    return True
-
-
 _VENV_SITE = "venvs/ite8291r3-ctl/lib/python*/site-packages"
 
 
@@ -73,7 +44,7 @@ def _ite_search_paths(euid: int | None = None) -> list[str]:
     if (os.geteuid() if euid is None else euid) == 0:
         base = os.environ.get("PIPX_GLOBAL_HOME") or "/opt/pipx"
         return [p for p in sorted(_glob.glob(os.path.join(base, _VENV_SITE)))
-                if _tree_root_only(p)]
+                if trust.tree_root_only(p)]
     home = os.path.expanduser("~")
     return (sorted(_glob.glob(os.path.join(home, ".local/share/pipx", _VENV_SITE)))
             + sorted(_glob.glob(os.path.join(home, ".local/lib/python*/site-packages"))))

@@ -24,7 +24,7 @@ WHY NOT THE STOCK CLI
 
 `ite8291r3-ctl query --fw-version` reports "no suitable device found" here.
 The library matches PRODUCT_IDS = [0x6004, 0x6006, 0xCE00] and this keyboard
-is 048d:600b, so its own finder never sees it. kbctrl builds the handle
+is 048d:600b, so its own finder never sees it. hydroc.ite builds the handle
 directly, which is why the rest of this project can talk to it at all.
 
 This reads. It sends GET_FW_VERSION and nothing else, sets no colour, writes
@@ -87,18 +87,12 @@ def _read_kbid() -> int | None:
 
 
 def main() -> int:
-    # kbctrl is a nested package: kbctrl/kbctrl/hardware.py, so the path
-    # entry is the OUTER kbctrl directory, not the repository root. Importing
-    # hydroc.rgb performs that insertion -- it is the same resolution the
-    # daemon uses, including the HYDROC_KBCTRL_PATH override, and duplicating
-    # it here would be a second thing to keep in step.
     try:
-        from hydroc import rgb as _rgb            # noqa: F401  (sys.path)
-        from kbctrl.hardware import HardwareDriver
+        from hydroc.ite import HardwareDriver
     except ImportError as e:
         raise SystemExit(
-            f"cannot import kbctrl: {e}\n"
-            "is the kbctrl checkout next to hydroc/? e.g.\n"
+            f"cannot import hydroc.ite: {e}\n"
+            "run it from the checkout, e.g.\n"
             "  sudo python3 /path/to/HydroControl/tools/kb_identity.py")
 
     drv = HardwareDriver()

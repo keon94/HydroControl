@@ -29,13 +29,18 @@ def _load(name):
     return mod
 
 
+# USB transports: their 0x0xxx literals are vendor and product IDs
+# (0x048D is ITE), and nothing in them reaches the EC.
+NOT_EC = {"ite.py"}
+
+
 def daemon_addresses():
     """Every 0x0xxx literal in the hydroc package -- the addresses the
     running code can reach."""
     found = set()
     pkg = os.path.join(_ROOT, "hydroc")
     for fn in os.listdir(pkg):
-        if not fn.endswith(".py"):
+        if not fn.endswith(".py") or fn in NOT_EC:
             continue
         with open(os.path.join(pkg, fn), encoding="utf-8") as fh:
             for m in re.finditer(r"\b0x0[0-9A-Fa-f]{3}\b", fh.read()):

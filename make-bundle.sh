@@ -28,11 +28,6 @@ while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
   < <(find "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
 copy config
 
-# RGB transport (keyboard + chin bar)
-copy kbctrl/kbctrl
-copy kbctrl/key_matrix.json
-copy kbctrl/pyproject.toml
-
 # kernel module source
 for f in uniwill-acpi.c uniwill-wmi.c uniwill-wmi.h Makefile dkms.conf LICENSE \
          uniwill-laptop.rst sysfs-driver-uniwill-laptop; do
@@ -47,7 +42,7 @@ for f in "$DIR"/install/*.py "$DIR"/install/*.sh; do
 done
 
 # docs
-copy README.md; copy DESIGN.md; copy LICENSE
+copy README.md; copy docs/DESIGN.md; copy LICENSE
 
 # diagnostics testers are asked to run -- see "Diagnostic scripts" in README.md.
 # Everything directly in tools/ ships, the same way the package does: a list

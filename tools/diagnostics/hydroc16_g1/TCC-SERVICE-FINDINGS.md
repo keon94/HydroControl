@@ -329,7 +329,7 @@ The EC is the only master on that bus.
 ## The ACPI reporting layer: what the OS is actually told
 
 Both OSes get battery status from the same Control Method Battery,
-`\_SB.BAT0` (`kbctrl/dsdt.dsl` ~122479). Its methods read EC fields.
+`\_SB.BAT0` (`dsdt.dsl` ~122479). Its methods read EC fields.
 Resolving the field offsets (`Field` blocks at ~121430-121710):
 
 | field | location | use |
@@ -973,7 +973,7 @@ and `save = 1` writes the device's flash:
 
 - **`hardware.py` `lb_off()` sends `1A 00 00 00 00 00 00 01`**: "timeout
   disabled, **save = 1**", on every chin-bar off.
-- The probe scripts' "commit" (`kbctrl/ec_probe.py`, `ec_recover.py`,
+- The probe scripts' "commit" (`keyboard/ec_probe.py`, `ec_recover.py`,
   `kb_output_restore.py`, `kb_perkey_flush.py`, `kb_probe_nodes.py`,
   `charge_probe.py`) sends `1A 00 01 04 00 00 00 01`: "**enable** an idle
   timeout of 4, **save = 1**".
@@ -1007,7 +1007,7 @@ probe scripts' saved 4-unit timeout is the first suspect.
   It is not part of Control Center. Linux's ACPI battery driver evaluates the
   same methods.
 
-`_OSI` was checked and is not a difference. The DSDT (`kbctrl/dsdt.dsl`
+`_OSI` was checked and is not a difference. The DSDT (`dsdt.dsl`
 ~31407) sets `OSYS` from a ladder of `_OSI("Windows 2001" ... "Windows 2015")`
 only, with no Linux or other string. Windows 11 and Linux (which answers every
 Windows `_OSI` string true by default) both end at `OSYS = 0x07DF`, so every

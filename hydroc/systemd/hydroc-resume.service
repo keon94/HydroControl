@@ -1,6 +1,6 @@
 [Unit]
 Description=HydroControl — re-apply hardware settings after resume
-Documentation=file:@INSTALL_DIR@/DESIGN.md
+Documentation=file:@INSTALL_DIR@/docs/DESIGN.md
 After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 
 [Service]

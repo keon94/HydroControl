@@ -13,7 +13,7 @@ tmp/
 Module.symvers
 modules.order
 *.log
-design/_*.raw.json
+docs/_*.raw.json
 battery-*.csv
 
 # ── Vendor material — never commit ───────────────────────────────────────────
@@ -37,10 +37,9 @@ charge-path-probe-*.json
 # kbctrl/ began as a clone of https://github.com/Chokotodake/kbctrl. These five
 # files are authored by Chokotodake <nolanmckay3@gmail.com> and that repo ships
 # NO licence, so by default all rights are reserved and they cannot be
-# redistributed or relicensed here. Everything HydroControl actually uses --
-# kbctrl/kbctrl/, key_matrix.json, pyproject.toml -- is our own MIT work and is
-# committed. Keep these locally if useful; they must not be published.
-# (kbctrl.py also shadows our kbctrl/ package on sys.path.)
+# redistributed or relicensed here. What HydroControl used of kbctrl -- the
+# transport, now hydroc/ite.py -- is our own MIT work. kbctrl/ is gone from the
+# tree; these stay ignored so an old local copy is never published.
 kbctrl/README.md
 kbctrl/hidpoke.py
 kbctrl/kbctrl.py

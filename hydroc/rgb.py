@@ -4,7 +4,7 @@ hydroc.rgb — bridge from the UI's visual key IDs to the RGB transports.
 
 Two separate devices, neither reachable through the EC:
 
-    ITE 8291  048d:600b  keyboard  -- libusb, via kbctrl/ite8291r3
+    ITE 8291  048d:600b  keyboard  -- libusb, via hydroc.ite/ite8291r3
     ITE 8233  048d:7001  chin bar  -- hidraw feature reports
 
 The UI addresses keys by *visual* position (`m3_7` = row 3, 8th main key). The
@@ -21,15 +21,6 @@ arrow between up and right while the matrix puts it at column 18.
 from __future__ import annotations
 
 import os
-import sys
-
-# kbctrl lives beside this package in the checkout. Resolve relative to this
-# file so the tree works wherever it is cloned, and allow an override.
-KBCTRL_PATH = os.environ.get(
-    "HYDROC_KBCTRL_PATH",
-    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kbctrl"))
-if os.path.isdir(KBCTRL_PATH) and KBCTRL_PATH not in sys.path:
-    sys.path.insert(0, KBCTRL_PATH)
 
 # Visual row index (0 = number row, 4 = bottom row) -> matrix row.
 # The function row is handled separately as matrix row 5.
@@ -86,7 +77,7 @@ def _keyboard(retry: bool = True):
     until the service was restarted, long after the device was ready.
     """
     global _kbd
-    from kbctrl.hardware import HardwareDriver
+    from .ite import HardwareDriver
     if _kbd is None or (retry and not _kbd.connected()):
         _kbd = HardwareDriver()
     return _kbd
@@ -94,9 +85,9 @@ def _keyboard(retry: bool = True):
 
 def keyboard_available() -> tuple[bool, str]:
     try:
-        import kbctrl.hardware as h
+        from . import ite as h
     except ImportError as e:
-        return False, f"kbctrl not importable: {e}"
+        return False, f"hydroc.ite not importable: {e}"
     if not h.HAS_ITE:
         return False, ("ite8291r3_ctl not importable. The daemon runs as root and "
                        "only loads it from a root-owned install:  "
@@ -233,8 +224,8 @@ def apply_per_key(colors: dict[str, str], brightness: int | None = None,
 # effect has nothing to react to.
 #
 # Control Center sets it (Enable_EC_OnkeyPressed) for exactly the effects
-# below and clears it for everything else. kbctrl has always accepted a
-# `reactive` flag and put it in the keyboard packet, but nothing in this
+# below and clears it for everything else. hydroc.ite (formerly kbctrl) has
+# always accepted a `reactive` flag and put it in the keyboard packet, but nothing in this
 # project ever wrote the bit -- and hydroc.apply_effect did not even pass the
 # flag down. So reactive mode has never done anything here. All four Windows
 # mode dumps read 0x0741 = 0x81, bit 3 clear.
@@ -320,9 +311,9 @@ def set_brightness(value: int) -> dict:
 
 def chinbar_available() -> tuple[bool, str]:
     try:
-        import kbctrl.hardware as h
+        from . import ite as h
     except ImportError as e:
-        return False, f"kbctrl not importable: {e}"
+        return False, f"hydroc.ite not importable: {e}"
     dev = h.find_lightbar()
     return (True, "") if dev else (False, "ITE 8233 (048d:7001) not found")
 
@@ -350,7 +341,7 @@ def effect_params() -> dict:
     out of step (see the effect-colour indices, which did exactly that).
     """
     try:
-        import kbctrl.hardware as h
+        from . import ite as h
         return dict(h.EFFECT_PARAMS)
     except ImportError:
         return {}
@@ -376,7 +367,7 @@ def chinbar(mode: str, hexcol: str = "#8CBF73", brightness: int = 100,
     failing: the bar changes colour, so the request looks like it worked, and
     the mode that did nothing is indistinguishable from the one that did.
     """
-    import kbctrl.hardware as h
+    from . import ite as h
     try:
         if mode == "off":
             err = h.lb_off()

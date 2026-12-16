@@ -5,7 +5,7 @@ hydroc.ec -- the EC as the engine uses it today.
 The transport (acpi_call, the 6 ms gap, the locks, reply parsing) lives in
 vendors/chassis/uniwill/ec.py and is re-exported here, so the probe scripts
 that import hydroc.ec keep working. What stays here until the engine moves to
-vendors/ (design/declarative-vendors.md, steps 4 and 5):
+vendors/ (docs/declarative-vendors.md, steps 4 and 5):
 
 * the write guard by model (hydroc.model), which step 4 replaces with the
   guard by register name in vendors/chassis/uniwill/ec.py;

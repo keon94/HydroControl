@@ -1,6 +1,6 @@
 [Unit]
 Description=HydroControl — apply persistent hardware settings
-Documentation=file:@INSTALL_DIR@/DESIGN.md
+Documentation=file:@INSTALL_DIR@/docs/DESIGN.md
 # The EC keeps the charging profile, the custom-profile latch and the CPU
 # power limits in volatile state that reverts to factory defaults on every
 # power cycle. Windows solves this with a background service; this is the

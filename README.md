@@ -1,4 +1,4 @@
-# HydroControl
+Alll# HydroControl
 
 [![CI](https://github.com/keon94/HydroControl/actions/workflows/ci.yml/badge.svg)](https://github.com/keon94/HydroControl/actions/workflows/ci.yml)
 
@@ -10,7 +10,7 @@ desktop app on one small privileged daemon.
 | Machine | Status |
 |---|---|
 | **HYDROC-16 G2** (Ryzen 9 9955HX3D / RTX 5090) | Developed on. Partly supported: each EC control is unlocked only after it has been measured on this machine. See [below](#on-the-hydroc-16-g2). |
-| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target, and fully supported by the code today. Nobody working on the project has one any more, so its support is being retired ([design/declarative-vendors.md](design/declarative-vendors.md)). Its research record is in [tools/diagnostics/hydroc16_g1/](tools/diagnostics/hydroc16_g1/README.md). |
+| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target, and fully supported by the code today. Nobody working on the project has one any more, so its support is being retired ([docs/declarative-vendors.md](docs/declarative-vendors.md)). Its research record is in [tools/diagnostics/hydroc16_g1/](tools/diagnostics/hydroc16_g1/README.md). |
 
 > **v0.9.11 — beta.** This writes to your laptop's embedded controller. Read
 > [Safety](#safety) before you start. It is validated on the two machines above
@@ -246,10 +246,12 @@ pipx install --force ite8291r3-ctl==0.4
 ```
 
 **Colours apply but revert, or writes fail intermittently** — something else is
-holding the device. One owner per device:
+holding the device. One owner per device: hydroc-server drives the keyboard
+and the chin bar, so stop anything else that talks to `048d:600b` or
+`048d:7001` (an old `kbctrld` from earlier versions, OpenRGB):
 
 ```bash
-systemctl status kbctrld     # stop it if running
+systemctl status kbctrld     # left over from an older install? disable it
 ```
 
 ### The UI looks stale after an update
@@ -287,7 +289,7 @@ list, not from a single palette slot, which is why it is driven that way.
 
 The probe that established this (`lb_mode_probe.py`, with a `--variants` pass
 for modes that misbehaved) was retired once the protocol moved into
-`kbctrl/hardware.py`. It is in git history if you want to re-run it on another
+`hydroc/ite.py`. It is in git history if you want to re-run it on another
 machine; a bar that disagrees with the table above would be a firmware
 difference worth reporting.
 
@@ -354,8 +356,8 @@ panel moves to the RTX.
 equivalent too:
 
 ```bash
-sudo python3 gpu_mode.py              # show the current mode
-sudo python3 gpu_mode.py --set dynamic
+sudo python3 tools/gpu_mode.py              # show the current mode
+sudo python3 tools/gpu_mode.py --set dynamic
 ```
 
 The G1's three modes:
@@ -376,7 +378,7 @@ The G1's three modes:
 >
 > The app now checks for this before writing and lists what it finds. From the
 > command line there are two gates, for two different mistakes:
-> `sudo python3 gpu_mode.py --set igpu` asks you to type the mode name before
+> `sudo python3 tools/gpu_mode.py --set igpu` asks you to type the mode name before
 > it writes anything — pass `--yes` to skip that — and refuses outright unless
 > you also pass `--accept-risks` when the pre-flight found something.
 >
@@ -575,7 +577,7 @@ and permission notice with any substantial portion you redistribute.
 One carve-out: **`uniwill-laptop/` is GPL-2.0-or-later** and cannot be
 relicensed, because it derives from TUXEDO Computers' `tuxedo-drivers`. That is
 a one-way boundary — MIT code may be used inside a GPL work, but nothing may be
-copied out of `uniwill-laptop/` into `hydroc/` or `kbctrl/`.
+copied out of `uniwill-laptop/` into `hydroc/` or `vendors/`.
 
 `ite8291r3-ctl` and `acpi_call` are GPL-2.0 and are installed separately by you;
 they are not redistributed here.
@@ -584,11 +586,11 @@ The LPP Bluetooth protocol was established by
 [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP) (MIT, Copyright (c)
 2024 sra). Our implementation is written against those protocol facts rather
 than copied from that code, but the knowledge is theirs — see
-[DESIGN.md](DESIGN.md) §3.5.
+[DESIGN.md](docs/DESIGN.md) §3.5.
 
 Hardware details throughout — register addresses, packet layouts, bit
 assignments — are facts about the machine and carry no licence. Where they came
-from a published driver, that driver is credited in [DESIGN.md](DESIGN.md).
+from a published driver, that driver is credited in [DESIGN.md](docs/DESIGN.md).
 
 ---
 

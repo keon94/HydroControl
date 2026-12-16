@@ -551,7 +551,7 @@ def main(argv=None) -> int:
             print(f"  {c}")
 
     # The chin bar is not an EC setting, so Hardware.apply() cannot reach it --
-    # it is hidraw, via kbctrl. Without this it comes up dark after every power
+    # it is hidraw, via hydroc.ite. Without this it comes up dark after every power
     # cycle and nothing ever restores it.
     chin_ok = True
     if not args.dry_run:
