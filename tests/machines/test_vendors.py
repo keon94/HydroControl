@@ -54,6 +54,84 @@ class Capabilities(unittest.TestCase):
             m.set_gpu_mode("dgpu")
 
 
+class _Driver(protocols.DriverAdapter):
+    """A driver that is bound or not, and offers what it's given."""
+
+    def __init__(self, bound=True, offers=("toggles",)):
+        super().__init__("probe-laptop")
+        self._bound, self._offers = bound, set(offers)
+
+    def bound(self):
+        return self._bound
+
+    def offers(self, capability):
+        return self._bound and capability in self._offers
+
+    def toggles(self):
+        return [protocols.Toggle("fn_lock", "Fn lock")]
+
+    def modes(self):
+        return [protocols.Mode("driver", "Driver")]
+
+
+def _machine(cls, driver):
+    return cls(protocols.VariantData("a/b/c", "Probe", {}, {}, driver=driver))
+
+
+class Fallback(unittest.TestCase):
+    """What the class leaves out, the driver may offer; else unsupported."""
+
+    def test_the_class_first(self):
+        m = _machine(_cls({"modes"}, modes=lambda self: "class", current_mode=_impl,
+                          apply_mode=_impl), _Driver(offers=("modes",)))
+        self.assertEqual(m.source("modes"), "config")
+        self.assertEqual(m.modes(), "class")
+        self.assertIsNone(m.unavailable("modes"))
+
+    def test_then_the_driver(self):
+        m = _machine(_cls(), _Driver())
+        self.assertTrue(m.supports("toggles"))
+        self.assertEqual(m.source("toggles"), "driver")
+        self.assertEqual([t.id for t in m.toggles()], ["fn_lock"])
+
+    def test_the_driver_unbound(self):
+        m = _machine(_cls(), _Driver(bound=False))
+        self.assertIsNone(m.source("toggles"))
+        self.assertIn("needs the probe-laptop driver, which isn't bound",
+                      m.unavailable("toggles"))
+        with self.assertRaises(protocols.Unsupported) as cm:
+            m.toggles()
+        self.assertIn("Probe, toggles: needs the probe-laptop driver", str(cm.exception))
+
+    def test_bound_without_it(self):
+        m = _machine(_cls(), _Driver(offers=()))
+        self.assertIn("doesn't offer toggles", m.unavailable("toggles"))
+        with self.assertRaises(protocols.Unsupported):
+            m.toggles()
+
+    def test_no_driver(self):
+        m = _machine(_cls(), None)
+        self.assertIsNone(m.source("toggles"))
+        self.assertEqual(m.unavailable("toggles"), "Probe has no toggles capability")
+
+    def test_not_a_capability(self):
+        m = _machine(_cls(), _Driver(offers=("turbo",)))
+        self.assertIsNone(m.source("turbo"))
+        self.assertEqual(m.unavailable("turbo"), "Probe has no turbo capability")
+
+    def test_the_driver_answers_live(self):
+        d = _Driver(bound=False)
+        m = _machine(_cls(), d)
+        self.assertFalse(m.supports("toggles"))
+        d._bound = True
+        self.assertTrue(m.supports("toggles"))
+
+    def test_class_checks_are_unchanged_by_the_fallback(self):
+        self.assertEqual(protocols.check_class(_cls()), [])
+        problems = protocols.check_class(_cls((), toggles=_impl))
+        self.assertIn("without declaring 'toggles'", problems[0])
+
+
 class Registry(unittest.TestCase):
 
     def setUp(self):

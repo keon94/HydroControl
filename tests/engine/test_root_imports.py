@@ -93,7 +93,7 @@ class PrivilegedRootTest(unittest.TestCase):
 
     def _tree(self, d):
         open(os.path.join(d, "Makefile"), "w").close()
-        for sub in ("hydroc", "install", "vendors", "config", "uniwill-laptop"):
+        for sub in ("hydroc", "install", "vendors", "config", "patches"):
             os.makedirs(os.path.join(d, sub))
 
     def test_a_checkout_you_can_edit_is_never_offered(self):

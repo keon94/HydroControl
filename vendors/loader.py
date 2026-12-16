@@ -33,6 +33,10 @@ The rules past the schema:
   variant; no firmware in two patches, twice in one, or equal to the base;
   and the variant with each patch applied passes every check above.
 - Whatever the chassis package's `check()` adds.
+- A machine file in patches/brands/<brand>/<family>-<variant>.h names a
+  variant whose chassis declares a driver, and passes that chassis's
+  `driver.problems()`: known flags, a DMI match the driver binds the
+  variant with, and no rw register the driver writes.
 """
 
 from __future__ import annotations
@@ -231,6 +235,8 @@ class Variant:
     family: str
     chassis: str
     data: dict = field(repr=False)               # the variant as written, patches included
+    driver_file: str | None = None               # its file in patches/brands/, absolute
+    driver_flags: frozenset | None = None        # the flags that file claims
 
     @property
     def name(self) -> str:
@@ -254,11 +260,17 @@ class Variant:
 class Config:
     variants: dict[str, Variant]                 # by key
     chassis: dict[str, dict]                     # chassis files, by name
+    patches_dir: str = ""                        # patches/, beside config/
+
+
+def patches_dir_for(config_dir: str) -> str:
+    """patches/ sits beside config/, in the checkout and in the bundle."""
+    return os.path.join(os.path.dirname(os.path.abspath(config_dir)), "patches")
 
 
 def load(config_dir: str = CONFIG_DIR) -> Config:
-    """Everything under config/, checked. Raises ConfigError listing every
-    problem found."""
+    """Everything under config/, and the machine files in patches/brands/,
+    checked. Raises ConfigError listing every problem found."""
     schemas = load_schemas(config_dir)
     problems: list[str] = []
 
@@ -298,9 +310,13 @@ def load(config_dir: str = CONFIG_DIR) -> Config:
             for v in found:
                 variants[v.key] = v
 
+    pdir = patches_dir_for(config_dir)
+    if not problems:
+        variants, found = _driver_files(variants, chassis_files, pdir)
+        problems += found
     if problems:
         raise ConfigError(problems)
-    return Config(variants=variants, chassis=chassis_files)
+    return Config(variants=variants, chassis=chassis_files, patches_dir=pdir)
 
 
 def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> list[Variant]:
@@ -348,6 +364,60 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
     if problems:
         raise ConfigError(problems)
     return out
+
+
+# -- the machine files in patches/ ---------------------------------------------
+
+def driver_file_name(key: str) -> tuple[str, str]:
+    """patches/brands/<brand>/<family>-<variant>.h, as (brand, file name)."""
+    brand, family, variant = key.split("/")
+    return brand, f"{family}-{variant}.h"
+
+
+def _driver_files(variants: dict[str, Variant], chassis_files: dict,
+                  pdir: str) -> tuple[dict[str, Variant], list[str]]:
+    """Find each variant's machine file, and have its chassis check it.
+
+    A variant without one relies on the stock driver. A file is a problem
+    when it names no variant, its chassis declares no driver, or its
+    chassis package finds fault with it."""
+    problems = []
+    out = dict(variants)
+    expected = {}
+    for key, v in variants.items():
+        brand, name = driver_file_name(key)
+        expected[(brand, name)] = key
+    bdir = os.path.join(pdir, "brands")
+    for brand in sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []:
+        for name in sorted(os.listdir(os.path.join(bdir, brand))):
+            path = os.path.join(bdir, brand, name)
+            rel = os.path.relpath(path, os.path.dirname(pdir))
+            key = expected.get((brand, name))
+            if key is None:
+                problems.append(f"{rel}: names no variant in config/ "
+                                f"(patches/brands/<brand>/<family>-<variant>.h)")
+                continue
+            v = variants[key]
+            driver = chassis_files[v.chassis].get("driver")
+            if driver is None:
+                problems.append(f"{rel}: chassis {v.chassis!r} declares no driver")
+                continue
+            pkg = importlib.import_module(f"vendors.chassis.{v.chassis}.driver")
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    machine = pkg.parse(fh.read())
+            except (OSError, UnicodeDecodeError, ValueError) as e:
+                problems.append(f"{rel}: {e}")
+                continue
+            sets = [("", v.data.get("registers", {}))]
+            for i, patch in enumerate(v.data.get("patches", [])):
+                body = {k: val for k, val in patch.items() if k not in PATCH_ONLY}
+                sets.append((f"patches/{i} applied: ",
+                             merge(v.data, body).get("registers", {})))
+            problems += pkg.problems(machine, driver, v.data, sets, rel)
+            out[key] = Variant(v.key, v.path, v.brand, v.family, v.chassis, v.data,
+                               driver_file=path, driver_flags=machine.flags)
+    return out, problems
 
 
 # -- the rules past the schema -------------------------------------------------
@@ -675,13 +745,24 @@ def _read_chassis(config: Config) -> Callable[[str], Mapping | None]:
     return read
 
 
+def driver_adapter(chassis_name: str, chassis: Mapping, sys_root: str = "/"):
+    """The chassis's DriverAdapter, or None when it declares no driver."""
+    block = chassis.get("driver")
+    if block is None:
+        return None
+    pkg = importlib.import_module(f"vendors.chassis.{chassis_name}.driver")
+    return pkg.Driver(block, root=sys_root)
+
+
 def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
            read_chassis: Callable[[str], Mapping | None] | None = None,
-           classes: Mapping[str, type] | None = None) -> Detected:
+           classes: Mapping[str, type] | None = None,
+           sys_root: str = "/") -> Detected:
     """Load config/, identify this machine, and build its class. Never raises.
 
     `classes` replaces the @variant registry (and the import of vendors/
-    that fills it), for tests with their own config/."""
+    that fills it), for tests with their own config/. `sys_root` is where
+    the driver adapter finds sys/."""
     from vendors import protocols
     try:
         config = load(config_dir)
@@ -707,11 +788,12 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
         return Detected(None, v, v.refused)
 
     resolved = resolve(v, firmware_from_dmi(dmi))
-    data = protocols.VariantData(
-        key=v.key, name=v.name, chassis=config.chassis[v.chassis], data=resolved.data,
-        firmware=protocols.FirmwareStatus(resolved.status, resolved.running, resolved.note))
     cls = classes[v.key]
     try:
+        data = protocols.VariantData(
+            key=v.key, name=v.name, chassis=config.chassis[v.chassis], data=resolved.data,
+            firmware=protocols.FirmwareStatus(resolved.status, resolved.running, resolved.note),
+            driver=driver_adapter(v.chassis, config.chassis[v.chassis], sys_root))
         machine = cls(data)
     except Exception as e:                       # noqa: BLE001 -- read-only, with the reason
         return Detected(None, v, f"{cls.__qualname__} could not be built",

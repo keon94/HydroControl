@@ -28,11 +28,9 @@ while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
   < <(find "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
 copy config
 
-# kernel module source
-for f in uniwill-acpi.c uniwill-wmi.c uniwill-wmi.h Makefile dkms.conf LICENSE \
-         uniwill-laptop.rst sysfs-driver-uniwill-laptop; do
-  [[ -e "$DIR/uniwill-laptop/$f" ]] && copy "uniwill-laptop/$f"
-done
+# What the kernel driver build adds to the stock source (GPL; see
+# patches/README.md). The installer packages it for DKMS.
+copy patches
 
 # installer: the Makefile and the whole install package -- like hydroc, the
 # package is what ships, not a hand-kept list of its files

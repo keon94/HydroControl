@@ -97,7 +97,8 @@ class PlatformContractTest(unittest.TestCase):
     def test_every_module_in_the_package_is_listed(self):
         """A platform file nobody added to PLATFORMS is never chosen."""
         here = os.path.join(_ROOT, "install")
-        common = {"__init__", "__main__", "install", "repair", "platform"}
+        common = {"__init__", "__main__", "install", "repair", "platform",
+                  "driver_package", "dkms_prepare"}
         files = {f[:-3] for f in os.listdir(here) if f.endswith(".py")} - common
         self.assertEqual(files, set(install.PLATFORMS))
 
@@ -170,27 +171,6 @@ class SystemTest(unittest.TestCase):
 
 
 class DkmsTest(unittest.TestCase):
-
-    def conf(self, text):
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d)
-        with open(os.path.join(d, "dkms.conf"), "w") as fh:
-            fh.write(text)
-        return d
-
-    def test_the_version_comes_from_dkms_conf(self):
-        self.assertEqual(install.dkms_version(self.conf('PACKAGE_VERSION="1.0.hydroc16"\n')),
-                         "1.0.hydroc16")
-        self.assertRegex(install.dkms_version(), r"^[^-]+$")   # the real one
-
-    def test_a_hyphenated_version_is_refused(self):
-        with self.assertRaises(Abort) as cm:
-            install.dkms_version(self.conf('PACKAGE_VERSION="1.0-hydroc16"\n'))
-        self.assertIn("hyphen", cm.exception.why)
-
-    def test_no_version_is_refused(self):
-        with self.assertRaises(Abort):
-            install.dkms_version(self.conf("PACKAGE_NAME=x\n"))
 
     def test_registrations_include_the_misnamed_one(self):
         status = ("uniwill-laptop/1.0.hydroc16, 7.3.8, x86_64: installed\n"

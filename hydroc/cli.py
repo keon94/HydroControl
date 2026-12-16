@@ -259,6 +259,7 @@ def diagnose(hw) -> list[dict]:
     # 1b. Has a kernel upgrade removed the running kernel's modules? Nothing
     #     is broken while they stay resident, but nothing can be reloaded
     #     either, so the reload Repair below must not be offered.
+    from . import kmod
     from .kmod import reboot_pending, running_kernel
     _pending = reboot_pending()
     add("kernel module tree", not _pending,
@@ -281,6 +282,10 @@ def diagnose(hw) -> list[dict]:
             "driver attached; DKMS has built for a newer kernel than the running one",
             "Not a fault. The kernel was upgraded since boot; reboot to load the "
             "module DKMS has already built. No rebuild is needed.")
+    elif bound and kmod.in_tree("uniwill-laptop"):
+        # The kernel's own driver knows this machine: nothing to build, and
+        # every future kernel ships it too.
+        add("uniwill-laptop bound", True, "driver attached, the kernel's own")
     elif bound:
         add("uniwill-laptop bound", True,
             "driver attached, but NOT DKMS-managed",
@@ -296,7 +301,9 @@ def diagnose(hw) -> list[dict]:
     else:
         add("uniwill-laptop bound", False, "not loaded",
             "The driver is not attached, so fans, temperatures, battery modes "
-            "and platform toggles are all unavailable.",
+            "and platform toggles are all unavailable. After a kernel update "
+            "installed offline, DKMS couldn't fetch the driver's source: "
+            "Repair builds it now.",
             repair=REPAIR_MODULE)
 
     # 2b. Is the EC accepting host control at all?

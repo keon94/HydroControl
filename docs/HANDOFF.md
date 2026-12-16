@@ -154,7 +154,9 @@ install/           make check / install / repair, per distribution
 tools/             standalone diagnostics; all of tools/*.py ships in the bundle
   diagnostics/     per-machine research records; nothing here ships
 tests/             machines/ · engine/ · ui/ · tools/ · install/  (see tests/README.md)
-uniwill-laptop/    patched kernel module — GPL-2.0-or-later, do NOT copy out
+patches/           what the kernel driver build adds to the stock source:
+                   the hook and one file per machine — GPL-2.0-or-later,
+                   do NOT copy out (docs/declarative-vendors.md)
 ```
 
 Probes are described in [`tools/README.md`](../tools/README.md). Scripts that write
@@ -180,9 +182,10 @@ lightness, and render the template before believing it.
 
 ## Licensing
 
-**MIT**, except `uniwill-laptop/`, which is **GPL-2.0-or-later** (derived from
-tuxedo-drivers). The boundary is one-way: MIT code may go into the GPL tree, but
-nothing comes out of `uniwill-laptop/` into `hydroc/` or `vendors/`.
+**MIT**, except `patches/`, which is **GPL-2.0-or-later** (compiled into the
+kernel's GPL `uniwill-laptop` driver). The boundary is one-way: MIT code may go
+into the GPL tree, but nothing comes out of `patches/` into `hydroc/`,
+`install/` or `vendors/`.
 `ite8291r3-ctl` and `acpi_call` are GPL-2.0. They are installed separately, not
 redistributed.
 
@@ -335,8 +338,9 @@ existing D-Bus object instead.
 the chin bar protocol was in tuxedo-drivers `ite_8291_lb.c`, the TDP latch was
 in tuxedo-drivers, the LPP protocol was in LibreLPP, and bleak's own source
 explained a reconnect failure that three rounds of guessing did not. Sources
-worth checking first: `uniwill-laptop/uniwill-acpi.c` (**our own vendored
-driver — read the headers**), `tuxedo-drivers`, `qc71_laptop`, OpenRGB, the
+worth checking first: the kernel's `drivers/platform/x86/uniwill/uniwill-acpi.c`
+at the running kernel's tag (**the driver we build — read the headers**),
+`tuxedo-drivers`, `qc71_laptop`, OpenRGB, the
 G1 DSDT in `tools/diagnostics/hydroc16_g1/dsdt.dsl`, and the Windows app's own
 config and strings (use `strings -el` — .NET stores UTF-16).
 

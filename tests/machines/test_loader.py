@@ -70,8 +70,10 @@ class Fixture(unittest.TestCase):
     """A temporary config/ with the real schemas and chassis file."""
 
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.dir)
+        # config/ inside a private root: patches/ is looked for beside it.
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        self.dir = os.path.join(self.root, "config")
         shutil.copytree(os.path.join(REAL, "schema"), os.path.join(self.dir, "schema"))
         shutil.copytree(os.path.join(REAL, "chassis"), os.path.join(self.dir, "chassis"))
         self.write("schema/brands/acme.yaml", BRAND_SCHEMA)
@@ -504,6 +506,118 @@ class Identify(Fixture):
         doc = family(v)
         found = loader.identify(self.load(doc), self.DMI, lambda c: {"project_id": 0x30})
         self.assertIsNotNone(found.variant.refused)
+
+
+class MachineFiles(Fixture):
+    """patches/brands/<brand>/<family>-<variant>.h, held to its variant."""
+
+    GOOD = """// SPDX-License-Identifier: GPL-2.0-or-later
+UNIWILL_MACHINE(acme_r1, "Acme Rocket 1",
+\tMATCH(DMI_MATCH(DMI_SYS_VENDOR, "Acme"),
+\t      DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Rocket 1")),
+\tUNIWILL_FEATURE_FN_LOCK | /* the Fn+Esc latch */
+\tUNIWILL_FEATURE_CPU_TEMP)
+"""
+
+    def machine(self, text=GOOD, name="rocket-r1.h"):
+        path = os.path.join(self.root, "patches", "brands", "acme", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+        return path
+
+    def test_the_file_and_its_flags_attach(self):
+        path = self.machine()
+        config = self.load()
+        v = config.variants["acme/rocket/r1"]
+        self.assertEqual(v.driver_file, path)
+        self.assertEqual(v.driver_flags, {"fn_lock", "cpu_temp"})
+        self.assertEqual(config.patches_dir, os.path.join(self.root, "patches"))
+
+    def test_without_a_file_the_stock_driver_is_relied_on(self):
+        v = self.load().variants["acme/rocket/r1"]
+        self.assertIsNone(v.driver_file)
+        self.assertIsNone(v.driver_flags)
+
+    def test_a_file_naming_no_variant(self):
+        self.machine(name="rocket-r2.h")
+        self.rejected(says="patches/brands/acme/rocket-r2.h: names no variant")
+
+    def test_a_chassis_without_a_driver(self):
+        path = os.path.join(self.dir, "chassis", "uniwill.yaml")
+        doc = loader.load_yaml(path)
+        del doc["driver"]
+        self.write("chassis/uniwill.yaml", doc)
+        self.machine()
+        self.rejected(says="chassis 'uniwill' declares no driver")
+
+    def test_text_besides_the_call(self):
+        self.machine(self.GOOD + "static int x;\n")
+        self.rejected(says="not exactly one UNIWILL_MACHINE")
+
+    def test_two_calls(self):
+        self.machine(self.GOOD + self.GOOD)
+        self.rejected(says="not exactly one UNIWILL_MACHINE")
+
+    def test_something_else_in_match(self):
+        self.machine(self.GOOD.replace('DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Rocket 1")',
+                                       'DMI_MATCH(DMI_PRODUCT_NAME, x)'))
+        self.rejected(says="MATCH(...) holds only")
+
+    def test_a_flag_without_the_prefix(self):
+        self.machine(self.GOOD.replace("UNIWILL_FEATURE_CPU_TEMP", "1 << 4"))
+        self.rejected(says="flags must be UNIWILL_FEATURE_*")
+
+    def test_a_flag_the_chassis_file_does_not_know(self):
+        self.machine(self.GOOD.replace("CPU_TEMP", "WARP_DRIVE"))
+        self.rejected(says="UNIWILL_FEATURE_WARP_DRIVE is not in the chassis")
+
+    def test_a_dmi_field_the_variant_does_not_match(self):
+        self.machine(self.GOOD.replace("DMI_SYS_VENDOR", "DMI_BOARD_NAME"))
+        self.rejected(says="matches DMI board_name, which the variant's match.dmi doesn't have")
+
+    def test_an_exact_match_the_variant_fails(self):
+        self.machine(self.GOOD.replace('"Rocket 1")', '"Rocket")'))
+        self.rejected(says="'Rocket 1', which is not 'Rocket'")
+
+    def test_a_substring_match_the_variant_fails(self):
+        self.machine(self.GOOD.replace('"Acme"', '"Acme Inc"'))
+        self.rejected(says="'Acme', which doesn't contain 'Acme Inc'")
+
+    def test_a_substring_match_binds(self):
+        self.machine(self.GOOD.replace('"Acme"', '"Acm"'))
+        self.load()
+
+    def test_rw_on_a_register_a_flag_writes(self):
+        regs = dict(VARIANT["registers"], fn={"addr": 0x074E, "access": "rw"})
+        self.machine()
+        self.rejected(family(variant(registers=regs)),
+                      says="registers/fn is rw, but 0x074E is written by the driver's fn_lock flag")
+
+    def test_rw_on_a_register_the_driver_always_writes(self):
+        regs = dict(VARIANT["registers"], ap={"addr": 0x0740, "length": 2, "access": "rw"})
+        self.machine()
+        self.rejected(family(variant(registers=regs)),
+                      says="registers/ap is rw, but 0x0741 is written by the driver, always")
+
+    def test_ro_on_a_driver_register_is_fine(self):
+        regs = dict(VARIANT["registers"], fn={"addr": 0x074E, "access": "ro"},
+                    ap={"addr": 0x0741, "access": "ro"})
+        self.machine()
+        self.load(family(variant(registers=regs)))
+
+    def test_rw_on_a_register_another_flag_writes_is_fine(self):
+        regs = dict(VARIANT["registers"], limit={"addr": 0x07B9, "access": "rw"})
+        self.machine()
+        self.load(family(variant(registers=regs)))
+
+    def test_rw_in_a_firmware_patch(self):
+        regs = dict(VARIANT["registers"], fn={"addr": 0x074E, "access": "ro"})
+        patch = {"firmwares": [{"ec": "1.02", "bios": "B2"}],
+                 "registers": {"fn": {"access": "rw"}}}
+        self.machine()
+        self.rejected(family(variant(registers=regs, patches=[patch])),
+                      says="patches/0 applied: registers/fn is rw")
 
 
 class Merge(unittest.TestCase):

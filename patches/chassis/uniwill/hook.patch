@@ -1,0 +1,13 @@
+--- a/uniwill-acpi.c
++++ b/uniwill-acpi.c
+@@ -2862,3 +2862,10 @@
+ 
++#define UNIWILL_EXTRA_DESCRIPTORS
++#include "machines.h"
++#undef UNIWILL_EXTRA_DESCRIPTORS
++
+ static const struct dmi_system_id uniwill_dmi_table[] __initconst = {
++#define UNIWILL_EXTRA_DMI
++#include "machines.h"
++#undef UNIWILL_EXTRA_DMI
+ 	{

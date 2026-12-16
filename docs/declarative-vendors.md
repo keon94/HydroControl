@@ -3,7 +3,10 @@
 **Status:** proposed 2026-12-15. Steps 1 to 3 of the migration (below) are
 done: the schemas, the loader, the data, `loader.detect()` and the G2's class
 exist. The engine doesn't use them yet, except that `hydroc/ec.py` now takes
-its transport from `vendors/chassis/uniwill/ec.py`.
+its transport from `vendors/chassis/uniwill/ec.py`. Step 3b, the kernel
+driver built from `patches/` (see [The kernel driver](#the-kernel-driver)),
+was added and done 2026-12-16; DKMS building it at kernel install is
+emulated in tests but not yet run as root on the G2.
 
 ## Why
 
@@ -45,6 +48,7 @@ sees none of it.
 | `config/` | Static data: identification, firmware versions, register addresses and access, mode values, defaults, UI text | Anything Python: no module paths, no class names, no steps |
 | A variant class in `vendors/brands/` | All runtime logic for one model: the order of steps, waits, read-backs, safety checks, quirks | Addresses or values. It asks for registers by name |
 | `vendors/chassis/`, `vendors/generic/` | Transports and procedures shared by more than one model, used by the variant classes (composition, not inheritance) | Anything about one model |
+| `patches/` | The kernel driver's additions, as C the driver compiles: one hook per chassis, one machine entry per variant. GPL-2.0-or-later | Anything HydroControl's Python reads at runtime, except the flags the loader checks |
 | The engine in `hydroc/` | When to act (UI, boot restore, resume, Performance button), saving settings, reporting, operating-system checks, generic concepts such as presets and the fan-curve editor | Any knowledge of registers, chassis, brands or models. It imports only `vendors.protocols` and `vendors.loader` |
 
 ## Layout
@@ -81,6 +85,15 @@ config/
     README.md               what these files control, and the warning
     eluktronics/
       hydroc-16.yaml
+
+patches/                    GPL-2.0-or-later: compiled into the kernel driver
+  chassis/
+    uniwill/
+      hook.patch            two #include points in the stock uniwill-acpi.c
+      machines.h            what UNIWILL_MACHINE(...) expands to at each
+  brands/
+    eluktronics/
+      hydroc-16-g2.h        one UNIWILL_MACHINE(...): DMI match and flags
 ```
 
 Packages may use each other: a brand's class composes a chassis transport
@@ -509,6 +522,96 @@ with their own allow-list, as `tmp/` probes do now, and `hydroc/ec.py`
 stays as a thin re-export for the scripts that import it until the
 migration ends.
 
+## The kernel driver
+
+The kernel ships a driver for the chassis (`uniwill-laptop`), but it doesn't
+know every machine on it: the stock 7.3.8 driver has no HYDROC-16 entry.
+HydroControl doesn't carry a copy of the driver. It carries only what the
+driver lacks, and builds the stock source plus those additions for each
+kernel.
+
+**Declared at the chassis level.** `config/chassis/uniwill.yaml` has a
+`driver:` block: the module's name, where its source is (a git repository
+and the path in it), and which registers the driver writes for each of its
+feature flags, and always. The source is fetched at the tag of the kernel
+being built (`v7.3.8` for `7.3.8-300.fc45.x86_64`), never a pinned ref: the
+driver uses kernel-internal APIs, and source from another kernel may not
+build.
+
+**Additions are C in `patches/`.** The stock DMI table is a `static` array,
+so nothing outside the file can add to it, and the driver has no API to
+register a machine. So:
+
+- `patches/chassis/<chassis>/hook.patch` adds two `#include "machines.h"`
+  lines to the driver: one before the DMI table, one inside it. It anchors
+  on the line that opens the table; if upstream changes that line the build
+  fails loudly.
+- `patches/chassis/<chassis>/machines.h` defines `UNIWILL_MACHINE(id, name,
+  MATCH(...), flags)` twice: as a feature descriptor at the first include,
+  and as a DMI entry at the second.
+- `patches/brands/<brand>/<family>-<variant>.h`, named from the variant key,
+  holds exactly one `UNIWILL_MACHINE(...)` call, using only the driver's
+  own `UNIWILL_FEATURE_*` and `DMI_*` names. It's a `.h` because only code
+  included into `uniwill-acpi.c` can reach its `static` table.
+- The build includes only the detected variant's file, so a broken file of
+  another brand can't break it.
+
+A variant without a brand file relies on the stock driver, if the stock
+driver knows it. A flag in a brand file is a claim that the driver may
+touch those registers on this machine, so it needs the same evidence as an
+`rw` register. Each brand file is the patch to send upstream; once the
+stock driver matches the machine, the file is deleted and nothing is
+built.
+
+**Built by DKMS at kernel-install time.** `make install` reads the config,
+detects the variant once, and installs a DKMS package holding the hook,
+`machines.h`, and a `machines.list.h` that includes the variant's file. On
+each kernel install, `40-dkms.install` runs before `50-dracut.install`; the
+package's `PRE_BUILD` fetches the stock source for the kernel being built
+(`$kernelver`, not the running one), applies the hook, and DKMS builds and
+signs the module. The module isn't needed in the initramfs. When the fetch
+fails (an offline kernel update), the build fails, the stock module loads,
+and doesn't bind the machine; `make repair` builds it later. Nothing is
+compiled when HydroControl starts.
+
+**What's left out of the config comes from the driver.** A capability
+resolves in this order:
+
+1. The variant's class declares it, and implements it from YAML registers.
+2. Otherwise the chassis's driver adapter (`vendors/chassis/uniwill/driver.py`,
+   the only code that knows the driver's sysfs names) provides it, if the
+   driver exposes it. The driver creates a sysfs file only for the
+   features its flags claim, so the files say what it has.
+3. Otherwise the machine doesn't have it.
+
+The uniwill adapter offers `toggles` (the platform attributes), `charge_modes`
+(`charge_types`), `charge_limit` (`charge_control_end_threshold`) and
+`sensors` (the hwmon temperatures and fans). It writes through sysfs, never
+to the EC, so the driver's cache and resume restore stay right. Its answers
+are live: binding the driver later makes them appear without a restart.
+
+`machine.source(capability)` says which: `"config"`, `"driver"`, or None.
+When the chassis declares a driver and it isn't bound, the capabilities it
+could provide report `machine.unavailable(capability)`, "needs the
+uniwill-laptop driver, which isn't bound", rather than vanishing.
+
+**The flags are a kernel's vocabulary.** Upstream renamed and added
+`UNIWILL_FEATURE_*` flags across releases: 7.0 and 7.1 lack the sensor,
+fan and battery flags, and 7.2 lacks `AC_AUTO_BOOT`. The chassis file's
+`writes` map and the G2's machine file are written against 7.3, so on an
+older kernel the build fails loudly rather than guessing. `tools/
+driver_check.py <tag>` fetches a release and checks the hook, the `writes`
+map and every machine file against it (`--build` also compiles them): run it
+against each new stable tag, and before a release.
+
+**Defining a register means owning it.** The driver keeps its own copy of
+the registers it writes and puts them back after every resume, from its
+cache or its own record. A write from HydroControl to one of them lasts
+until the next suspend. So the loader refuses a variant whose YAML marks
+`rw` a register its brand file's flags (or the driver, always) write. To
+take a feature over from the driver, drop its flag in the brand file, then
+define its registers. Read-only overlap is allowed.
+
 ## The engine
 
 ```python
@@ -588,6 +691,10 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    today's guard by model and the G1's helpers, for step 4 and step 5 to
    remove. `loader.detect()` also landed here (identify, resolve firmware,
    check the classes, build one), so step 4 only has to call it.
+3b. The kernel driver from `patches/` (see above): the chassis `driver:`
+   block, the patches tree, the brand-file checks in the loader, the
+   driver adapter and capability fallback, and DKMS building the stock
+   source plus the patches. `uniwill-laptop/` goes.
 4. The engine switches to `loader.detect()` and `MachineProtocol`; the G1 is
    refused. `model.py`, `model.allows` and `ec_writable` go.
 5. Remove the G1's runtime code and its tests: the G1 mode sequence, the

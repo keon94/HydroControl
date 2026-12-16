@@ -70,6 +70,23 @@ class ModuleFileTest(unittest.TestCase):
         self.assertTrue(kmod.module_tree().endswith(kmod.running_kernel()))
 
 
+class InTreeTest(unittest.TestCase):
+    """The kernel's own module, or DKMS's / a hand-built one."""
+
+    def where(self, path):
+        with mock.patch.object(kmod, "module_file", return_value=path):
+            return kmod.in_tree("uniwill-laptop")
+
+    def test_paths(self):
+        tree = kmod.module_tree()
+        self.assertTrue(self.where(
+            f"{tree}/kernel/drivers/platform/x86/uniwill/uniwill-laptop.ko.xz"))
+        self.assertFalse(self.where(f"{tree}/extra/uniwill-laptop.ko.xz"))
+        self.assertFalse(self.where(f"{tree}/updates/dkms/uniwill-laptop.ko.xz"))
+        self.assertFalse(self.where(f"{tree}/kernelish/uniwill-laptop.ko"))
+        self.assertFalse(self.where(None))
+
+
 class CliExitCodeTest(unittest.TestCase):
     """For shell callers of `-m hydroc.kmod`: 0 safe, non-zero refuse."""
 

@@ -309,7 +309,7 @@ def privileged_root(here: str | None = None) -> tuple[str | None, str]:
     checkout. Anything able to edit the checkout could change what ran, and
     the user then approved it in a genuine password dialog. Only a tree in
     which the Makefile, the installer package, hydroc, vendors, config and the
-    driver source are all root's alone is offered to pkexec: this checkout if it is
+    driver patches (built into the kernel module) are all root's alone is offered to pkexec: this checkout if it is
     one, else INSTALL_ROOT.
     """
     here = here or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -317,7 +317,7 @@ def privileged_root(here: str | None = None) -> tuple[str | None, str]:
         if (trust.root_only(os.path.join(root, "Makefile"))
                 and all(trust.tree_root_only(os.path.join(root, d))
                         for d in ("hydroc", "install", "vendors", "config",
-                                  "uniwill-laptop"))):
+                                  "patches"))):
             return root, ""
     return None, (f"Refusing to ask for root: {here} can be changed without root, "
                   f"and no root-owned copy was found at {INSTALL_ROOT}. Run "

@@ -17,3 +17,37 @@ ec:
 
 identity:
   project_id: 0x0740                  # read-only, one byte per model
+
+# The kernel driver for the chassis. The stock source is built for each
+# kernel with this machine's file from patches/ (docs/declarative-vendors.md,
+# "The kernel driver"). Anything a variant leaves out of its registers comes
+# from the driver, where the driver has it.
+driver:
+  module: uniwill-laptop
+  source:
+    git: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+    path: drivers/platform/x86/uniwill
+    files: [Makefile, uniwill-acpi.c, uniwill-wmi.c, uniwill-wmi.h]
+    ref: kernel                       # the tag of the kernel being built
+  config: CONFIG_UNIWILL_LAPTOP       # what the source's Makefile builds the module under
+  # What the driver writes, read off uniwill-acpi.c at v7.3.8: on every
+  # machine it binds, and for each feature flag a brand file may claim.
+  # Read-only features write nothing. A variant may not mark these rw.
+  writes:
+    always: [0x0741]                  # bit 0 on load, cleared at shutdown
+    features:
+      fn_lock: [0x074E]
+      super_key: [0x0767]
+      touchpad_toggle: [0x07A6]
+      lightbar: [0x0748, 0x0749, 0x074A, 0x074B, 0x07E2, 0x07E3, 0x07E4, 0x07E5]
+      battery_charge_limit: [0x07B9]
+      battery_charge_modes: [0x07A6]
+      cpu_temp: []
+      gpu_temp: []
+      primary_fan: []
+      secondary_fan: []
+      nvidia_ctgp_control: [0x0743, 0x0744, 0x0745, 0x0746]
+      usb_c_power_priority: [0x07CC]
+      keyboard_backlight: [0x0767, 0x0769, 0x076A, 0x076B, 0x0782, 0x078C]
+      ac_auto_boot: [0x0726]
+      usb_powershare: [0x0767]

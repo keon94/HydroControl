@@ -13,7 +13,20 @@ only capabilities:
 Each capability is a set of methods. A class lists the capabilities it has
 in CAPABILITIES and overrides exactly their methods; check_class() holds it
 to that both ways, so a capability can't be claimed and not built, or built
-and not claimed. Anything not overridden raises Unsupported.
+and not claimed.
+
+A capability the class leaves out falls back to the chassis's kernel driver,
+when the chassis declares one (docs/declarative-vendors.md, "The kernel
+driver"): VariantData.driver is its DriverAdapter, and the methods the class
+doesn't override ask it. So, in order:
+
+  1. the class has it (from config/): source(cap) == "config"
+  2. else the driver offers it now:   source(cap) == "driver"
+  3. else it's unsupported:           source(cap) is None, and
+                                       unavailable(cap) says why
+
+The driver's answer is live: it changes when the driver is bound or not,
+so ask supports() when it matters, not once at startup.
 
 Classes register with @variant("<brand>/<family>/<variant>"), the key the
 loader builds from the YAML, and the loader checks that every variant with a
@@ -22,7 +35,7 @@ base_firmware has a class and every class has a variant.
 
 from __future__ import annotations
 
-from abc import ABC
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -52,6 +65,7 @@ class VariantData:
     chassis: Mapping = field(repr=False)     # config/chassis/<chassis>.yaml
     data: Mapping = field(repr=False)        # the variant, patch applied
     firmware: FirmwareStatus = FirmwareStatus("unverified", None)
+    driver: "DriverAdapter | None" = None    # None: the chassis declares no driver
 
 
 # -- what capabilities return --------------------------------------------------
@@ -79,33 +93,45 @@ class GpuModes:
     igpu_vendor: str | None = None   # None: GPUs are found by PCI address
 
 
+@dataclass(frozen=True)
+class Toggle:
+    id: str
+    label: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class ChargeMode:
+    id: str
+    label: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class Reading:
+    id: str                          # cpu_temp, gpu_temp, fan1, fan2
+    label: str
+    unit: str                        # "°C" or "RPM"
+    value: float | None              # None: unreadable, which is not zero
+
+
 # Each capability, and the methods a class must override to have it.
 CAPABILITY_METHODS: dict[str, tuple[str, ...]] = {
     "modes": ("modes", "current_mode", "apply_mode"),
     "gpu_mode": ("gpu_modes", "current_gpu_mode", "set_gpu_mode"),
+    "toggles": ("toggles", "toggle", "set_toggle"),
+    "charge_modes": ("charge_modes", "current_charge_mode", "set_charge_mode"),
+    "charge_limit": ("charge_limit", "set_charge_limit"),
+    "sensors": ("sensors",),
 }
 
 
-class MachineProtocol(ABC):
-    CAPABILITIES: frozenset[str] = frozenset()
-    KEY: str = ""                    # set by @variant
-
-    def __init__(self, data: VariantData):
-        self.data = data
-
-    @property
-    def name(self) -> str:
-        return self.data.name
-
-    @property
-    def firmware(self) -> FirmwareStatus:
-        return self.data.firmware
-
-    def supports(self, capability: str) -> bool:
-        return capability in self.CAPABILITIES
+class _Capabilities:
+    """The capability methods, each unsupported until overridden. Shared by
+    the machine classes and the driver adapters, so both have one shape."""
 
     def _unsupported(self, capability: str):
-        return Unsupported(f"{self.name} has no {capability} capability")
+        raise NotImplementedError
 
     # -- modes: the machine's own performance modes ---------------------------
 
@@ -137,6 +163,129 @@ class MachineProtocol(ABC):
         Operating-system checks (a desktop pinned to one GPU) are the
         engine's, and come before this."""
         raise self._unsupported("gpu_mode")
+
+    # -- toggles: on/off keyboard and power settings --------------------------
+
+    def toggles(self) -> list[Toggle]:
+        """The toggles this machine has now."""
+        raise self._unsupported("toggles")
+
+    def toggle(self, toggle: str) -> bool | None:
+        """On or off, or None if it can't be read."""
+        raise self._unsupported("toggles")
+
+    def set_toggle(self, toggle: str, on: bool) -> None:
+        """Set it and read it back. MachineError if refused or not held."""
+        raise self._unsupported("toggles")
+
+    # -- charge_modes: how the battery charges --------------------------------
+
+    def charge_modes(self) -> list[ChargeMode]:
+        raise self._unsupported("charge_modes")
+
+    def current_charge_mode(self) -> str | None:
+        raise self._unsupported("charge_modes")
+
+    def set_charge_mode(self, mode: str) -> None:
+        raise self._unsupported("charge_modes")
+
+    # -- charge_limit: the percentage charging stops at -----------------------
+
+    def charge_limit(self) -> int | None:
+        raise self._unsupported("charge_limit")
+
+    def set_charge_limit(self, percent: int) -> None:
+        raise self._unsupported("charge_limit")
+
+    # -- sensors: temperatures and fan speeds, read-only ----------------------
+
+    def sensors(self) -> list[Reading]:
+        raise self._unsupported("sensors")
+
+
+class DriverAdapter(_Capabilities, ABC):
+    """A chassis's kernel driver, as the capabilities it offers through
+    sysfs. Built by the loader for a chassis that declares `driver:`."""
+
+    def __init__(self, module: str):
+        self.module = module
+
+    @abstractmethod
+    def bound(self) -> bool:
+        """The driver is loaded and bound to this machine."""
+
+    @abstractmethod
+    def offers(self, capability: str) -> bool:
+        """The driver has `capability` on this machine now."""
+
+    def why_not(self, capability: str) -> str:
+        if not self.bound():
+            return (f"needs the {self.module} driver, which isn't bound "
+                    f"(`make repair` rebuilds it)")
+        return f"the {self.module} driver doesn't offer {capability} on this machine"
+
+    def _unsupported(self, capability: str):
+        return Unsupported(self.why_not(capability))
+
+
+class MachineProtocol(_Capabilities, ABC):
+    CAPABILITIES: frozenset[str] = frozenset()
+    KEY: str = ""                    # set by @variant
+
+    def __init__(self, data: VariantData):
+        self.data = data
+
+    @property
+    def name(self) -> str:
+        return self.data.name
+
+    @property
+    def firmware(self) -> FirmwareStatus:
+        return self.data.firmware
+
+    def supports(self, capability: str) -> bool:
+        return self.source(capability) is not None
+
+    def source(self, capability: str) -> str | None:
+        """Where `capability` comes from: "config" (this class), "driver"
+        (the kernel driver, for what the class leaves out), or None."""
+        if capability in self.CAPABILITIES:
+            return "config"
+        d = self.data.driver
+        if d is not None and capability in CAPABILITY_METHODS and d.offers(capability):
+            return "driver"
+        return None
+
+    def unavailable(self, capability: str) -> str | None:
+        """Why `capability` is unsupported, for people; None if it isn't."""
+        if self.supports(capability):
+            return None
+        d = self.data.driver
+        if d is not None and capability in CAPABILITY_METHODS:
+            return d.why_not(capability)
+        return f"{self.name} has no {capability} capability"
+
+    def _unsupported(self, capability: str):
+        why = self.unavailable(capability) or f"{capability} is supported"
+        return Unsupported(why if self.data.driver is None
+                           else f"{self.name}, {capability}: {why}")
+
+
+def _from_driver(capability: str, name: str):
+    """MachineProtocol's `name`: the driver's, while it offers the capability."""
+    def method(self, *args, **kwargs):
+        if self.source(capability) == "driver":
+            return getattr(self.data.driver, name)(*args, **kwargs)
+        raise self._unsupported(capability)
+    method.__name__ = method.__qualname__ = name
+    method.__doc__ = getattr(_Capabilities, name).__doc__
+    return method
+
+
+for _cap, _names in CAPABILITY_METHODS.items():
+    for _name in _names:
+        setattr(MachineProtocol, _name, _from_driver(_cap, _name))
+del _cap, _names, _name
 
 
 # -- the registry --------------------------------------------------------------

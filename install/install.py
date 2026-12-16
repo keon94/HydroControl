@@ -5,8 +5,8 @@
     make install    full install (as root; the Makefile asks for sudo)
     make repair     fix what doctor finds broken -- see repair.py
 
-Installs the patched uniwill-laptop kernel module through DKMS, loads it and
-acpi_call at boot, the systemd units that re-apply EC settings after every
+Installs the kernel driver through DKMS when this machine needs one the stock
+driver lacks (driver_package.py), loads it and acpi_call at boot, the systemd units that re-apply EC settings after every
 power cycle, and the desktop app. What a distribution calls things comes
 from its Platform (platform.py), chosen here from /etc/os-release.
 """
@@ -14,6 +14,7 @@ from its Platform (platform.py), chosen here from /etc/os-release.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import glob
 import importlib
 import os
@@ -37,8 +38,6 @@ PLATFORMS = ("arch", "fedora", "opensuse")
 
 DMI = "/sys/class/dmi/id"
 DKMS_NAME = "uniwill-laptop"
-MODULE_SRC = ("uniwill-acpi.c", "uniwill-wmi.c", "uniwill-wmi.h", "Makefile",
-              "dkms.conf")
 SYSTEMD = "/etc/systemd/system"
 MODULES_LOAD = "/etc/modules-load.d"
 
@@ -185,11 +184,14 @@ def check_prerequisites(plat: Platform) -> dict:
     else:
         bad("python >= 3.10")
         needs.append("python")
-    if have("dkms"):
-        ok("dkms")
-    else:
-        warn("dkms not found — the module will be built by hand, and must be\n"
-             "       rebuilt after every kernel update (make repair)")
+    # DKMS builds the driver when a kernel is installed, before the initramfs;
+    # there is no hand-built fallback to go stale. patch applies the hook.
+    for tool in ("dkms", "patch"):
+        if have(tool):
+            ok(tool)
+        else:
+            bad(tool)
+            needs.append(tool)
 
     # Installed, not merely loaded: an insmod'd acpi_call is gone after a
     # reboot, and the boot-time units need it back without anyone typing.
@@ -255,28 +257,35 @@ def require_root() -> None:
 
 
 # ── 3. kernel module ─────────────────────────────────────────────────────────
-# DKMS is strongly preferred: without it the module must be rebuilt by hand
-# after every kernel update, and the failure is silent -- it presents as
-# "hwmon is down", not "your module was rejected on vermagic".
+# The stock driver plus this machine's file in patches/, built by DKMS for
+# every kernel (driver_package.py; docs/declarative-vendors.md, "The kernel
+# driver"). Nothing is built when the stock driver already knows the machine.
 
-def dkms_version(src: str = os.path.join(DIR, "uniwill-laptop")) -> str:
-    """PACKAGE_VERSION from dkms.conf -- one source of truth, two copies drift."""
+def driver_package():
+    """This machine's DKMS package, or None when the stock driver is all it
+    needs (no machine file in patches/, or no variant matched)."""
+    from vendors import loader
+    from . import driver_package as dp
     try:
-        with open(os.path.join(src, "dkms.conf")) as fh:
-            m = re.search(r'^PACKAGE_VERSION="(.*)"$', fh.read(), re.M)
+        config = loader.load()
+    except loader.ConfigError as e:
+        raise Abort(f"the machine data in config/ is broken:\n{e}") from None
+    v = loader.detect().variant
+    if v is None or v.driver_file is None:
+        return None
+    return dp.build(v, config.chassis[v.chassis], v.chassis, config.patches_dir)
+
+
+def stock_binds(module: str = DKMS_NAME, dmi_dir: str = DMI) -> bool:
+    """Does the module modprobe would load now match this machine's DMI?
+    Asked once ours is removed, so it is the kernel's own."""
+    try:
+        with open(os.path.join(dmi_dir, "modalias")) as fh:
+            modalias = fh.read().strip()
     except OSError:
-        m = None
-    if not m or not m.group(1):
-        raise Abort("no PACKAGE_VERSION in uniwill-laptop/dkms.conf")
-    ver = m.group(1)
-    # Arch's pacman DKMS hook recovers name and version from
-    # /usr/src/<name>-<version> by splitting at the LAST hyphen.
-    # "1.0-hydroc16" made it register a second module, "uniwill-laptop-1.0"
-    # version "hydroc16", on the next kernel upgrade.
-    if "-" in ver:
-        raise Abort(f"dkms.conf PACKAGE_VERSION {ver!r} contains a hyphen; the\n"
-                    "       pacman DKMS hook would misread the module name. Use dots.")
-    return ver
+        return False
+    aliases = run(["modinfo", "-F", "alias", module]).stdout.split()
+    return any(fnmatch.fnmatchcase(modalias, a) for a in aliases if a.startswith("dmi"))
 
 
 def purge_manual_installs() -> None:
@@ -305,41 +314,41 @@ def dkms_registrations(status: str) -> list[tuple[str, str]]:
     return sorted(out)
 
 
-def install_module_dkms(ver: str) -> None:
-    step("Installing kernel module via DKMS")
-    kernel = os.uname().release
-
-    # Drop every previous registration, this version included (reinstalls).
+def remove_registrations() -> None:
+    """Every previous registration and its source, this version's included:
+    DKMS then puts the kernel's own module back."""
     for name, old in dkms_registrations(run(["dkms", "status"]).stdout):
         if run(["dkms", "remove", "-m", name, "-v", old, "--all"]).returncode == 0:
             warn(f"removed previous DKMS registration {name}/{old}")
-    # Their sources too. Left in /usr/src, the hook re-registers them on the
-    # next kernel upgrade -- that is how the misnamed module came back.
+    # Left in /usr/src, the pacman hook re-registers them on the next kernel
+    # upgrade -- that is how the misnamed module came back.
     for old in glob.glob(f"/usr/src/{DKMS_NAME}-*"):
         if os.path.isdir(old):
             shutil.rmtree(old)
             warn(f"removed old DKMS source {old}")
     purge_manual_installs()
 
-    dst = f"/usr/src/{DKMS_NAME}-{ver}"
-    os.makedirs(dst, exist_ok=True)
-    for f in MODULE_SRC:
-        shutil.copy2(os.path.join(DIR, "uniwill-laptop", f), dst)
-    ok(f"sources staged in {dst}")
 
-    r = run(["dkms", "add", "-m", DKMS_NAME, "-v", ver])
+def install_package(pkg) -> None:
+    from . import driver_package as dp
+    dst = dp.stage(pkg)
+    ok(f"{pkg.machine} staged in {dst}")
+    r = run(["dkms", "add", "-m", pkg.module, "-v", pkg.version])
     if r.returncode != 0:
         print(tail(r.stdout + r.stderr))
         raise Abort("DKMS add failed — output above")
 
     # Every installed kernel with headers, not only the running one: otherwise
     # LTS and alternate kernels have no module until a hook next runs for them.
+    # Each build fetches the stock source at its own kernel's tag.
+    kernel = os.uname().release
     for kbuild in sorted(glob.glob("/lib/modules/*/build")):
         if not os.path.isdir(kbuild):
             continue
         kver = kbuild.split("/")[3]
-        b = run(["dkms", "build", "-m", DKMS_NAME, "-v", ver, "-k", kver])
-        i = (run(["dkms", "install", "-m", DKMS_NAME, "-v", ver, "-k", kver, "--force"])
+        b = run(["dkms", "build", "-m", pkg.module, "-v", pkg.version, "-k", kver])
+        i = (run(["dkms", "install", "-m", pkg.module, "-v", pkg.version, "-k", kver,
+                  "--force"])
              if b.returncode == 0 else None)
         if i is not None and i.returncode == 0:
             ok(f"built and installed for {kver}")
@@ -348,38 +357,22 @@ def install_module_dkms(ver: str) -> None:
             raise Abort("DKMS build for the running kernel failed — output above")
         else:
             warn(f"DKMS build for {kver} failed (not the running kernel; continuing)")
-    ok("will rebuild automatically on every kernel update")
-
-
-def install_module_manual() -> None:
-    kernel = os.uname().release
-    warn("dkms not found — falling back to a manual build")
-    warn("the module will need rebuilding after each kernel update:  make repair")
-    step(f"Building uniwill-laptop for {kernel}")
-    src = os.path.join(DIR, "uniwill-laptop")
-    run(["make", "clean"], cwd=src)
-    r = run(["make"], cwd=src)
-    if r.returncode != 0:
-        print(tail(r.stdout + r.stderr))
-        raise Abort("module build failed — run 'make' in uniwill-laptop/ to see why")
-    built = next((line.split()[1] for line in
-                  run(["modinfo", os.path.join(src, "uniwill-laptop.ko")]).stdout.splitlines()
-                  if line.startswith("vermagic:")), "?")
-    if built != kernel:
-        raise Abort(f"built for {built} but running {kernel}")
-    ok(f"built, vermagic {built}")
-    purge_manual_installs()
-    run(["make", "-C", f"/lib/modules/{kernel}/build", f"M={src}", "modules_install"])
-    run(["depmod", "-a"])
-    ok(f"installed to /lib/modules/{kernel}/updates/")
+    ok("DKMS rebuilds it whenever a kernel is installed")
 
 
 def install_module() -> None:
-    ver = dkms_version()
-    if have("dkms"):
-        install_module_dkms(ver)
+    step("Installing the kernel driver")
+    if not have("dkms"):
+        raise Abort("dkms is needed to build the driver (make check lists it)")
+    pkg = driver_package()
+    remove_registrations()
+    if pkg is None:
+        ok(f"no machine file in patches/ for this machine: the kernel's own {DKMS_NAME}")
+    elif stock_binds(pkg.module):
+        ok(f"the kernel's own {pkg.module} already knows this machine; nothing to build")
+        warn(f"{pkg.machine} is upstream now, and can be deleted")
     else:
-        install_module_manual()
+        install_package(pkg)
 
     # Never unload without a file to load back -- see hydroc/kmod.py. A kernel
     # upgrade since boot removes the running kernel's module tree, and the

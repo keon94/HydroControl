@@ -28,6 +28,91 @@ $defs:
     additionalProperties: false
     required: [name, description, ec, identity]
     properties:
+      driver:
+        description: >
+          The chassis's kernel driver: built from the stock source for each
+          kernel, with the detected variant's file from patches/ added.
+          Left out, the chassis has no driver and every capability comes
+          from config/.
+        type: object
+        additionalProperties: false
+        required: [module, source, config, writes]
+        properties:
+          module:
+            description: The kernel module's name, as modprobe and DKMS know it.
+            type: string
+            pattern: "^[a-z0-9_-]+$"
+          source:
+            description: Where the stock driver source is fetched from.
+            type: object
+            additionalProperties: false
+            required: [git, path, files, ref]
+            properties:
+              git:
+                description: >
+                  The git repository holding the kernel source, as an https
+                  URL served by cgit (files are fetched from its plain/ view).
+                type: string
+                pattern: "^https://"
+              path:
+                description: The driver's directory in the repository.
+                type: string
+                pattern: "^[A-Za-z0-9_./-]+$"
+              files:
+                description: The files to fetch from that directory, the Makefile included.
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  description: One file name, without a directory.
+                  type: string
+                  pattern: "^[A-Za-z0-9_.-]+$"
+              ref:
+                description: >
+                  Which revision. Only `kernel`: the tag of the kernel being
+                  built (v7.3.8 for 7.3.8-300.fc45.x86_64), because the
+                  driver uses kernel-internal APIs and source from another
+                  kernel may not build.
+                enum: [kernel]
+          config:
+            description: The Kconfig symbol the source's Makefile builds the module under; set to m.
+            type: string
+            pattern: "^CONFIG_[A-Z0-9_]+$"
+          writes:
+            description: >
+              The EC registers the driver writes, read off its source. A
+              variant whose patches/ file claims a feature may not mark that
+              feature's registers rw, nor any of `always`.
+            type: object
+            additionalProperties: false
+            required: [always, features]
+            properties:
+              always:
+                description: Registers written on every machine the driver binds, whatever its flags.
+                type: array
+                uniqueItems: true
+                items:
+                  description: One register address.
+                  type: integer
+                  minimum: 0
+                  maximum: 65535
+              features:
+                description: >
+                  Each feature flag a patches/ file may claim, by its name in
+                  the driver less the UNIWILL_FEATURE_ prefix, lower case,
+                  and the registers it writes. A flag not listed is refused.
+                type: object
+                minProperties: 1
+                propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+                additionalProperties:
+                  description: The registers this feature writes; empty for a read-only one.
+                  type: array
+                  uniqueItems: true
+                  items:
+                    description: One register address.
+                    type: integer
+                    minimum: 0
+                    maximum: 65535
       name:
         description: The chassis's name, for people.
         type: string

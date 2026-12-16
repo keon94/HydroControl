@@ -45,7 +45,7 @@ Five independent paths reach this hardware. They do not overlap.
 
 | Layer | Reaches | Mechanism |
 |---|---|---|
-| `uniwill-laptop` sysfs | platform toggles, hwmon, battery | patched in-tree module (local DMI entry) |
+| `uniwill-laptop` sysfs | platform toggles, hwmon, battery | the stock driver, built by DKMS with this machine's entry from `patches/` |
 | ACPI `ECRR`/`ECRW` | the entire EC address space | `acpi_call`, MMIO (G1 `0xFE410000`, G2 `0xFED50000`) |
 | UEFI variables | the GPU mode | efivarfs; applied by the BIOS at the next boot (`hydroc/gpumode.py`) |
 | hidraw feature reports | chin bar | `HIDIOCSFEATURE(9)`, 8-byte packets |
@@ -729,8 +729,8 @@ Much of this came from reading published work before probing. Each source is
 credited where it is used:
 
 - **tuxedo-drivers** (TUXEDO Computers): the TDP latch, the chin bar protocol
-  (`ite_8291_lb.c`) and the charging-profile mapping. `uniwill-laptop/` derives
-  from it and stays GPL.
+  (`ite_8291_lb.c`) and the charging-profile mapping. The kernel's
+  `uniwill-laptop` driver, which we build with `patches/`, derives from it.
 - **OpenRGB** MR 3166: the ITE 8233 chin bar packets (§3.3).
 - **[LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP)** (MIT, Copyright
   (c) 2024 sra): the LPP dock's frames, UUIDs and pump encoding (§3.5).

@@ -19,7 +19,7 @@ class OpenSUSE(Platform):
     tested = False
 
     PACKAGES = {
-        "gcc": "gcc", "make": "make", "dkms": "dkms",
+        "gcc": "gcc", "make": "make", "dkms": "dkms", "patch": "patch",
         "python": "python3", "pipx": "python3-pipx",
         "gtk4": "typelib-1_0-Gtk-4_0", "webkit": "typelib-1_0-WebKit-6_0",
         "gobject": "python3-gobject",

@@ -6,8 +6,10 @@ One implementation, three callers: `make repair` in a terminal, the daemon's
 window through pkexec when it does not. Each check doctor fails names the
 repair that fixes it (hydroc/cli.py, REPAIR_*):
 
-    module    rebuild and reinstall uniwill-laptop -- the usual cause of
-              everything going quiet after a kernel update
+    module    rebuild and reinstall uniwill-laptop (the stock source for the
+              running kernel, plus this machine's file in patches/). The
+              usual cause of everything going quiet after a kernel update:
+              one installed offline, so DKMS couldn't fetch the source
     modprobe  acpi_call is installed, just not loaded
     reload    the driver is bound but the EC is not listening (0x0741 bit 0
               clear); unloading and loading it re-arms host control
@@ -52,7 +54,7 @@ def check_build_tools(plat: Platform) -> None:
     needs = []
     if not os.path.isdir(f"/lib/modules/{kernel}/build"):
         needs.append("headers")
-    needs += [t for t in ("gcc", "make") if not install.have(t)]
+    needs += [t for t in ("gcc", "make", "dkms", "patch") if not install.have(t)]
     if needs:
         for n in needs:
             bad(plat.package(n, kernel))

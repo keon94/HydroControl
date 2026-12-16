@@ -30,7 +30,7 @@ PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # What install.py may find missing. Keys, not package names: each Platform
 # maps them to its own names.
-NEEDS = ("headers", "gcc", "make", "dkms", "python", "pipx",
+NEEDS = ("headers", "gcc", "make", "dkms", "patch", "python", "pipx",
          "gtk4", "webkit", "gobject")
 
 ACPI_CALL_GIT = "https://github.com/nix-community/acpi_call.git"
@@ -131,7 +131,7 @@ class Platform:
         """The package that provides `need` (one of NEEDS)."""
         return {
             "headers": f"kernel headers for {kernel}",
-            "gcc": "gcc", "make": "make", "dkms": "dkms",
+            "gcc": "gcc", "make": "make", "dkms": "dkms", "patch": "patch",
             "python": "python3", "pipx": "pipx", "gtk4": "GTK 4",
             "webkit": "WebKitGTK 6.0", "gobject": "PyGObject",
         }[need]

@@ -32,10 +32,11 @@ import sys
 # problem and are deliberately not checked here.
 OWN_PACKAGES = ("hydroc", "install", "vendors")
 
-# The installer copies these out of the bundle to build the module. make-bundle.sh
-# skips missing ones without complaint, so assert them explicitly.
-REQUIRED_MODULE_SRC = ("uniwill-acpi.c", "uniwill-wmi.c", "uniwill-wmi.h",
-                       "Makefile", "dkms.conf")
+# The installer packages these for DKMS (install/driver_package.py), which
+# fetches the driver source itself; assert them explicitly.
+REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
+                         "patches/chassis/uniwill/machines.h",
+                         "patches/LICENSE", "install/dkms_prepare.py")
 
 failures: list[str] = []
 
@@ -179,12 +180,11 @@ def check_installer(bundle: str) -> None:
     else:
         ok("install package imports")
 
-    for f in REQUIRED_MODULE_SRC:
-        if not os.path.isfile(os.path.join(bundle, "uniwill-laptop", f)):
-            fail("kernel module source", f"uniwill-laptop/{f} missing "
-                                         "(the installer copies it to build DKMS)")
+    for f in REQUIRED_DRIVER_FILES:
+        if not os.path.isfile(os.path.join(bundle, f)):
+            fail("driver package", f"{f} missing (the installer packages it for DKMS)")
     if not failures:
-        ok("kernel module sources", f"all {len(REQUIRED_MODULE_SRC)} present")
+        ok("driver package files", f"all {len(REQUIRED_DRIVER_FILES)} present")
 
 
 def main() -> int:

@@ -26,6 +26,7 @@ Examples:
 | `power_saver_probe.py` | What each power-saving lever is worth on this machine |
 | `shadow_probe.py` | Does the EC's charge-limit code run? |
 | `charge_path_probe.py` | Compares the two charge-threshold write paths (**G1 only**, see below) |
+| `driver_check.py` | Checks `patches/` against the stock kernel driver at a tag; fetches, never writes |
 | `ec_image_scan.py`, `ec_disasm.py`, `ifr_extract.py` | Offline: read firmware images, touch no hardware |
 
 All but one of these either only read or write through `hydroc.ec`, which

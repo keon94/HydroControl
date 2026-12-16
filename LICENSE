@@ -25,12 +25,13 @@ SOFTWARE.
 NOT COVERED BY THE ABOVE
 ========================
 
-uniwill-laptop/
-    GPL-2.0-or-later. Derived from tuxedo-drivers (TUXEDO Computers GmbH),
-    which is GPL-2.0-or-later, so it cannot be relicensed. Its own LICENSE
-    file governs. This is a one-way boundary: MIT code may be used inside a
-    GPL work, but GPL code may not be moved out into the MIT part of this
-    tree. Do not copy code from uniwill-laptop/ into hydroc/ or vendors/.
+patches/
+    GPL-2.0-or-later. These files are compiled into GPL kernel drivers (the
+    stock uniwill-laptop source, fetched at build time and not distributed
+    here), and hook.patch carries lines of that source. patches/LICENSE
+    governs. This is a one-way boundary: MIT code may be used inside a GPL
+    work, but GPL code may not be moved out into the MIT part of this tree.
+    Do not copy code from patches/ into hydroc/, install/ or vendors/.
 
 Runtime dependencies are installed separately by the user and are not
 distributed with this software:

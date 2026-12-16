@@ -50,6 +50,13 @@ def module_file(name: str) -> str | None:
     return path if r.returncode == 0 and path else None
 
 
+def in_tree(name: str) -> bool:
+    """Is `name`'s module file for the running kernel the kernel's own
+    (under kernel/), rather than DKMS's (extra/, updates/) or a hand-built one?"""
+    path = module_file(name)
+    return path is not None and path.startswith(os.path.join(module_tree(), "kernel") + "/")
+
+
 def reboot_pending() -> bool:
     """True when the running kernel's modules have been removed underneath it.
 

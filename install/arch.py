@@ -19,6 +19,7 @@ class Arch(Platform):
 
     PACKAGES = {
         "gcc": "base-devel", "make": "base-devel", "dkms": "dkms",
+        "patch": "base-devel",
         "python": "python", "pipx": "python-pipx",
         "gtk4": "gtk4", "webkit": "webkitgtk-6.0", "gobject": "python-gobject",
     }

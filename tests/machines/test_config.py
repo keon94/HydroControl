@@ -52,6 +52,25 @@ class Files(unittest.TestCase):
         self.assertIn("no base_firmware", v["eluktronics/hydroc-16/g1"].refused)
         self.assertIsNone(v["eluktronics/hydroc-16/g2"].refused)
 
+    def test_the_g2_has_its_machine_file_and_the_g1_none(self):
+        v = _config().variants
+        g2 = v["eluktronics/hydroc-16/g2"]
+        self.assertEqual(g2.driver_file, os.path.join(
+            REPO_ROOT, "patches", "brands", "eluktronics", "hydroc-16-g2.h"))
+        # Evidence-backed only: no cTGP, charge limit, touchpad or powershare.
+        self.assertEqual(g2.driver_flags, {
+            "fn_lock", "super_key", "battery_charge_modes", "cpu_temp", "gpu_temp",
+            "primary_fan", "secondary_fan", "ac_auto_boot"})
+        self.assertIsNone(v["eluktronics/hydroc-16/g1"].driver_file)
+
+    def test_the_g2_machine_file_binds_this_machine(self):
+        from vendors.chassis.uniwill import driver
+        g2 = _config().variants["eluktronics/hydroc-16/g2"]
+        with open(g2.driver_file) as fh:
+            machine = driver.parse(fh.read())
+        for m in machine.matches:
+            self.assertTrue(m.accepts(G2_DMI[m.field]), m)
+
     def test_the_g2_base_firmware_is_this_machines(self):
         g2 = _config().variants["eluktronics/hydroc-16/g2"]
         r = loader.resolve(g2, loader.firmware_from_dmi(G2_DMI))

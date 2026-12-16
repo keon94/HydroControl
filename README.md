@@ -73,7 +73,9 @@ profile LED stays white throughout. See
 
 - An **Eluktronics HYDROC-16 G1**, or a **G2** (performance modes and GPU mode; the other EC controls are read-only for now).
   The installer checks DMI and stops otherwise.
-- A recent kernel (≥ 6.10) with matching headers, `gcc`, `make`, `dkms`
+- Kernel 7.3 or later (the first whose `uniwill-laptop` has every feature the
+  G2 uses; `tools/driver_check.py` checks a release) with matching headers, `gcc`, `make`, `dkms`, `patch`, and the network when a kernel is
+  installed (DKMS fetches the driver's source for it)
 - `python3` ≥ 3.10
 - `acpi_call` — how the daemon reaches the EC
 - `pipx` + `ite8291r3-ctl` — for keyboard RGB. `make check` flags it if
@@ -121,10 +123,12 @@ The logic lives in the `install/` package: `install.py` does what is the same
 everywhere, and one module per distribution (`arch.py`, `fedora.py`,
 `opensuse.py`, implementing `platform.py`) answers what is not.
 
-The installer builds the patched `uniwill-laptop` kernel module (stock Linux has
-no DMI entry for this laptop, so the driver never binds), sets it to load at
-boot, and installs two systemd units that re-apply EC settings after every power
-cycle and resume.
+The installer sets up the kernel's own `uniwill-laptop` driver, which doesn't
+know the HYDROC-16 yet: a DKMS package that, whenever a kernel is installed,
+fetches the stock driver source for that kernel and builds it with this
+machine's entry from `patches/` (nothing is built once the stock driver knows
+the machine). It sets the driver to load at boot, and installs two systemd
+units that re-apply EC settings after every power cycle and resume.
 
 Then launch **HydroControl** from your application menu, or:
 
@@ -200,8 +204,9 @@ make repair
 That rebuilds and reinstalls it — the **Repair** button in the UI runs the same
 code. It only acts on what `doctor` reports broken: a module to rebuild,
 `acpi_call` to load, or a driver to reload when the EC stops listening. With DKMS this should not recur, since the module rebuilds itself on
-kernel updates. If it keeps happening, `doctor` will report the driver as "NOT
-DKMS-managed", and Repair registers it properly.
+kernel updates — unless a kernel was installed offline, when DKMS couldn't fetch
+the driver's source; Repair builds it then. If it keeps happening, `doctor` will
+report the driver as "NOT DKMS-managed", and Repair registers it properly.
 
 ### CPU power sliders greyed out
 
@@ -574,10 +579,11 @@ sudo systemctl edit hydroc-lpp        # add: Environment=HYDROC_LPP_MAC=XX:XX:..
 **MIT** — see [LICENSE](LICENSE). Use it, fork it, ship it; keep the copyright
 and permission notice with any substantial portion you redistribute.
 
-One carve-out: **`uniwill-laptop/` is GPL-2.0-or-later** and cannot be
-relicensed, because it derives from TUXEDO Computers' `tuxedo-drivers`. That is
-a one-way boundary — MIT code may be used inside a GPL work, but nothing may be
-copied out of `uniwill-laptop/` into `hydroc/` or `vendors/`.
+One carve-out: **`patches/` is GPL-2.0-or-later**, because it is compiled into
+the kernel's GPL `uniwill-laptop` driver. The driver's own source isn't in this
+repository; DKMS fetches it for each kernel. That is a one-way boundary — MIT
+code may be used inside a GPL work, but nothing may be copied out of
+`patches/` into `hydroc/`, `install/` or `vendors/`.
 
 `ite8291r3-ctl` and `acpi_call` are GPL-2.0 and are installed separately by you;
 they are not redistributed here.
