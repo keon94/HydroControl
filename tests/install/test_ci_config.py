@@ -55,9 +55,18 @@ class FloorTest(unittest.TestCase):
         that can fail to import there. Two are allowed, to read and check the
         machine data in config/ (design/declarative-vendors.md); a third
         appearing here means someone should ask why."""
-        installs = re.findall(r"pip install (.+)", self.yml)
-        self.assertEqual(installs, ['pyyaml "jsonschema>=4.18"'])
         self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18"]', self.toml)
+        lock = read("uv.lock")
+        m = re.search(r'name = "hydrocontrol"\n.*?dependencies = \[(.*?)\]', lock, re.S)
+        self.assertIsNotNone(m, "uv.lock has no entry for the project")
+        self.assertEqual(re.findall(r'name = "([^"]+)"', m.group(1)),
+                         ["jsonschema", "pyyaml"])
+
+    def test_ci_tests_what_the_lock_says(self):
+        """uv manages the dependencies; pip appearing means something is
+        installed past the lock."""
+        self.assertNotIn("pip install", self.yml)
+        self.assertIn("uv run --locked", self.yml)
 
     def test_only_the_loader_imports_them(self):
         """So that without them the daemon still starts, and the loader

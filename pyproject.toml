@@ -1,10 +1,17 @@
-# Metadata and, mainly, a place to record how the tests are run.
+# The project's metadata and dependencies, managed with uv.
 #
-# This project installs with `make install` rather than pip -- it needs a systemd
-# unit, a kernel module and root -- so this is not the install path. It exists
-# so that `python -m unittest discover -s tests -t .` is written down
-# somewhere, and so tooling can find the package root. pytest is deliberately
-# not required: the suite is stdlib unittest and runs on a bare interpreter.
+#   uv venv --system-site-packages                   once: the desktop window's
+#                                                    tests need the system's
+#                                                    PyGObject, not on PyPI
+#   uv sync                                          the dependencies, in .venv
+#   uv run python -m unittest discover -s tests -t .  the suite
+#   uv lock                                          after changing dependencies
+#
+# This is not how HydroControl is installed: `make install` does that, as root,
+# with the system Python and `-E -s`, so that root runs only code root alone
+# can change (tests/engine/test_root_imports.py). There the dependencies come
+# from the distribution's packages; uv.lock pins what development and CI use.
+# pytest is deliberately not required: the suite is stdlib unittest.
 
 [build-system]
 requires = ["setuptools>=64"]
@@ -13,7 +20,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hydrocontrol"
 version = "0.1.0"
-description = "Linux hardware control for the Eluktronics HYDROC-16 G1"
+description = "Linux hardware control for Eluktronics HYDROC-16 laptops"
 readme = "README.md"
 # Verified in clean containers on 3.10, 3.11, 3.12, 3.13 and 3.14.
 requires-python = ">=3.10"
@@ -24,6 +31,14 @@ license = { text = "MIT" }
 # starts, with the machine unidentified and nothing written. Fedora:
 # python3-pyyaml python3-jsonschema; Arch: python-yaml python-jsonschema.
 dependencies = ["PyYAML", "jsonschema>=4.18"]
+
+[tool.uv]
+# Run from the checkout, never installed into the environment: the tests
+# import hydroc/ and vendors/ from the repository root.
+package = false
+# The system's Python is the one the daemon runs on, and the only one with
+# PyGObject (GTK4 and WebKit come from the distribution, not PyPI).
+python-preference = "system"
 
 [tool.setuptools]
 packages = ["hydroc", "vendors"]

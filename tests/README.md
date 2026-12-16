@@ -1,8 +1,12 @@
 # Tests
 
-    python3 -m unittest discover -s tests -t .
+    uv run python -m unittest discover -s tests -t .
 
-`-t .` matters: the tests import each other and `tests` as a package.
+`-t .` matters: the tests import each other and `tests` as a package. Make
+the environment once with `uv venv --system-site-packages`, or the desktop
+window's tests skip: they need the system's PyGObject, which isn't on PyPI.
+Plain `python3 -m unittest ...` works too, where the distribution's PyYAML
+and jsonschema are installed.
 
 | Folder | What goes there |
 |---|---|

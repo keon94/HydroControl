@@ -66,3 +66,6 @@ gpu-mode-backup-*.json
 GMxIX*
 *.rom
 *.BIN
+
+# uv sync
+.venv/

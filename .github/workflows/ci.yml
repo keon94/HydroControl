@@ -20,22 +20,19 @@ jobs:
       fail-fast: false
       matrix:
         # 3.10 is the floor the code actually meets, verified in clean
-        # containers rather than assumed. 3.14 is what the development
+        # containers rather than assumed. 3.15 is what the development
         # machine runs, so without it CI tests a version nobody uses.
-        python: ["3.10", "3.12", "3.13", "3.14"]
+        python: ["3.10", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ matrix.python }}
-      - name: Install the two dependencies
-        # The machine data in config/ is YAML checked by JSON Schema
-        # (design/declarative-vendors.md). Everything else is stdlib, and
-        # the daemon starts without these two: the machine is then
-        # unidentified and nothing is written.
-        run: python -m pip install pyyaml "jsonschema>=4.18"
       - name: Run the suite
-        run: python -m unittest discover -s tests -t . -v
+        # The dependencies are pyproject.toml's, at the versions in uv.lock.
+        # --locked fails the run if the two disagree, rather than quietly
+        # testing something else.
+        run: uv run --locked python -m unittest discover -s tests -t . -v
 
   shell:
     runs-on: ubuntu-latest

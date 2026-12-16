@@ -21,4 +21,4 @@ Before changing anything:
 
 A file that fails its schema makes the machine unidentified, and nothing is
 written until it's fixed. The schemas in `config/schema/` describe every
-field. `python3 -m unittest tests.machines.test_config` checks the files.
+field. `uv run python -m unittest tests.machines.test_config` checks the files.
