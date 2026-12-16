@@ -12,7 +12,7 @@ after a deep discharge", not "works".
 
 ## Rules for every run
 
-These come from DESIGN.md §4.1b and §4.2 and are not negotiable.
+These come from the corrections in [`vendors/chassis/uniwill/README.md`](../../../vendors/chassis/uniwill/README.md) and are not negotiable.
 
 - **One write per change.** Set the threshold once, through sysfs. Never hold it
   with a loop: sustained re-writes to the charge registers latched a state that

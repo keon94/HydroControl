@@ -14,7 +14,7 @@ import struct
 import tempfile
 import unittest
 
-from hydroc import colorprofile as cp
+from hydroc.display import colorprofile as cp
 
 
 def edid(letters="BOE", product=(0x87, 0x0B), name=b"NE160QDM-NZA"):

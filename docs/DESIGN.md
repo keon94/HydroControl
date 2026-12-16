@@ -1,20 +1,23 @@
 # HydroControl — design
 
-**Scope:** Linux control for Eluktronics laptops on the Uniwill (Tongfang)
-chassis. The project started on the HYDROC-16 G1 (Intel). It is developed on
-the HYDROC-16 G2 (AMD) now.
+**Scope:** Linux control for laptops, with each machine described apart from
+the application: its data in `config/`, its code in `vendors/`. This file is
+what holds whatever the machine: the rules, the devices beyond the EC, the
+volatility model, and how the application is put together.
 
 **What lives where:**
 
 | | |
 |---|---|
-| this file | the rules for the whole chassis: access paths, the devices beyond the EC, corrections, the volatility model, and how the application is put together |
-| [`docs/declarative-vendors.md`](declarative-vendors.md) | where the architecture is going: each machine described as data in `config/`, with one class per variant in `vendors/` |
+| this file | the rules for every machine, and how the application is put together |
+| [`docs/declarative-vendors.md`](declarative-vendors.md) | how a machine is described: data in `config/`, one class per variant in `vendors/` |
 | `config/` | what each register means on each machine, with a description on every field |
-| [`tools/diagnostics/hydroc16_g1/FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) | the G1's register-level findings, under their old numbers here: §3.1 power limits, §3.2 battery, §3.6 fans, §3.7 performance modes, §7 open questions |
+| `vendors/chassis/<chassis>/README.md` | what is known about a chassis: its driver, how its EC is reached, and the corrections that cost the most to learn ([Uniwill](../vendors/chassis/uniwill/README.md)) |
+| `vendors/brands/<brand>/README.md` | each machine: what works on it, and its own traps ([Eluktronics](../vendors/brands/eluktronics/README.md)) |
 
-**Which machine.** Most of what follows was measured on the G1. Anything
-measured on the G2 says so. Everything else is a lead on the G2, not a fact.
+Sections 2, 3.8, 4.1–4.2 and the EC half of 5 were about one chassis, and
+moved to its README; the numbers that stay are unchanged, so references to
+them still hold.
 
 ---
 
@@ -29,64 +32,24 @@ the chin bar.
 |---|---|
 | Chin bar | hidraw whose `uevent` contains `0000048D:00007001` |
 | Keyboard | USB VID/PID `048d:600b` |
-| Fans & temps | hwmon whose `name` reads `uniwill` |
-| Platform toggles | `INOU0000:00` — ACPI-derived, stable |
+| Fans & temps | hwmon by the `name` the platform driver gives it |
+| Platform toggles | the platform device's ACPI-derived name, which is stable |
 
-**Almost nothing persists.** The EC keeps charging profile, the custom-profile latch, and
-CPU power limits in volatile state that clears on every power cycle. This is not a
+**Almost nothing persists.** The EC keeps most settings — the performance mode,
+and on some machines the charging profile and the power limits — in volatile
+state that clears on every power cycle. This is not a
 detail — it is the reason the application must be a daemon rather than a settings panel.
 See §5.
 
 ---
 
-## 2. Access layers
-
-Five independent paths reach this hardware. They do not overlap.
-
-| Layer | Reaches | Mechanism |
-|---|---|---|
-| `uniwill-laptop` sysfs | platform toggles, hwmon, battery | the stock driver, built by DKMS with this machine's entry from `patches/` |
-| ACPI `ECRR`/`ECRW` | the entire EC address space | `acpi_call`, MMIO (G1 `0xFE410000`, G2 `0xFED50000`) |
-| UEFI variables | the GPU mode | efivarfs; applied by the BIOS at the next boot (`hydroc/gpumode.py`) |
-| hidraw feature reports | chin bar | `HIDIOCSFEATURE(9)`, 8-byte packets |
-| libusb | keyboard RGB | `ite8291r3` |
-
-### The EC has two windows, both via ECRR/ECRW
-
-The DSDT wraps the EC as memory-mapped I/O and serialises access behind the ACPI mutex
-`UWOL`:
-
-```
-Method (ECRR, 1) { Local0 = (0xFE410000 + Arg0); Return (MMRW(Local0, 0, 0, 0)) }
-Method (ECRW, 2) { Local0 = (0xFE410000 + Arg0); MMRW(Local0, 1, 0, Arg1) }
-```
-
-- **`0x07xx` — the settings window.** What the `uniwill-laptop` driver knows about. This
-  is the **write** side.
-- **`0x04xx` — the ECXP window** (`SystemMemory` at `ECMA + 0x400`, same base). The EC's
-  **live** values. Writes here are accepted by `ECRW` and silently discarded.
-
-That is the G1's DSDT. The G2's is identical apart from the base, `0xFED50000`,
-and the code only ever calls `ECRR`/`ECRW`, so the base never matters.
-
-Going through `ECRR`/`ECRW` is materially safer than `/dev/mem`, which would bypass the
-`UWOL` lock and can race the EC's own firmware.
-
-**`ECRW` validates nothing.** It is a debugging tool. The application must never call it
-directly for anything with a driver-backed sysfs path. Every write goes through
-`hydroc/ec.py`, which refuses an address the identified model does not allow.
-
----
-
 ## 3. Feature surface — the devices beyond the EC
 
-§3.1 (CPU power limits), §3.2 (battery), §3.6 (fans) and §3.7 (performance
-modes) were findings about the G1's EC. They are in
-[`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) under the same
-numbers. Which capabilities each machine has is its class's in `vendors/`,
-with its data in `config/` ([`declarative-vendors.md`](declarative-vendors.md)).
-
-The chin bar and keyboard controllers below are the same parts on the G2: `lsusb` shows `048d:7001` and `048d:600b` there too.
+What a machine's EC does — power limits, battery, fans, performance modes — is
+its class's in `vendors/`, with its data in `config/`
+([`declarative-vendors.md`](declarative-vendors.md)), and what was learned
+about it is in its chassis's README. Below are the devices that are parts, not
+a machine: the same controller behaves the same in any laptop that has it.
 
 ---
 
@@ -137,7 +100,7 @@ same note tuxedo-drivers makes for `7000` ("no color is available for mode").
 `00`/`01`/`02`: the bar switches off every time. Upstream implements it only for `6010`.
 Removed from `LB_MODES` and from the UI rather than left as a button that does nothing.
 
-Control Center's effect set is `[1, 2, 3, 5, 9, 13, 32]` from `RGBKeyboard.reg`
+The maker's Windows app's effect set is `[1, 2, 3, 5, 9, 13, 32]` from `RGBKeyboard.reg`
 `save_effect` values. Mapping those to firmware modes is open.
 
 ---
@@ -218,7 +181,7 @@ cannot provide. The dock does send notifications on RX, but nothing is known abo
 payload — the most recent frame is surfaced in status so that channel is an open question
 with data rather than a dropped one.
 
-**Architecture: a sidecar, not part of the HTTP daemon.** `hydroc.lppd` owns the BLE
+**Architecture: a sidecar, not part of the HTTP daemon.** `hydroc.lpp.daemon` owns the BLE
 link and exposes a Unix socket at `/run/hydroc/lpp.sock`; `hydroc.server` proxies
 `/api/lpp/*` to it. Three reasons: `bleak` is async and the HTTP bridge is a synchronous
 threaded server holding the EC lock; the dock is optional hardware and `bleak` should not
@@ -256,7 +219,7 @@ the asymmetry is reproduced because it is in the reference, not because we have
 shown it matters.
 
 **Still unknown:** what the dock sends back on the RX characteristic — but it is
-worth decoding, and Control Center says so. `GamingCenter3_Cross.dll` (UTF-16
+worth decoding, and the maker's Windows app says so. `GamingCenter3_Cross.dll` (UTF-16
 strings; ASCII `strings` misses them entirely) contains:
 
 ```
@@ -299,7 +262,7 @@ must never be read as "we can connect to it".
 
 **Credit.** The frame layout, service UUIDs and pump encoding were established by
 [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP) (MIT, Copyright (c) 2024 sra),
-which reverse-engineered them from the Windows Control Center. `hydroc/lpp.py` is an
+which reverse-engineered them from the maker's Windows app. `hydroc/lpp/protocol.py` is an
 independent implementation against those facts, not a copy of that code, but the
 knowledge is theirs and this project would not otherwise have had it.
 
@@ -316,28 +279,12 @@ like an RGB triple.
 
 ---
 
-### 3.8 Thermals, fans, platform toggles ✅ read/partial
+### 3.9 Power Saver ✅ verified on hardware — Linux-only, not from the maker's app
 
-Measured on the G1.
-
-hwmon (`name` = `uniwill`): `temp1_input` CPU, `temp2_input` GPU (m°C), `fan1_input` /
-`fan2_input` RPM, `pwm1` / `pwm2` 0–255 **read-only**.
-
-`/sys/bus/platform/devices/INOU0000:00/`: `fn_lock`, `super_key_enable`,
-`touchpad_toggle_enable`, `ac_auto_boot`, `usb_powershare_high` (all 0/1), and
-`ctgp_offset` (GPU configurable TGP offset in watts).
-
-**UI constraint:** `ac_auto_boot` and `usb_powershare_high` are mutually exclusive — the
-driver rejects both on. Present as a three-way choice, not two independent switches.
-
----
-
-### 3.9 Power Saver ✅ verified on hardware — Linux-only, not from Control Center
-
-Measured on the G1, under CachyOS; the levers are generic Linux ones.
+Measured on one machine, under CachyOS; the levers are generic Linux ones.
 
 `power_saver: auto | on | off` (default `auto`): on unplug, a bundle of levers chosen
-by measurement; on plug-in, everything given back. `hydroc/powersaver.py`, driven by
+by measurement; on plug-in, everything given back. `hydroc/battery/powersaver.py`, driven by
 hydroc-server's power watcher.
 
 **Measured first, with `tools/power_saver_probe.py`** (on battery, each lever added in turn,
@@ -387,197 +334,6 @@ keyboard's previous level.
 
 ---
 
-## 4. Corrections — do not re-tread these
-
-Each of these was investigated and closed. They are recorded so nobody repeats them.
-All were measured on the G1 unless marked. On the G2 they are strong leads, not facts.
-
-| Path | Verdict |
-|---|---|
-| **EC lightbar registers** (`0x0748`–`0x074B` AC, `0x07E2`–`0x07E5` BAT) | **Inert on this model.** Writes are accepted and read back correctly but drive nothing. Setting `APP_EXISTS`, clearing `WELCOME`/`S0_OFF`, and writing RGB produced no visible change while the ITE 8233 kept cycling. `UNIWILL_FEATURE_LIGHTBAR` was removed from the device descriptor, so `uniwill:multicolor:status`, `rainbow_animation`, and `breathing_in_suspend` no longer appear. Drive the bar over hidraw only. |
-| **64-byte HID output report** on the 8233 | Declared in the report descriptor and accepts writes (10 framings tried, all 65 bytes accepted), but produces no effect. Not the colour channel. |
-| **`0x16` effect-selector family** | Wrong family — that is the ITE **8291 keyboard's** effect selector. The 8233 uses `08 22`. A 142-candidate sweep of `0x16` found nothing. |
-| **Writing `0x046A`/`0x046B`** to set power limits | Accepted by `ECRW`, silently discarded. That window is the live readback. Write `0x0783`/`0x0784`. |
-| **WMI mailbox as a special latch** | `WKBC`/`RKBC`/`SCMD` are a generic EC read/write channel (`FUNCTION_WRITE=0`, `READ=1`, `FEATURE_TOGGLE=5`). tuxedo-drivers sets the charging profile with a plain `0x07A6` read-modify-write, exactly as we do. There is no magic commit command. |
-| **FIXCGLM overlay premise** ("ECRW→MMRW writes to CGLM are silently ignored") | **Disproven on this EC** (2026-08-27, `tools/charge_path_probe.py`, artifact saved). Plain ECRW writes to `0x07B9` and `0x07A6` land and hold for hours — and a discriminating re-test showed **WKBC writes `0x07B9` too**, so the premise fails in both directions. The overlay was never loaded here (stock SSDT12 is 14.8 KB; FIXCGLM is 338 bytes) and **`SCHG` exists in no DSDT on this machine**, so the reference driver's SCHG routing is dead without it. Its "shadow set" is not a set to write: `0x0497` and `0x04AB` are in the `0x04xx` live window and cannot be written, `0x087F` rejects writes, and `0x07CD` is the overlay's own GCHG scratch slot. See [`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.2. |
-| **`WQBA` WMI MOF** | Decodes to Microsoft's stock `AcpiTest_*` sample template (GUIDs `ABBC0F60`–`ABBC0F72`). `GetSetULong` is the generic pipe; no semantics. Command meanings live in `GamingCenter3_Cross.dll`. |
-| **`ec_sys` / `/sys/kernel/debug/ec/ec0/io`** | The true EmbeddedControl region (`ECMP`) holds only `XSEC` at 0x40 and `DEVS` at 0x7B. Everything interesting is in the MMIO windows. |
-
-**Process note:** the chin bar protocol and the TDP latch both came from published
-drivers (`ite_8291_lb.c`, tuxedo-drivers) after extended blind probing. **Check prior art
-before probing.**
-
----
-
-### 4.1 `0x0741` bit 0 is the master switch, and it sits above the TDP latch
-
-Settings stopped taking effect: power limits accepted, then reverting to `0`, the
-EC running its own 75/75/250 defaults. The custom-profile latch (`0x0727` bit 6)
-read **armed** throughout, so the obvious suspect was innocent.
-
-The real gate is one the project had never looked at. From `uniwill-acpi.c`:
-
-```c
-#define EC_ADDR_AP_OEM      0x0741
-#define ENABLE_MANUAL_CTRL  BIT(0)
-
-static int uniwill_ec_init(struct uniwill_data *data)
-    regmap_set_bits(data->regmap, EC_ADDR_AP_OEM, ENABLE_MANUAL_CTRL);
-    devm_add_action_or_reset(data->dev, uniwill_disable_manual_control, data);
-```
-
-The driver **sets** it at probe and **clears** it from a devm cleanup action when
-the module unloads. It is the EC's "host software is in control" switch, and it
-sits *above* the custom-profile latch:
-
-| `0x0741` b0 | `0x0727` b6 | Result |
-|---|---|---|
-| set | set | power limits apply |
-| set | clear | writes accepted, silently discarded (documented, expected) |
-| **clear** | **set** | **writes accepted, latch reads armed, EC ignores everything** |
-
-That third row is the trap. Every indicator this project had said healthy.
-
-**Anything that unloads the module clears it** -- `make install` or `make repair`, a DKMS
-rebuild, a manual `modprobe -r`. If the module comes back, `uniwill_ec_init()`
-sets it again; if the reload is incomplete, the machine looks fine and silently
-ignores the application. Reloading the driver is the fix, and it is now offered
-as a `Repair` action rather than left to be rediscovered.
-
-**Why `write_verify` did not catch it.** It writes, waits 50 ms, reads back. The
-EC accepted the value into the register and zeroed it later on its own schedule,
-so the readback passed. `write_verify` proves a register *took* a value; it
-cannot prove the value *survived*, and nothing in this codebase re-checks after
-the fact. Drift detection is the thing that would have caught it, and it did --
-it reported the mismatch correctly the whole time. The report was read as a bug
-in drift rather than as drift doing its job.
-
-**Confidence.** The reload fixed it and the driver source makes the mechanism
-plain, but no snapshot was taken before the reload, so this is a strongly
-supported inference rather than a demonstrated one. `tools/ec_state_capture.py` exists
-to make the next occurrence provable instead of argued.
-
-**On the G2 too (measured 2026-12-15).** With the module unloaded and bit 0
-clear, the firmware cycles its own performance modes when the button is pressed
-(`0x0751` `0x10` → `0x00` → `0xA0` → `0x30`). With the module loaded and bit 0
-set, the button only raises `KEY_F14` and the EC changes nothing. So on both
-machines the bit means "the host is in control".
-
----
-
-### 4.1b Sustained re-writes to the charge registers latched a bad state
-
-**Recorded 2026-09-28 from the owner's account of earlier work, predating most
-of this document. It is the only destructive result this project has produced,
-and it was nearly repeated in ignorance.**
-
-While exploring an 80% charge limit, an earlier session held the charge
-registers by re-writing them continuously rather than setting them once. What
-followed, in order:
-
-1. **Charging started and stopped repeatedly.** Bang-bang, no deadband: stop at
-   the threshold, capacity sags, resume, stop again.
-2. A state where **the OS reported 100%** with the true charge unknown.
-3. That state **survived reboots**. A reflash of the EC firmware cleared it.
-
-Two conclusions, pulling in opposite directions.
-
-**The machinery is not inert.** Step 1 is a percentage ceiling engaging. Every
-measurement since -- three write doors, a full cycle under Stationary, 981
-samples with `CHARGE_CTRL_REACHED` never arming -- has been taken with a single
-write, and concluded that nothing responds. Something responded here. Whatever
-separates the two cases is the thing this investigation has been looking for,
-and "the code never runs" cannot be the whole story.
-
-**And it is the one operation known to break this machine.** Everything else
-here lives in volatile EC RAM where the backstop is removing power. This
-latched.
-
-**The recovery was probably cheaper than a reflash, and this was never tested.**
-EC RAM survives a warm reboot, and on a laptop it survives soft power-off too,
-because the EC stays alive on battery standby. Only removing power entirely --
-AC out, battery disconnected, or a forced EC reset -- actually clears it. A
-reflash works because flashing power-cycles the EC, not because the firmware
-was damaged. **If this state is ever hit again, try full power removal before
-reflashing.**
-
-**It may also explain the outside report.** The "phantom full charge" described
-elsewhere -- reported 100%, current reading zero or wrong, true charge
-unknowable -- is the same symptom as step 2, and that report was also produced
-by a sustained write loop, theirs to `0x35`. An induced fault state that looks
-like a designed disguise is a simpler explanation than an ODM building an
-elaborate deception, and it fits both accounts.
-
-**Consequence for the probes.** `tools/diagnostics/hydroc16_g1/charge_profile_probe.py` writes the profile
-once and `--drift-confirm` suppresses re-writes. That guard was added after a
-spurious re-write cleared a latched ceiling; it now has a second and better
-justification. A `--keepalive` mode was proposed and **withdrawn** on this
-evidence. The same question is answerable from Windows by watching what the
-Control Center service does, at no risk, and that is where it should be
-answered first.
-
-It also limits what the footprint capture can conclude. A flat `0x0742` bit 2
-across a single-write run shows the code does not run *under those conditions*.
-It cannot show the code never runs, because we have an account of it running.
-
-### 4.2 The EC needs 6 ms between accesses, and starving it stops the fans
-
-**Reading EC registers too fast stops the fans.** Not writing — reading.
-`tools/diagnostics/hydroc16_g1/fan_recover.py --report` performs ten reads and no writes, and the fans dropped to
-0 rpm. They came back on their own a few minutes later with no power cycle, which is
-the tell: this is a **transient starvation, not a latched state**.
-
-**Correction to the first diagnosis.** This was originally written up as general
-read-rate starvation. That does not survive contact with the evidence: `hydroc.server`
-does ~11 EC reads per `/api/state` poll, every 10 s for a full working day, with no fan
-trouble at all -- more reads than `fan_recover --report` performs once. Volume is not
-the discriminator. The one thing `--report` did that nothing else in the project does is
-read **`0x0464`/`0x0465`/`0x046C`/`0x046D` -- the fan tachometer registers -- through
-`ECRR`. Reading the EC's own fan-measurement registers out from under it fits the
-symptom far better. Those reads are now opt-in behind `--ec-tacho`; hwmon reports the
-same values through the driver's path and is safe.
-
-The 6 ms delay below is still correct and still applied -- the driver does it, the OEM
-software does it, and adding it did make `--report` safe. But it was presented as *the*
-cause with more confidence than the evidence supported.
-
-`uniwill-acpi.c` says:
-
-```c
-/*
- * The OEM software always sleeps up to 6 ms after reading/writing EC
- * registers, so we emulate this behaviour for maximum compatibility.
- */
-#define UNIWILL_EC_DELAY_US	6000
-```
-
-and calls `usleep_range(6000, 12000)` after **every** `ECRR` and `ECRW`. `hydroc/ec.py`
-had no delay on reads at all. The EC services ACPI calls on the same firmware loop that
-runs fan control; back-to-back reads starve that loop and the fans stop until the
-traffic does. `EC._call` now enforces a 6 ms class-level minimum gap.
-
-**This retroactively explains several earlier results, all of which were misread:**
-
-| Symptom | Was blamed on | Actually |
-|---|---|---|
-| `0x07A5` write rejections that would not reproduce | EC-busy races | EC busy **because of us** |
-| `fan_characterise.py`: 0 rpm at every duty | fans not responding | fans stalled by the sampling |
-| Same run: `EC OVERRIDE` on every sample | EC thermal protection | our own polling of `0x075B` |
-| Occasional garbled replies | firmware flakiness | probably the same cause |
-
-The fan characterisation ran ~15 minutes at 60 W sustained with the fans stalled. It was
-survivable only because an LPP and an external cooler were attached. **Note what that
-implies about the backstop:** if the EC's fan loop is starved, so is whatever emergency
-ramp lives on it. The real protection in that scenario was the CPU's own PROCHOT/Tjmax
-throttling, which is independent of the EC — not anything we or the EC were doing.
-
-Cost of the fix where it matters: `read_state()` ~0.07 s, a telemetry poll ~0.02 s. The
-daemon's steady-state EC duty cycle is well under 1 %. **Bulk scans are the hazard** —
-512 reads is 3 s of continuous EC traffic and a full `0x000`–`0xFFF` dump is 25 s. Pace
-those harder than the 6 ms minimum, and do not run them under load.
-
----
-
 ### 4.3 An unprivileged check is UNKNOWN, not FAILED
 
 The desktop window runs as the user; the daemon runs as root. `diagnose()` was
@@ -604,7 +360,7 @@ feature is discoverable, but confident wrong advice costs the user real time.
 ### 4.4 How the daemon is started changes what it can import
 
 `ite8291r3-ctl` lives in a pipx venv under the user's home. `kbctrl.hardware`
-(now `hydroc/ite.py`) found it by searching `$HOME` and `~$SUDO_USER` — which works under `sudo`, and
+(now `hydroc/lighting/ite.py`) found it by searching `$HOME` and `~$SUDO_USER` — which works under `sudo`, and
 fails under systemd, where `HOME=/root` and `SUDO_USER` is unset.
 
 Nothing about the machine changed. The *launch path* changed: the desktop app
@@ -630,26 +386,17 @@ launcher-dependent until tested under each launcher.
 
 ## 5. Volatility model — the reason this is a daemon
 
-Measured on the G1. On the G2, the performance mode (`0x0751`) is back at `0x10`
-after every boot, so it is volatile too. The rest has not been measured there.
-
 | Setting | Storage | Survives power cycle? |
 |---|---|---|
 | Keyboard effect / per-key | 8291 onboard flash (`save=1`) | **Yes** — restored by the keyboard itself |
-| Chin bar colour/effect | 8233 RAM | No — now saved in the profile and re-sent by `hydroc.cli apply` |
+| Chin bar colour/effect | 8233 RAM | No — saved in the profile and re-sent by `hydroc.cli apply` |
 | LPP fan / pump | dock RAM | No — `hydroc-lpp` re-sends intent on every reconnect |
-| Charging profile (`0x07A6`) | EC RAM | **No** — observed reverting to `HIGH_CAPACITY` after reboot |
-| Custom-profile latch (`0x0727` bit 6) | EC RAM | No |
-| CPU power limits (`0x0783`/`0x0784`) | EC RAM | No |
-| Charge threshold (`0x07B9`) | EC RAM | Restored by the driver on resume; enforced below the ~4.175 V/cell ceiling, see [`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.2 |
-| Platform toggles (`INOU0000:00`) | EC | Believed yes — unverified |
+| EC settings | EC RAM | Mostly no — each chassis's README says which, as measured |
 
-This corrects an earlier assumption that the EC keeps its own persistent copy. It does
-not, at least for the charging profile — the reboot on 2026-08-18 reverted it.
-
-**Windows solves this with `UniwillService`**, a background service whose job is
-re-applying EC settings at boot. That is not installer scaffolding; it is load-bearing,
-and HydroControl needs the equivalent.
+The maker's Windows software solves this with a background service whose job is
+re-applying EC settings at boot. That is not installer scaffolding; it is
+load-bearing, and HydroControl needs the equivalent: `hydroc-apply` at boot and
+`hydroc-resume` after resume.
 
 ---
 
@@ -659,14 +406,25 @@ As built:
 
 | Piece | Runs as | What it does |
 |---|---|---|
-| `hydroc-server` (`hydroc/server.py`) | root, systemd | The one process that touches the hardware: EC, hidraw, libusb and driver sysfs. Serves the UI (`hydroc/ui/index.html`) and a loopback API on `127.0.0.1:8781`. |
+| `hydroc-server` (`hydroc/server.py`) | root, systemd | The one process that touches the hardware: EC, hidraw, libusb and driver sysfs. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781`. |
 | `hydroc-apply`, `hydroc-resume` | root, oneshot | Re-apply the saved profile at boot and after resume (§5). |
-| `hydroc-lpp` (`hydroc/lppd.py`) | root, systemd | Owns the LPP dock's BLE link, with a Unix socket at `/run/hydroc/lpp.sock` that the server proxies (§3.5). |
-| `hydroc-display` (`hydroc/displayd.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
-| desktop app (`hydroc/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
+| `hydroc-lpp` (`hydroc/lpp/daemon.py`) | root, systemd | Owns the LPP dock's BLE link, with a Unix socket at `/run/hydroc/lpp.sock` that the server proxies (§3.5). |
+| `hydroc-display` (`hydroc/display/daemon.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
+| desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
 | `hydroc.cli` | either | status · state · telemetry · drift · apply · doctor |
 
-**Which machine it is.** `hydroc/machine.py` asks `vendors/` once
+**Where things live.** `hydroc/` is the engine, one subpackage per thing a
+user can control: `performance` (the machine's modes, presets, the profile
+button), `cpu`, `gpu`, `fans`, `battery`, `lighting`, `keyboard`, `display`,
+`lpp`; plus `core` (which machine, the settings surface, the EC), `security`
+and `support`. `hydroc/cli.py` and `hydroc/server.py` stay at the top: they
+serve every feature. `ui/` holds the interfaces — `ui/web` (the page the
+daemon serves) and `ui/app` (the desktop window, `python -m ui.app`, and the
+shell plugins in `ui/app/plugins/`). `install/` installs all of it, the units
+in `install/systemd/` included. `hardware.py` and `server.py` still hold every
+feature's code; they split into the subpackages once the retired machines' code is gone.
+
+**Which machine it is.** `hydroc/core/machine.py` asks `vendors/` once
 (`loader.detect()`: DMI and the EC project ID against `config/`) and keeps
 the machine's class. The engine asks it for capabilities, never for a model
 or a register; the class writes only the registers its data marks `rw`, by
@@ -693,7 +451,7 @@ Every EC access, hidraw open and libusb claim needs root, and a GUI must not run
 as root. So the daemon is the only root process the user talks to. GET requests
 are open. Every POST carries a token from `/run/hydroc/token` (mode 0400), owned
 by the active seat0 user as logind reports it, and reissued when that user
-changes (`hydroc/apitoken.py`). A client that cannot read the token gets a
+changes (`hydroc/security/apitoken.py`). A client that cannot read the token gets a
 read-only app. `acpi_call` is root-only by nature, which is another reason EC
 access stays in the daemon.
 
@@ -701,11 +459,11 @@ access stays in the daemon.
 
 ## 7. Open questions
 
-The G1's open questions are in
-[`FINDINGS.md`](../tools/diagnostics/hydroc16_g1/FINDINGS.md) §7. The LPP dock's
-are in §3.5 and the chin bar's in §3.3. On the G2, each feature is unlocked in
-the same order: measure it, run one reversible write test, then add the variant
-entry. Its open items are noted where that work happens.
+The LPP dock's open questions are in §3.5 and the chin bar's in §3.3. A
+machine's own open questions live with it: its brand README, or its
+`tools/diagnostics/<machine>/` notes. On a new machine, each feature is
+unlocked in the same order: measure it, run one reversible write test, then add
+the variant entry.
 
 ---
 
@@ -713,10 +471,10 @@ entry. Its open items are noted where that work happens.
 
 [`docs/declarative-vendors.md`](declarative-vendors.md): each machine
 described as data in `config/` with an enforced schema, one class per variant in
-`vendors/`, and the G1's code removed rather than ported.
+`vendors/`, and code for retired machines removed rather than ported.
 
 The list that used to be here is closed:
-- The fan-curve feature shipped (FINDINGS.md §3.6).
+- The fan-curve feature shipped.
 - The LPP items are in §3.5.
 - envycontrol integration was dropped, because it changes which GPU renders, not
   how the hardware is routed.
@@ -730,8 +488,9 @@ Much of this came from reading published work before probing. Each source is
 credited where it is used:
 
 - **tuxedo-drivers** (TUXEDO Computers): the TDP latch, the chin bar protocol
-  (`ite_8291_lb.c`) and the charging-profile mapping. The kernel's
-  `uniwill-laptop` driver, which we build with `patches/`, derives from it.
+  (`ite_8291_lb.c`) and the charging-profile mapping. The kernel
+  platform driver we build with `patches/` for the Uniwill chassis derives
+  from it.
 - **OpenRGB** MR 3166: the ITE 8233 chin bar packets (§3.3).
 - **[LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP)** (MIT, Copyright
   (c) 2024 sra): the LPP dock's frames, UUIDs and pump encoding (§3.5).

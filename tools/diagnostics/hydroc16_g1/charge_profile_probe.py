@@ -55,13 +55,13 @@ from datetime import datetime
 # One correct reader, not nine. Each of these scripts hand-rolled the
 # /proc/acpi/call read as fh.read().strip().rstrip("\x00"), which cannot see
 # a null in the MIDDLE of the buffer -- so a short reply followed by the tail
-# of a longer previous one came through as e.g. '0x3e\x00alled'. hydroc.ec
+# of a longer previous one came through as e.g. '0x3e\x00alled'. hydroc.core.ec
 # was fixed for this; these were the copies that were not.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.ec import parse_reply                                # noqa: E402
+from hydroc.core.ec import parse_reply                                # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.hardware import battery_int, battery_text      # noqa: E402
+from hydroc.core.hardware import battery_int, battery_text      # noqa: E402
 
 CALL = "/proc/acpi/call"
 ECRR = r"\_SB.INOU.ECRR"
@@ -252,7 +252,7 @@ def ec_read(addr: int):
 
 # --- G1 only ----------------------------------------------------------------
 # This script writes the EC directly, around the model write guard in
-# hydroc/ec.py. Every address and value in it was worked out on the HYDROC-16
+# hydroc/core/ec.py. Every address and value in it was worked out on the HYDROC-16
 # G1 (EC project ID 0x19); on any other machine the same address can be a
 # different register. So nothing is written until the EC says it is a G1.
 REG_PROJECT_ID = 0x0740

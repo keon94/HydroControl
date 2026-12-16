@@ -3,7 +3,7 @@
 
 kbctrl has accepted a `reactive` flag since it was written and puts it in the
 keyboard packet. Two things were missing and neither was visible from the UI:
-`hydroc.rgb.apply_effect` did not pass the flag down at all, and nothing in
+`hydroc.lighting.rgb.apply_effect` did not pass the flag down at all, and nothing in
 either package ever wrote EC 0x0741 bit 3 -- ITE_KBD_EFFECT_REACTIVE, the bit
 that has the EC forward key presses to the keyboard controller.
 
@@ -22,7 +22,7 @@ import os
 import unittest
 from unittest import mock
 
-from hydroc import rgb
+from hydroc.lighting import rgb
 
 
 class FakeKeyboard:
@@ -96,7 +96,7 @@ class RegisterSafetyTest(unittest.TestCase):
     def test_no_machine_has_it_yet_so_nothing_is_written(self):
         """Not measured on the G2: the capability is no machine's, and the
         bit is left as the firmware has it."""
-        import hydroc.ec as ec_mod
+        import hydroc.core.ec as ec_mod
         with mock.patch.object(ec_mod, "EC", side_effect=AssertionError("EC built")):
             self.assertIsNone(rgb._set_reactive_bit(True))
 
@@ -109,8 +109,8 @@ class RegisterSafetyTest(unittest.TestCase):
             def update_bits(self, addr, mask, value):
                 writes.append((addr, mask, value))
 
-        import hydroc.ec as ec_mod
-        from hydroc import machine
+        import hydroc.core.ec as ec_mod
+        from hydroc.core import machine
         with mock.patch.object(ec_mod, "EC", FakeEC), \
              mock.patch.object(machine, "supports", return_value=True):
             rgb._set_reactive_bit(True)
@@ -228,7 +228,7 @@ class UIWiringTest(unittest.TestCase):
     @staticmethod
     def _ui():
         here = REPO_ROOT
-        with open(os.path.join(here, "hydroc", "ui", "index.html"),
+        with open(os.path.join(here, "ui", "web", "index.html"),
                   encoding="utf-8") as fh:
             return fh.read()
 

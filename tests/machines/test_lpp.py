@@ -12,7 +12,7 @@ Pure protocol construction -- no BLE, no transport.
 
 import unittest
 
-from hydroc import lpp
+from hydroc.lpp import protocol as lpp
 
 
 class FrameShapeTest(unittest.TestCase):

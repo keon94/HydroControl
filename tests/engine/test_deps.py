@@ -26,8 +26,8 @@ def quiet():
          contextlib.redirect_stderr(io.StringIO()):
         yield
 
-from hydroc import deps
-from hydroc.models import Dep
+from hydroc.support import deps
+from hydroc.support.models import Dep
 
 
 class UnknownWhenUnprivilegedTest(unittest.TestCase):
@@ -99,7 +99,7 @@ class ResultShapeTest(unittest.TestCase):
 
 
 class CliExitCodeTest(unittest.TestCase):
-    """0 ok, 1 missing, 2 unknown -- for shell callers of `-m hydroc.deps`."""
+    """0 ok, 1 missing, 2 unknown -- for shell callers of `-m hydroc.support.deps`."""
 
     @mock.patch("os.geteuid", return_value=1000)
     def test_unknown_exits_two(self, _):

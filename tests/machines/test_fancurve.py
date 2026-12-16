@@ -11,7 +11,7 @@ No hardware: a recording stand-in stands in for the EC.
 
 import unittest
 
-from hydroc import fancurve as fc
+from hydroc.fans import curve as fc
 
 
 class FakeEC:
@@ -177,7 +177,7 @@ class DisableTest(unittest.TestCase):
         # It runs on daemon shutdown; raising there masks the real failure.
         class Broken(FakeEC):
             def read(self, addr):
-                from hydroc.ec import ECUnavailable
+                from hydroc.core.ec import ECUnavailable
                 raise ECUnavailable("gone")
         fc.disable(Broken())        # must not raise
 

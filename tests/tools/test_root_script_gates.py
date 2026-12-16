@@ -7,7 +7,7 @@ gpu_mode.py kept its own copy of the EFI variable handling and its own idea
 of when a write is allowed:
 
     gpu_mode.py      if n and not accept_risks:  refuse
-    hydroc.gpumode   if not confirm:             refuse, always
+    hydroc.gpu.mode   if not confirm:             refuse, always
 
 A mode change whose preflight came back clean therefore reached non-volatile
 firmware with nothing asked, while the same change through the package or the
@@ -40,7 +40,7 @@ class GpuModeCliTest(unittest.TestCase):
         self.src = source(os.path.join("tools", "gpu_mode.py"))
 
     def test_it_delegates_rather_than_reimplementing(self):
-        self.assertIn("from hydroc.gpumode import", self.src)
+        self.assertIn("from hydroc.gpu.mode import", self.src)
 
     def test_it_does_not_write_efi_variables_itself(self):
         """The duplicated write path is what allowed the gates to differ."""

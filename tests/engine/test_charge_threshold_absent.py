@@ -14,8 +14,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import hardware
-from hydroc.hardware import Hardware
+from hydroc.core import hardware
+from hydroc.core.hardware import Hardware
 
 
 class _EC:

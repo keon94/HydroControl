@@ -54,7 +54,7 @@ def run_cycle(caps, thresholds=None, status="Charging", argv=()):
     #
     # `cw.time` IS the time module, so assigning through it replaced
     # time.sleep and time.monotonic for the whole process and never put them
-    # back. hydroc.ec paces every EC access with time.sleep(), so any later
+    # back. hydroc.core.ec paces every EC access with time.sleep(), so any later
     # test that reached that path got this function instead and died of a
     # KeyboardInterrupt raised on another test's behalf. It depended on
     # ordering and on how fast the machine was, so it passed here and failed
@@ -152,7 +152,7 @@ class ClobberTest(unittest.TestCase):
 class PacingTest(unittest.TestCase):
 
     def test_ec_access_is_paced(self):
-        # DESIGN.md §4.2 -- reading the EC too hard has stopped the fans, and
+        # vendors/chassis/uniwill/README.md, EC pacing -- reading the EC too hard has stopped the fans, and
         # this script runs for hours.
         cw = importlib.util.module_from_spec(_SPEC)
         _SPEC.loader.exec_module(cw)

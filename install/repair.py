@@ -29,7 +29,7 @@ from .platform import Abort, Platform, bad, ok, step, warn
 
 from hydroc.cli import (REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD,  # noqa: E402
                         diagnose, load_profile)
-from hydroc.hardware import Hardware  # noqa: E402
+from hydroc.core.hardware import Hardware  # noqa: E402
 
 ORDER = (REPAIR_MODULE, REPAIR_MODPROBE, REPAIR_RELOAD)
 

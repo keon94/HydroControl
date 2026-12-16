@@ -7,7 +7,7 @@
 # (tests/machines/fake_machine.py).
 import os as _os
 
-from hydroc import machine as _machine
+from hydroc.core import machine as _machine
 
 # The repository root, for tests that read files in it. One definition, so
 # moving a test between tests/ui, tests/machines, ... never changes it.

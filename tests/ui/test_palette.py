@@ -18,7 +18,7 @@ import unittest
 from unittest import mock
 
 try:
-    from hydroc import desktop
+    from ui.app import desktop
     from gi.repository import WebKit
     HAVE_GTK = True
 except Exception:                                    # noqa: BLE001
@@ -111,9 +111,9 @@ class TemplateTest(unittest.TestCase):
 
     def setUp(self):
         root = REPO_ROOT
-        with open(os.path.join(root, "matugen", "hydrocontrol.css")) as fh:
+        with open(os.path.join(root, "ui", "app", "plugins", "matugen", "hydrocontrol.css")) as fh:
             self.tpl = fh.read()
-        with open(os.path.join(root, "hydroc", "ui", "index.html")) as fh:
+        with open(os.path.join(root, "ui", "web", "index.html")) as fh:
             self.ui = fh.read()
 
     def test_status_colours_are_never_generated(self):

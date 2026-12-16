@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Root runs only code root alone can change.
 
-Two ways this failed. kbctrl.hardware (now hydroc.ite) put every home's ~/.local site-packages
+Two ways this failed. kbctrl.hardware (now hydroc.lighting.ite) put every home's ~/.local site-packages
 and pipx venv at the front of sys.path, inside a daemon running as root, so a
 file any account dropped there ran as root. And the desktop window handed
 pkexec the checkout's own install.sh and package, so whatever could edit the
@@ -18,11 +18,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import ite as kb
-from hydroc import trust
+from hydroc.lighting import ite as kb
+from hydroc.security import trust
 
 try:
-    from hydroc import desktop
+    from ui.app import desktop
     HAVE_GTK = True
 except Exception:  # noqa: BLE001 -- GTK4/WebKit absent
     HAVE_GTK = False
@@ -93,7 +93,7 @@ class PrivilegedRootTest(unittest.TestCase):
 
     def _tree(self, d):
         open(os.path.join(d, "Makefile"), "w").close()
-        for sub in ("hydroc", "install", "vendors", "config", "patches"):
+        for sub in ("hydroc", "install", "vendors", "config", "patches", "ui"):
             os.makedirs(os.path.join(d, sub))
 
     def test_a_checkout_you_can_edit_is_never_offered(self):

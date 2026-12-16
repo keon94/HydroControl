@@ -3,7 +3,7 @@
 
 Both run before the chassis can be read (the installer sets up acpi_call;
 the doctor may not be root), so both ask DMI alone, through one function
-(hydroc.machine.by_dmi) -- and so they cannot disagree. The daemon confirms
+(hydroc.core.machine.by_dmi) -- and so they cannot disagree. The daemon confirms
 the machine from its EC before writing anything, so a pass here is never a
 write there.
 
@@ -18,7 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import cli, machine
+from hydroc import cli
+from hydroc.core import machine
 
 G2 = dict(sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
           product_name="HYDROC-16 G2", product_sku="HYDROC-16 G2")

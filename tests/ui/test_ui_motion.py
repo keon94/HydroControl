@@ -2,7 +2,7 @@
 """The UI must not cost a core to leave open.
 
 On an NVIDIA-only machine the window turns WebKit's DMA-BUF renderer off
-(hydroc/desktop.py), and WebKit then draws every frame on the CPU. Measured in
+(ui/app/desktop.py), and WebKit then draws every frame on the CPU. Measured in
 that mode: one pulsing status dot held the window at 105% of a core; without
 it, 36%; with the window's `lite` flag dropping the per-second transitions
 too, 7%.
@@ -17,14 +17,14 @@ from unittest import mock
 _ROOT = REPO_ROOT
 
 try:
-    from hydroc import desktop
+    from ui.app import desktop
     HAVE_GTK = True
 except Exception:  # noqa: BLE001 -- GTK4/WebKit absent
     HAVE_GTK = False
 
 
 def _page():
-    with open(os.path.join(_ROOT, "hydroc", "ui", "index.html"), encoding="utf8") as fh:
+    with open(os.path.join(_ROOT, "ui", "web", "index.html"), encoding="utf8") as fh:
         return fh.read()
 
 
@@ -53,7 +53,7 @@ class AppUrlTest(unittest.TestCase):
 
     def url(self, env, token=None):
         with mock.patch.dict(os.environ, env, clear=False), \
-             mock.patch("hydroc.apitoken.read_token", return_value=token):
+             mock.patch("hydroc.security.apitoken.read_token", return_value=token):
             if "WEBKIT_DISABLE_DMABUF_RENDERER" not in env:
                 os.environ.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
             return desktop.app_url()

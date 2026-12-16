@@ -259,6 +259,106 @@ class MakefileTest(unittest.TestCase):
         self.assertNotRegex(self.src, r"install/\w+\.py")
 
 
+class ShellPluginsTest(unittest.TestCase):
+    """The DMS plugin and the matugen palette land in the invoking user's
+    config, only when their shell is there, and survive a moved checkout."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = self.tmp.name
+        self.config = os.path.join(self.home, ".config")
+        self.ids = (os.getuid(), os.getgid())
+        self.no_matugen = mock.patch.object(install, "have", return_value=False)
+        self.no_matugen.start()
+        self.addCleanup(self.no_matugen.stop)
+
+    def dms(self):
+        os.makedirs(os.path.join(self.config, "DankMaterialShell"))
+
+    def link(self):
+        return os.path.join(self.config, "DankMaterialShell", "plugins",
+                            install.DMS_PLUGIN_ID)
+
+    def matugen(self):
+        return os.path.join(self.config, "matugen", "config.toml")
+
+    def test_nothing_is_added_without_the_shell(self):
+        self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "absent")
+        self.assertEqual(install.register_matugen_template(self.home, *self.ids),
+                         "absent")
+        self.assertFalse(os.path.exists(self.config))
+
+    def test_the_plugin_is_linked_to_this_checkout(self):
+        self.dms()
+        self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "linked")
+        self.assertEqual(os.path.realpath(self.link()),
+                         os.path.realpath(os.path.join(install.PLUGINS, "dms")))
+        self.assertTrue(os.path.isfile(os.path.join(self.link(), "plugin.json")))
+        self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "present")
+
+    def test_the_id_is_the_plugins_own(self):
+        import json
+        with open(os.path.join(install.PLUGINS, "dms", "plugin.json")) as fh:
+            self.assertEqual(json.load(fh)["id"], install.DMS_PLUGIN_ID)
+
+    def test_an_older_checkouts_link_is_replaced(self):
+        self.dms()
+        os.makedirs(os.path.dirname(self.link()))
+        os.symlink("/old/checkout/dms-plugin/hydrocontrol", self.link())
+        self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "linked")
+        self.assertEqual(os.path.realpath(self.link()),
+                         os.path.realpath(os.path.join(install.PLUGINS, "dms")))
+
+    def test_a_copy_of_the_users_own_is_left_alone(self):
+        self.dms()
+        os.makedirs(self.link())
+        self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "occupied")
+        self.assertFalse(os.path.islink(self.link()))
+
+    def test_the_template_is_appended_once(self):
+        os.makedirs(os.path.dirname(self.matugen()))
+        with open(self.matugen(), "w") as fh:
+            fh.write("[config]\n\n[templates.other]\ninput_path = '/x'\n")
+        self.assertEqual(install.register_matugen_template(self.home, *self.ids),
+                         "registered")
+        self.assertEqual(install.register_matugen_template(self.home, *self.ids),
+                         "present")
+        with open(self.matugen()) as fh:
+            text = fh.read()
+        self.assertEqual(text.count("[templates.hydrocontrol]"), 1)
+        self.assertIn("[templates.other]\ninput_path = '/x'\n", text)
+        self.assertIn(f"input_path = '{install.PLUGINS}/matugen/hydrocontrol.css'", text)
+        # where the desktop app reads it; matugen wants absolute paths
+        self.assertIn(f"output_path = '{self.config}/hydroc/palette.css'", text)
+
+    def test_a_moved_checkout_updates_only_its_own_table(self):
+        os.makedirs(os.path.dirname(self.matugen()))
+        with open(self.matugen(), "w") as fh:
+            fh.write("[templates.hydrocontrol]\ninput_path = '/old/matugen/hydrocontrol.css'\n"
+                     "output_path = '/keep'\n\n[templates.other]\ninput_path = '/x'\n")
+        self.assertEqual(install.register_matugen_template(self.home, *self.ids),
+                         "updated")
+        with open(self.matugen()) as fh:
+            text = fh.read()
+        self.assertNotIn("/old/", text)
+        self.assertIn("output_path = '/keep'", text)
+        self.assertIn("[templates.other]\ninput_path = '/x'\n", text)
+
+    def test_dms_without_a_matugen_config_gets_one(self):
+        self.dms()
+        self.assertEqual(install.register_matugen_template(self.home, *self.ids),
+                         "registered")
+        with open(self.matugen()) as fh:
+            self.assertTrue(fh.read().startswith("[config]\n"))
+
+    def test_only_a_sudo_user_is_served(self):
+        with mock.patch.dict(os.environ, {"SUDO_USER": "root"}):
+            self.assertIsNone(install.invoking_user())
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(install.invoking_user())
+
+
 if __name__ == "__main__":
     unittest.main()
 

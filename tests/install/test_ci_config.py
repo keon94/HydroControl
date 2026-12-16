@@ -72,7 +72,7 @@ class FloorTest(unittest.TestCase):
         """So that without them the daemon still starts, and the loader
         reports the machine unidentified instead."""
         found = []
-        for top in ("hydroc", "vendors"):
+        for top in ("hydroc", "vendors", "ui"):
             for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
                 for name in files:
                     if not name.endswith(".py"):

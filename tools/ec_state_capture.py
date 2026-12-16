@@ -13,7 +13,7 @@ taken after a power cycle -- whatever differs is what was stuck.
     sudo python3 tools/ec_state_capture.py --compare before.json
 
 Nothing here writes, and the fan tachometer registers are deliberately not
-read (DESIGN.md §4.2).
+read (vendors/chassis/uniwill/README.md, EC pacing).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
-from hydroc.ec import EC, ECUnavailable      # noqa: E402
+from hydroc.core.ec import EC, ECUnavailable      # noqa: E402
 
 SINGLES = [
     (0x0740, "PROJECT_ID   (0x19 = HYDROC-16 G1, 0x1A = G2)", {}),

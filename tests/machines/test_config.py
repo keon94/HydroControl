@@ -157,14 +157,14 @@ class G1Agrees(unittest.TestCase):
         self.v = _config().variants["eluktronics/hydroc-16/g1"].data
 
     def test_modes_and_fan_curves(self):
-        from hydroc import nativemode
+        from hydroc.performance import modes as nativemode
         self.assertEqual({k: m["value"] for k, m in self.v["modes"].items()},
                          nativemode.G1.writes)
         self.assertEqual(tuple(self.v["mode_cycle"]), nativemode.G1.cycle)
         self.assertEqual(self.v["defaults"]["fan_curves"], nativemode.CURVES)
 
     def test_presets(self):
-        from hydroc import presets
+        from hydroc.performance import presets
         for key, p in self.v["defaults"]["presets"].items():
             want = presets.PRESETS[key]
             self.assertEqual((p["label"], p["description"]), (want["name"], want["desc"]))
@@ -174,7 +174,8 @@ class G1Agrees(unittest.TestCase):
         self.assertEqual(sorted(self.v["defaults"]["presets"]), sorted(presets.PRESETS))
 
     def test_registers(self):
-        from hydroc import ec, nativemode
+        from hydroc.core import ec
+        from hydroc.performance import modes as nativemode
         r = self.v["registers"]
         same = {
             "mode": nativemode.REG_FAN_MODE, "custom_profile": ec.REG_CUSTOM_PROFILE,

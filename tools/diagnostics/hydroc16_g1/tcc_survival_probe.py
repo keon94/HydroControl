@@ -23,7 +23,7 @@ it overwrite a value written to the CPU directly?
 
 Every write is a single write. Never hold a value with a loop: sustained
 re-writes to the charge registers latched a state that took an EC reflash to
-clear (DESIGN.md 4.1b). EC reads are 6 ms paced by hydroc.ec, and a snapshot
+clear (DESIGN.md 4.1b). EC reads are 6 ms paced by hydroc.core.ec, and a snapshot
 is six reads, so even `watch` at its 5 s default is a light load.
 
 Rows go to tools/diagnostics/hydroc16_g1/tcc-survival.csv (or -o), one per snapshot, so a run is a record.
@@ -42,8 +42,10 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc import batterylight, nativemode, tcc  # noqa: E402
-from hydroc.ec import (EC, REG_TCC_DEFAULTS, REG_TCC_OFFSET,  # noqa: E402
+from hydroc.battery import dimming as batterylight  # noqa: E402
+from hydroc.performance import modes as nativemode  # noqa: E402
+from hydroc.cpu import tcc  # noqa: E402
+from hydroc.core.ec import (EC, REG_TCC_DEFAULTS, REG_TCC_OFFSET,  # noqa: E402
                        TCC_ENABLE, TCC_OFFSET_MAX)
 
 FIELDS = ["time", "label", "applied", "tjmax", "ec_0786", "ec_enable",

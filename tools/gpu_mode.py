@@ -12,7 +12,7 @@ It carried its own copy of the EFI variable handling and its own idea of when
 a write is allowed, and the two had drifted:
 
     gpu_mode.py        if n and not accept_risks:  refuse
-    hydroc.gpumode     if not confirm:             refuse, always
+    hydroc.gpu.mode     if not confirm:             refuse, always
 
 So a mode change whose preflight came back clean was written straight to
 non-volatile firmware with nothing asked. The package requires confirm=True
@@ -39,7 +39,7 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
-from hydroc.gpumode import (                                     # noqa: E402
+from hydroc.gpu.mode import (                                     # noqa: E402
     MODE_IDS, GpuModeError, preflight, set_mode, status)
 
 

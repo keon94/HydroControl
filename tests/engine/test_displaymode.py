@@ -11,7 +11,7 @@ it cannot clip; and the Windows presets keep their meaning.
 import struct
 import unittest
 
-from hydroc import displayd, displaymode as dm
+from hydroc.display import colormodes as dm, daemon as displayd
 
 
 class MatrixTest(unittest.TestCase):

@@ -14,8 +14,8 @@ has_double_pl4(), so the real method is called against a stand-in.
 
 import unittest
 
-from hydroc.ec import EC
-from hydroc.hardware import Hardware
+from hydroc.core.ec import EC
+from hydroc.core.hardware import Hardware
 
 
 class _EC:

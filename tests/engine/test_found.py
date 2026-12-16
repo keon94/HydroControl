@@ -25,7 +25,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import found
+from hydroc.core import found
 
 
 class DifferencesTest(unittest.TestCase):

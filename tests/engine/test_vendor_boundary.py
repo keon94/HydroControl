@@ -5,8 +5,8 @@ and the records they hand back (vendors.models), only
 stays behind those. vendors.compat knows nothing of machines: it fills in
 what older Pythons lack.
 
-One exception, until the migration ends: hydroc/ec.py re-exports the Uniwill
-transport for the probe scripts that import hydroc.ec.
+One exception, until the migration ends: hydroc/core/ec.py re-exports the Uniwill
+transport for the probe scripts that import hydroc.core.ec.
 """
 
 import ast
@@ -17,7 +17,7 @@ from tests import REPO_ROOT
 
 ALLOWED = {"vendors", "vendors.loader", "vendors.protocols", "vendors.models",
            "vendors.compat"}
-SHIM = {os.path.join("hydroc", "ec.py"): {"vendors.chassis.uniwill.ec"}}
+SHIM = {os.path.join("hydroc", "core", "ec.py"): {"vendors.chassis.uniwill.ec"}}
 
 
 def vendor_imports(path: str) -> set[str]:
@@ -49,6 +49,19 @@ class Boundary(unittest.TestCase):
                 extra = vendor_imports(path) - ALLOWED - SHIM.get(rel, set())
                 if extra:
                     bad.append(f"{rel}: {', '.join(sorted(extra))}")
+        self.assertEqual(bad, [])
+
+    def test_ui_imports_no_machine_knowledge(self):
+        """The interfaces are clients of the daemon: what a machine is reaches
+        them through hydroc, never from vendors/ directly. vendors.compat,
+        which knows no machine, is the exception."""
+        bad = []
+        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "ui")):
+            for name in files:
+                if name.endswith(".py"):
+                    path = os.path.join(top, name)
+                    if vendor_imports(path) - {"vendors.compat"}:
+                        bad.append(os.path.relpath(path, REPO_ROOT))
         self.assertEqual(bad, [])
 
     def test_the_check_sees_each_form(self):

@@ -5,7 +5,7 @@
 `make-bundle.sh` is a hand-maintained file list, and two of its copy loops use
 `[[ -e ]] && copy`, so a module that is added but not listed -- or a source file
 that is renamed -- is skipped *silently*. The bundle then imports fine and fails
-later, at runtime, on someone else's machine: hydroc/deps.py and hydroc/kmod.py
+later, at runtime, on someone else's machine: hydroc's deps.py and kmod.py
 shipped missing exactly this way, and `doctor` died with ModuleNotFoundError
 because both are imported inside diagnose() rather than at module level.
 
@@ -30,13 +30,21 @@ import sys
 
 # Packages the bundle ships. Imports of anything else are somebody else's
 # problem and are deliberately not checked here.
-OWN_PACKAGES = ("hydroc", "install", "vendors")
+OWN_PACKAGES = ("hydroc", "install", "ui", "vendors")
 
 # The installer packages these for DKMS (install/driver_package.py), which
 # fetches the driver source itself; assert them explicitly.
 REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
                          "patches/chassis/uniwill/machines.h",
                          "patches/LICENSE", "install/dkms_prepare.py")
+
+# The rest of what the installer copies or renders, and the page the daemon
+# serves: none of it is a module, so the import checks never see it go missing.
+REQUIRED_INSTALL_FILES = tuple(
+    [f"install/systemd/hydroc-{u}.service"
+     for u in ("apply", "resume", "server", "lpp", "display")]
+    + ["ui/web/index.html", "ui/app/hydrocontrol.desktop",
+       "ui/app/plugins/dms/plugin.json", "ui/app/plugins/matugen/hydrocontrol.css"])
 
 failures: list[str] = []
 
@@ -123,10 +131,11 @@ def check_runs(bundle: str) -> None:
     """Execute the entry points. Non-zero exit is fine; a traceback is not."""
     env = dict(os.environ, PYTHONPATH=bundle, PYTHONDONTWRITEBYTECODE="1")
     for label, args in (
-            ("hydroc.cli doctor",   ["-m", "hydroc.cli", "doctor"]),
-            ("hydroc.deps check",   ["-m", "hydroc.deps", "check", "bleak"]),
-            ("hydroc.kmod check",   ["-m", "hydroc.kmod", "check",
-                                     "uniwill-laptop"]),
+            ("hydroc.cli doctor",          ["-m", "hydroc.cli", "doctor"]),
+            ("hydroc.support.deps check",  ["-m", "hydroc.support.deps", "check",
+                                            "bleak"]),
+            ("hydroc.support.kmod check",  ["-m", "hydroc.support.kmod", "check",
+                                            "uniwill-laptop"]),
             # config/ loads and every machine class registers. Raises (a
             # traceback, so a failure) when either is missing or broken.
             ("vendors.loader",      ["-c", "from vendors import loader; "
@@ -185,6 +194,13 @@ def check_installer(bundle: str) -> None:
             fail("driver package", f"{f} missing (the installer packages it for DKMS)")
     if not failures:
         ok("driver package files", f"all {len(REQUIRED_DRIVER_FILES)} present")
+
+    missing = [f for f in REQUIRED_INSTALL_FILES
+               if not os.path.isfile(os.path.join(bundle, f))]
+    for f in missing:
+        fail("installed files", f"{f} missing (the installer copies or serves it)")
+    if not missing:
+        ok("installed files", f"all {len(REQUIRED_INSTALL_FILES)} present")
 
 
 def main() -> int:

@@ -26,7 +26,7 @@ from unittest import mock
 from hydroc import server
 
 _UI = os.path.join(REPO_ROOT,
-                   "hydroc", "ui", "index.html")
+                   "ui", "web", "index.html")
 
 
 def ui():

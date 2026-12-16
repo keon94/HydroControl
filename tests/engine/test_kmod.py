@@ -4,8 +4,8 @@
 A rolling-distro kernel upgrade replaces /lib/modules/<version> while the old
 kernel is still running. The resident modules keep working, but there is nothing
 on disk to reload, and DKMS has built for the kernel you will boot NEXT. So
-`modprobe -r` succeeds where `modprobe` cannot, leaving no driver and 0x0741
-bit 0 clear (DESIGN.md §4.1) until a reboot -- irreversible, from a button
+`modprobe -r` succeeds where `modprobe` cannot, leaving no driver and the EC host-control bit
+clear (the chassis notes in vendors/chassis/) until a reboot -- irreversible, from a button
 labelled Repair.
 
 The guard must be conservative in one direction only: refusing a safe reload is
@@ -15,7 +15,7 @@ an inconvenience, permitting an unsafe one strands the machine.
 import unittest
 from unittest import mock
 
-from hydroc import kmod
+from hydroc.support import kmod
 
 
 class SafeToReloadTest(unittest.TestCase):
@@ -88,7 +88,7 @@ class InTreeTest(unittest.TestCase):
 
 
 class CliExitCodeTest(unittest.TestCase):
-    """For shell callers of `-m hydroc.kmod`: 0 safe, non-zero refuse."""
+    """For shell callers of `-m hydroc.support.kmod`: 0 safe, non-zero refuse."""
 
     def test_unsafe_exits_nonzero(self):
         import contextlib, io

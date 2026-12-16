@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 
-from hydroc.hardware import device_info
+from hydroc.core.hardware import device_info
 
 
 def _put(d, name, value):

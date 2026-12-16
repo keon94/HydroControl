@@ -5,7 +5,7 @@ tools/diagnostics/hydroc16_g1/fan_table_write_probe.py — are the fan curve tab
 
 Step one of re-running the universal-fan-control experiment. The previous run is
 void: it happened while 0x0741 bit 0 was clear, so the EC was ignoring
-everything (DESIGN.md §4.1). That bit is now confirmed set.
+everything (vendors/chassis/uniwill/README.md). That bit is now confirmed set.
 
 What is established before this probe:
 
@@ -39,10 +39,10 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
+from hydroc.core.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.hardware import (                                    # noqa: E402
+from hydroc.core.hardware import (                                    # noqa: E402
     battery_int, battery_text, find_hwmon, read_int)
 
 REG_AP_OEM = 0x0741           # bit 0 ENABLE_MANUAL_CTRL
@@ -103,7 +103,7 @@ def main() -> int:
     if not ap_oem & 1:
         raise SystemExit(
             "0x0741 bit 0 is CLEAR -- the EC ignores host writes and any result "
-            "here would be void, exactly as the previous run was (§4.1).\n"
+            "here would be void, exactly as the previous run was (vendors/chassis/uniwill/README.md).\n"
             "Reload the driver first: sudo modprobe -r uniwill-laptop && "
             "sudo modprobe uniwill-laptop")
     if oem6 & 0x04:

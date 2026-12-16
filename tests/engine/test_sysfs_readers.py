@@ -18,7 +18,7 @@ import os
 import re
 import unittest
 
-from hydroc.hardware import battery_int, battery_text, read_int, read_text
+from hydroc.core.hardware import battery_int, battery_text, read_int, read_text
 
 _ROOT = REPO_ROOT
 
@@ -93,12 +93,12 @@ class NoHandRolledHwmonDiscoveryTest(unittest.TestCase):
         bad = self.offenders()
         self.assertEqual(
             bad, [],
-            "use find_hwmon() from hydroc.hardware, which sorts: "
+            "use find_hwmon() from hydroc.core.hardware, which sorts: "
             + ", ".join(bad))
 
     def test_the_package_helper_sorts(self):
         import inspect
-        from hydroc import hardware
+        from hydroc.core import hardware
         self.assertIn("sorted(", inspect.getsource(hardware.find_hwmon))
 
 

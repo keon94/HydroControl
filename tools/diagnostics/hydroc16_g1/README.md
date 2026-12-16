@@ -31,7 +31,7 @@ The scripts that write the EC directly refuse to run on anything but a G1:
 - `../../charge_path_probe.py`, which still ships
 
 Each one reads `0x0740` before its first write and exits unless it reads
-`0x19`. The probes that write through `hydroc.ec` are held by that module's
+`0x19`. The probes that write through `hydroc.core.ec` are held by that module's
 model check instead.
 
 Run them from anywhere. They find the repository root from their own path:

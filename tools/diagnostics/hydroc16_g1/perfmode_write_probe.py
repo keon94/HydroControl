@@ -39,7 +39,7 @@ import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.ec import (EC, ECUnavailable, ECWriteRejected,        # noqa: E402
+from hydroc.core.ec import (EC, ECUnavailable, ECWriteRejected,        # noqa: E402
                        REG_PL1_LIVE, REG_PL2_LIVE, REG_PL3_LIVE, REG_PL4_LIVE,
                        REG_PL1_SETTING, REG_PL2_SETTING, REG_PL4_SETTING,
                        REG_TURBO)   # noqa
@@ -71,7 +71,7 @@ def bits(v: int) -> str:
 
 
 def fans() -> str:
-    from hydroc.hardware import find_hwmon
+    from hydroc.core.hardware import find_hwmon
     h = find_hwmon()
     if not h:
         return "n/a"
@@ -123,7 +123,7 @@ def control_test(ec) -> int:
     it, the live registers are a valid readout and the 0x07A5 null stands. If
     live PL1 never moves, the readout is a constant and proves nothing.
     """
-    from hydroc.ec import BIT_CUSTOM_PROFILE
+    from hydroc.core.ec import BIT_CUSTOM_PROFILE
 
     latch0 = ec.read(REG_CUSTOM_PROFILE)
     pl1_0 = ec.read(REG_PL1_SETTING)

@@ -18,15 +18,16 @@ copy() { mkdir -p "$OUT/$(dirname "$1")"; cp -r "$DIR/$1" "$OUT/$1"; }
 # one caught by the smoke test rather than by review, and only because the smoke
 # test executes the entry points. A new module is not a new decision about
 # whether to ship it; the package IS what ships.
-for f in "$DIR"/hydroc/*.py; do copy "hydroc/$(basename "$f")"; done
-copy hydroc/desktop_files
-copy hydroc/ui;         copy hydroc/systemd
-
-# The machine classes and their data. hydroc/ec.py imports the transport from
-# vendors/, and the loader reads config/. Every module ships, as above.
+#
+# The machine classes and their data ship the same way: hydroc/core/ec.py
+# imports the transport from vendors/, and the loader reads config/.
 while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
-  < <(find "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
+  < <(find "$DIR/hydroc" "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
 copy config
+
+# The interfaces: the page the daemon serves (ui/web), the desktop app and the
+# shell plugins the installer adds (ui/app). All of ui/ is what ships.
+copy ui
 
 # What the kernel driver build adds to the stock source (GPL; see
 # patches/README.md). The installer packages it for DKMS.
@@ -38,6 +39,7 @@ copy Makefile
 for f in "$DIR"/install/*.py "$DIR"/install/*.sh; do
   [[ -e "$f" ]] && copy "install/$(basename "$f")"
 done
+copy install/systemd
 
 # docs
 copy README.md; copy docs/DESIGN.md; copy LICENSE
@@ -78,7 +80,7 @@ JSON
 
 # Verify before packaging. The manifest above is a hand-maintained list and two
 # of its loops use `[[ -e ]] && copy`, so an unlisted module or a renamed source
-# is skipped in silence -- which is exactly how hydroc/deps.py and hydroc/kmod.py
+# is skipped in silence -- which is exactly how hydroc's deps.py and kmod.py
 # shipped missing and killed `doctor` on a tester's machine. Never tar a tree
 # that has not been checked.
 if ! python3 "$DIR/bundle_smoke.py" "$OUT"; then

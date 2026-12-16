@@ -7,7 +7,8 @@
 
 Installs the kernel driver through DKMS when this machine needs one the stock
 driver lacks (driver_package.py), loads it and acpi_call at boot, the systemd units that re-apply EC settings after every
-power cycle, and the desktop app. What a distribution calls things comes
+power cycle, the desktop app, and -- where the user's shell has them -- the
+DankMaterialShell plugin and the matugen palette. What a distribution calls things comes
 from its Platform (platform.py), chosen here from /etc/os-release.
 """
 
@@ -18,6 +19,7 @@ import fnmatch
 import glob
 import importlib
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -31,7 +33,8 @@ DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if DIR not in sys.path:
     sys.path.append(DIR)
 
-from hydroc import deps, kmod, machine  # noqa: E402
+from hydroc.support import deps, kmod  # noqa: E402
+from hydroc.core import machine  # noqa: E402
 from vendors.models import Variant  # noqa: E402
 
 # Every platform module install.detect() may choose from.
@@ -93,9 +96,9 @@ def modinfo_ok(name: str) -> bool:
 
 
 # ── 1. right machine? ────────────────────────────────────────────────────────
-# EC register layouts differ between chassis. Writing HYDROC-16 addresses on a
-# different board could set anything at all, so this is a hard stop. The
-# answer comes from config/, through hydroc.machine -- the daemon's own -- so
+# EC register layouts differ between chassis. Writing one machine's addresses
+# on a different board could set anything at all, so this is a hard stop. The
+# answer comes from config/, through hydroc.core.machine -- the daemon's own -- so
 # the installer and the daemon cannot disagree about what machine this is.
 # By DMI alone: the chassis reading that confirms it needs acpi_call, which
 # this installs. The daemon confirms it before writing anything.
@@ -119,13 +122,12 @@ def check_hardware(dmi_dir: str = DMI) -> Variant | None:
         # after a firmware flash -- not for another chassis. The daemon
         # still writes nothing to a machine it can't identify.
         warn(f"{where} — NOT identified ({verdict.why}); proceeding on\n"
-             "       HYDROC_ASSUME_SUPPORTED=1. If this is not a HYDROC-16 G2, stop now:\n"
-             "       its EC register map is specific to this chassis.")
+             "       HYDROC_ASSUME_SUPPORTED=1. If this is not one of the machines in\n"
+             "       config/, stop now: EC register maps are specific to each chassis.")
         return None
     bad(f"{where}: {verdict.why}")
-    raise Abort("HydroControl runs on the machines in config/ (today the\n"
-                "       Eluktronics HYDROC-16 G2). EC register maps are specific to\n"
-                "       each chassis — running it elsewhere could write unknown\n"
+    raise Abort("HydroControl runs on the machines in config/ only. EC register\n"
+                "       maps are specific to each chassis — running it elsewhere could write unknown\n"
                 "       values to your embedded controller. Not proceeding. If you\n"
                 "       have just flashed firmware, the DMI strings may need\n"
                 "       re-stamping with the vendor's DMI tool.")
@@ -208,7 +210,7 @@ def check_prerequisites(plat: Platform) -> dict:
              "       with /var/lib/dkms/mok.pub, which must be enrolled once:\n"
              "         sudo mokutil --import /var/lib/dkms/mok.pub   (then reboot and confirm)")
 
-    # Every dependency question goes through hydroc.deps, which probes in a
+    # Every dependency question goes through hydroc.support.deps, which probes in a
     # subprocess reproducing the daemon's environment (root, HOME=/root, no
     # PYTHONPATH) -- so this cannot drift from what the daemon can load.
     ite = deps.check("ite8291r3-ctl")
@@ -367,7 +369,7 @@ def install_module() -> None:
     else:
         install_package(pkg)
 
-    # Never unload without a file to load back -- see hydroc/kmod.py. A kernel
+    # Never unload without a file to load back -- see hydroc/support/kmod.py. A kernel
     # upgrade since boot removes the running kernel's module tree, and the
     # unload would succeed where the reload could not.
     safe, why = kmod.safe_to_reload(DKMS_NAME)
@@ -389,7 +391,7 @@ def install_module() -> None:
 # ── 4. systemd units ─────────────────────────────────────────────────────────
 
 def render_unit(name: str) -> str:
-    with open(os.path.join(DIR, "hydroc", "systemd", f"{name}.service")) as fh:
+    with open(os.path.join(DIR, "install", "systemd", f"{name}.service")) as fh:
         return fh.read().replace("@INSTALL_DIR@", DIR)
 
 
@@ -428,7 +430,7 @@ def install_units(bleak: bool) -> None:
 LAUNCHER = """#!/bin/sh
 # HydroControl desktop app. The UI is served by the daemon; this is the window.
 export PYTHONPATH="{dir}${{PYTHONPATH:+:$PYTHONPATH}}"
-exec python3 -m hydroc.desktop "$@"
+exec python3 -m ui.app "$@"
 """
 
 
@@ -441,7 +443,7 @@ def install_desktop(plat: Platform, bleak: bool) -> None:
             fh.write(LAUNCHER.format(dir=DIR))
         os.chmod("/usr/local/bin/hydrocontrol", 0o755)
         os.makedirs("/usr/share/applications", exist_ok=True)
-        shutil.copy(os.path.join(DIR, "hydroc", "desktop_files", "hydrocontrol.desktop"),
+        shutil.copy(os.path.join(DIR, "ui", "app", "hydrocontrol.desktop"),
                     "/usr/share/applications/hydrocontrol.desktop")
         os.chmod("/usr/share/applications/hydrocontrol.desktop", 0o644)
         if have("update-desktop-database"):
@@ -466,6 +468,118 @@ def install_desktop(plat: Platform, bleak: bool) -> None:
         fh.write(render_unit("hydroc-display"))
     ok("hydroc-display user unit installed (display colour modes, Hyprland)")
     warn("  start it from your Hyprland autostart:  systemctl --user start hydroc-display")
+
+
+# ── 4c. shell plugins ────────────────────────────────────────────────────────
+#
+# Optional, and only for a shell the user already runs: each goes into the
+# config of the user who ran sudo, and is skipped in silence when that shell's
+# config isn't there. Both point into this checkout, like the launcher.
+
+PLUGINS = os.path.join(DIR, "ui", "app", "plugins")
+DMS_PLUGIN_ID = "hydroControl"                   # plugin.json's "id"
+MATUGEN_TABLE = "templates.hydrocontrol"
+
+
+def invoking_user() -> pwd.struct_passwd | None:
+    """The user who ran sudo. A plugin belongs in their config, not root's."""
+    name = os.environ.get("SUDO_USER")
+    if not name or name == "root":
+        return None
+    try:
+        return pwd.getpwnam(name)
+    except KeyError:
+        return None
+
+
+def link_dms_plugin(config: str, uid: int, gid: int) -> str:
+    """Link ui/app/plugins/dms into DankMaterialShell's plugins.
+
+    "absent" (no DMS), "present", "linked", or "occupied" (a real directory
+    of the user's own is there, and is theirs to replace). A link to anywhere
+    else is an older checkout's, and is replaced.
+    """
+    dms = os.path.join(config, "DankMaterialShell")
+    if not os.path.isdir(dms):
+        return "absent"
+    target = os.path.join(PLUGINS, "dms")
+    plugins = os.path.join(dms, "plugins")
+    link = os.path.join(plugins, DMS_PLUGIN_ID)
+    if os.path.islink(link):
+        if os.path.realpath(link) == os.path.realpath(target):
+            return "present"
+        os.unlink(link)
+    elif os.path.exists(link):
+        return "occupied"
+    if not os.path.isdir(plugins):
+        os.mkdir(plugins)
+        os.chown(plugins, uid, gid)
+    os.symlink(target, link)
+    os.lchown(link, uid, gid)
+    return "linked"
+
+
+def register_matugen_template(home: str, uid: int, gid: int) -> str:
+    """Add the palette template to the user's matugen config.
+
+    "absent" (no matugen config, and neither matugen nor DMS to want one),
+    "present", "updated" (the table named another checkout's template), or
+    "registered". matugen wants absolute paths; the output is where the
+    desktop app looks (ui.app.desktop.palette_path).
+    """
+    config = os.path.join(home, ".config")
+    path = os.path.join(config, "matugen", "config.toml")
+    template = os.path.join(PLUGINS, "matugen", "hydrocontrol.css")
+    if not os.path.isfile(path):
+        if not (have("matugen") or os.path.isdir(os.path.join(config, "DankMaterialShell"))):
+            return "absent"
+        made = [d for d in (os.path.join(config), os.path.join(config, "matugen"))
+                if not os.path.isdir(d)]
+        for d in made:
+            os.mkdir(d)
+            os.chown(d, uid, gid)
+        with open(path, "w") as fh:
+            fh.write("[config]\n")
+        os.chown(path, uid, gid)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    table = re.search(rf"^\[{re.escape(MATUGEN_TABLE)}\][^\[]*", text, re.M)
+    if table:
+        body = table.group(0)
+        new = re.sub(r"^input_path\s*=.*$", f"input_path = '{template}'", body, flags=re.M)
+        if new == body:
+            return "present"
+        with open(path, "w", encoding="utf-8") as fh:      # keeps the user's ownership
+            fh.write(text[:table.start()] + new + text[table.end():])
+        return "updated"
+    block = (f"\n# HydroControl's palette, added by its installer (ui/app/plugins/matugen)\n"
+             f"[{MATUGEN_TABLE}]\n"
+             f"input_path = '{template}'\n"
+             f"output_path = '{os.path.join(config, 'hydroc', 'palette.css')}'\n")
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(block if text.endswith("\n") or not text else "\n" + block)
+    return "registered"
+
+
+def install_shell_plugins(user: pwd.struct_passwd | None = None) -> None:
+    user = user or invoking_user()
+    if user is None:
+        return
+    step("Shell plugins")
+    config = os.path.join(user.pw_dir, ".config")
+    dms = link_dms_plugin(config, user.pw_uid, user.pw_gid)
+    if dms in ("linked", "present"):
+        ok(f"DankMaterialShell plugin {dms}"
+           + (": enable it with  dms ipc call plugins enable hydroControl,"
+              " then add HydroControl to the bar" if dms == "linked" else ""))
+    elif dms == "occupied":
+        warn(f"{os.path.join(config, 'DankMaterialShell', 'plugins', DMS_PLUGIN_ID)} "
+             "is a directory of your own -- left alone")
+    pal = register_matugen_template(user.pw_dir, user.pw_uid, user.pw_gid)
+    if pal != "absent":
+        ok(f"matugen palette template {pal} (applies at your next wallpaper change)")
+    if dms == "absent" and pal == "absent":
+        ok("no DankMaterialShell or matugen config -- nothing to add")
 
 
 # ── 5. verify ────────────────────────────────────────────────────────────────
@@ -508,6 +622,7 @@ def main(argv: list[str] | None = None) -> int:
 
         install_units(prereq["bleak"])
         install_desktop(plat, prereq["bleak"])
+        install_shell_plugins()
 
         step("Verifying")
         failed = doctor() != 0

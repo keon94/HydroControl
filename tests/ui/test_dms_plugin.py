@@ -13,10 +13,10 @@ import os
 import re
 import unittest
 
-from hydroc import apitoken
+from hydroc.security import apitoken
 
 _ROOT = REPO_ROOT
-_PLUGIN = os.path.join(_ROOT, "dms-plugin", "hydrocontrol")
+_PLUGIN = os.path.join(_ROOT, "ui", "app", "plugins", "dms")
 
 
 def _read(*parts):

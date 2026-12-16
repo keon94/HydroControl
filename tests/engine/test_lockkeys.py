@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Lock keys: set, never toggle.
 
-Control Center's Num Lock switch reads the state and presses the key only when
+The Windows app's Num Lock switch reads the state and presses the key only when
 it differs. A keypress is a toggle, so every rule here exists to keep "set"
 from degrading into "toggle": never press when the state already matches,
 never press when the state cannot be read, and report a press the keyboard did
@@ -15,8 +15,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import lockkeys
-from hydroc.hardware import Hardware
+from hydroc.keyboard import lockkeys
+from hydroc.core.hardware import Hardware
 
 DEVICES = """\
 I: Bus=0019 Vendor=0000 Product=0001 Version=0000

@@ -12,7 +12,7 @@ a narrow JSON surface:
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
 
-Every POST needs the X-HydroControl-Token header (hydroc/apitoken.py): loopback
+Every POST needs the X-HydroControl-Token header (hydroc/security/apitoken.py): loopback
 is shared by every process on the machine, and only root and the user at the
 keyboard can read the token.
 
@@ -32,15 +32,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from vendors.compat import override
 
-from .cli import (PROFILE_PATHS,
+from hydroc.cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
-from .hardware import Hardware
-from . import fancurve, found, gpumode, machine, presets, rgb
-from . import nativemode
-from . import apitoken, batterylight, colorprofile, displayd, lockkeys, powersaver
-from .hotkeys import ProfileButton
+from hydroc.core.hardware import Hardware
+from hydroc.fans import curve as fancurve
+from hydroc.core import found, machine
+from hydroc.gpu import mode as gpumode
+from hydroc.performance import presets
+from hydroc.lighting import rgb
+from hydroc.performance import modes as nativemode
+from hydroc.security import apitoken
+from hydroc.battery import dimming as batterylight, powersaver
+from hydroc.display import colorprofile, daemon as displayd
+from hydroc.keyboard import lockkeys
+from hydroc.performance.button import ProfileButton
 
-# The LPP dock lives behind a sidecar daemon (hydroc.lppd) because BLE is async
+# The LPP dock lives behind a sidecar daemon (hydroc.lpp.daemon) because BLE is async
 # and the dock is optional hardware. This is a thin proxy: no bleak import here,
 # so a machine without a dock never pays for one.
 LPP_SOCKET = "/run/hydroc/lpp.sock"
@@ -73,7 +80,9 @@ def lpp_call(request: dict, timeout: float = 12.0) -> dict:
     except (OSError, ValueError) as e:
         return {"ok": False, "running": False, "error": f"hydroc-lpp: {e}"}
 
-UI_DIR = os.path.join(os.path.dirname(__file__), "ui")
+# The page the daemon serves: ui/web/ in the checkout (or bundle) hydroc/ sits in.
+UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "ui", "web")
 HOST, PORT = "127.0.0.1", 8781
 
 _hw = Hardware()
@@ -85,8 +94,8 @@ class Sampled:
 
     Each /api/telemetry used to read the EC itself, so EC traffic grew with the
     number of clients: the window, a shell widget, a script. Sustained EC
-    traffic is the one load this project has seen stop the fans (DESIGN.md
-    §4.2). Concurrent requests wait for the one read in flight rather than
+    traffic is the one load this project has seen stop the fans (the chassis
+    notes in vendors/chassis/). Concurrent requests wait for the one read in flight rather than
     starting their own, and nobody asking means no reads at all.
     """
 
@@ -190,7 +199,7 @@ def _on_profile_button() -> None:
     before: every preset arms the custom latch, and the EC drives the LED
     white for the whole time that bit is up. `button_cycle: "presets"` in the
     profile keeps the old behaviour -- where presets can be written at all.
-    A machine without the custom profile (the G2) cycles modes whatever the
+    A machine without the custom profile cycles modes whatever the
     setting says: a preset there is refused, and a press that does nothing
     is the bug this function exists to fix. A machine without modes of its
     own does nothing.
@@ -436,7 +445,7 @@ def set_lock(payload: dict) -> tuple[dict, int]:
 
 
 def icc_fetch() -> dict:
-    """POST /api/icc/fetch: Control Center's "Restore", done by the daemon
+    """POST /api/icc/fetch: the Windows app's "Restore", done by the daemon
     because the system serial is readable only by root."""
     panel = colorprofile.internal_panel()
     if not panel:
@@ -481,8 +490,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _file(self, rel: str):
         path = os.path.normpath(os.path.join(UI_DIR, rel.lstrip("/")))
-        # commonpath, not startswith. UI_DIR ends in "ui", so a startswith
-        # check also accepts a sibling named ui_anything -- ../ui_secret/x
+        # commonpath, not startswith. UI_DIR ends in "web", so a startswith
+        # check also accepts a sibling named web_anything -- ../web_secret/x
         # normalises to a path that passes. No such directory exists today,
         # which makes this one mkdir away rather than safe.
         try:
@@ -630,7 +639,7 @@ class Handler(BaseHTTPRequestHandler):
         not send one. That used to be the whole check, on the argument that
         anyone able to run curl here did not need the daemon -- true of the
         owner, not of other accounts or sandboxed apps sharing loopback. The
-        token check in do_POST covers those (hydroc/apitoken.py).
+        token check in do_POST covers those (hydroc/security/apitoken.py).
 
         Host is checked too, which is what stops DNS rebinding: a name that
         resolves to 127.0.0.1 arrives with its own Host.
@@ -907,7 +916,7 @@ def main() -> int:
         try:
             # Only where we can have set a curve. On a machine without the
             # fan_curve capability the enable bit may be the firmware's own
-            # (on the G2, Windows tools set 0x07C6 bit 2 at start-up), and is
+            # (the maker's Windows tools may set it at start-up), and is
             # not ours to clear.
             if (machine.supports("fan_curve")
                     and fancurve.is_enabled(_hw.ec)):

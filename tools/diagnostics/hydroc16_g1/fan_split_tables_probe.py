@@ -42,10 +42,10 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
+from hydroc.core.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.hardware import (                                    # noqa: E402
+from hydroc.core.hardware import (                                    # noqa: E402
     battery_int, battery_text, find_hwmon, read_int)
 
 REG_AP_OEM = 0x0741
@@ -105,7 +105,7 @@ def main() -> int:
     oem6, manual = ec.read(REG_AP_OEM_6), ec.read(REG_MANUAL_FAN_CTRL)
     h0 = hwmon()
     if not ap_oem & 1:
-        raise SystemExit("0x0741 bit 0 CLEAR -- result would be void (§4.1)")
+        raise SystemExit("0x0741 bit 0 CLEAR -- result would be void (vendors/chassis/uniwill/README.md)")
     if oem6 & ENABLE_UNIVERSAL:
         raise SystemExit("universal fan control already enabled; refusing")
     if manual & 0x80:

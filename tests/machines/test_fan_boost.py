@@ -15,7 +15,7 @@ alone.
 from tests import REPO_ROOT
 import unittest
 
-from hydroc import nativemode as nm
+from hydroc.performance import modes as nm
 
 
 class FakeEC:
@@ -88,7 +88,7 @@ class UIWiringTest(unittest.TestCase):
     def _ui():
         import os
         here = REPO_ROOT
-        with open(os.path.join(here, "hydroc", "ui", "index.html"),
+        with open(os.path.join(here, "ui", "web", "index.html"),
                   encoding="utf-8") as fh:
             return fh.read()
 

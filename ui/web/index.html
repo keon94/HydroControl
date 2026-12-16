@@ -1,0 +1,2073 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HydroControl</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* ── Tokens: Nocturne dark + Matugen accent (seed #8CBF73, OKLCH hue 141) ──
+   From the GUI polish design. warn / danger / info are deliberately NOT
+   derived from the accent: status colour must mean the same thing on every
+   desktop. */
+:root{
+  --bg:oklch(0.148 0.008 141);          /* app frame */
+  --surface:oklch(0.198 0.008 141);     /* cards, raised panels */
+  --surface-2:oklch(0.225 0.008 141);   /* raised again: hover, wells, tracks */
+  --surface-3:oklch(0.255 0.009 141);   /* active / selected fill */
+  --fg:oklch(0.935 0.008 141);
+  --muted:oklch(0.705 0.010 141);
+  --faint:oklch(0.575 0.010 141);
+  --border:oklch(0.305 0.009 141);
+  --border-soft:oklch(0.255 0.008 141);
+  --accent:#8CBF73;
+  --accent-bright:oklch(0.82 0.115 140);
+  --accent-soft:color-mix(in oklab,var(--accent) 16%,transparent);
+  --accent-ring:color-mix(in oklab,var(--accent) 45%,transparent);
+  --on-accent:oklch(0.22 0.02 141);
+  --warn:oklch(0.78 0.13 78);
+  --warn-soft:color-mix(in oklab,var(--warn) 15%,transparent);
+  --danger:oklch(0.66 0.19 27);
+  --danger-soft:color-mix(in oklab,var(--danger) 15%,transparent);
+  --info:oklch(0.72 0.12 245);
+  --info-soft:color-mix(in oklab,var(--info) 14%,transparent);
+  --radius:10px;
+  --shadow-card:0 0 0 1px var(--border-soft);
+  /* Meters and slider fills. Green is kept for selection, the power trace and
+     the fan curve, so a reading only takes colour when it means something. */
+  --meter:oklch(0.62 0.012 141);
+  --ease:cubic-bezier(.2,.75,.2,1);
+
+  /* The names the rest of this file was written against, mapped onto the
+     tokens above so every existing control takes the new palette without
+     being rewritten. */
+  --color-bg:var(--bg); --color-surface:var(--surface);
+  --color-text:var(--fg); --color-accent:var(--accent);
+  --color-accent-2:var(--accent-bright);
+  --color-divider:var(--border);
+  --color-neutral-300:oklch(0.846 0.010 141); --color-neutral-400:var(--muted);
+  --color-neutral-500:var(--faint); --color-neutral-700:oklch(0.446 0.012 141);
+  --color-neutral-800:var(--surface-3); --color-neutral-900:var(--surface-2);
+  --color-accent-100:oklch(0.972 0.022 139); --color-accent-200:oklch(0.930 0.048 139);
+  --color-accent-800:oklch(0.400 0.068 139);
+  --color-warn:var(--warn); --color-danger:var(--danger); --color-info:var(--info);
+  --color-warn-tint:var(--warn-soft); --color-danger-tint:var(--danger-soft);
+  --font-body:"Inter",-apple-system,"Segoe UI",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  --space-2:4px; --space-3:8px; --space-4:12px; --space-6:16px; --space-8:24px;
+  --radius-sm:8px; --radius-md:var(--radius); --radius-lg:14px;
+  /* One selection language for the whole app. Selected controls were drawn
+     three different ways: seg used an inset 1px ring, swatch a detached 2px
+     outline, and .btn nothing at all. */
+  --sel-tint:color-mix(in oklab,var(--color-accent) 14%,transparent);
+  --sel-ring:0 0 0 2px var(--color-bg),0 0 0 3.5px var(--color-accent);
+  --shadow-sm:0 0 0 1px var(--border-soft);
+  --shadow-md:0 0 0 1px var(--border),0 6px 18px rgba(0,0,0,.55);
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;color:var(--fg);overflow:hidden;
+  background:var(--bg);
+  font:400 13px/1.5 var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.kv{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+h1,h2,h3,h4{font-weight:500;line-height:1.12;margin:0}
+em{font-style:normal;color:var(--fg)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+::selection{background:var(--accent-soft)}
+/* Nothing here animates forever. With the DMA-BUF renderer off -- the
+   NVIDIA-only workaround in ui/app/desktop.py -- WebKit draws every frame on the
+   CPU, and one pulsing status dot held the window at 95% of a core; with no
+   animation it idles at 7%. `.lite` is set by the window in that mode, and also
+   drops the transitions, which redraw for 0.4 s after every 1 Hz reading. */
+.lite *,.lite *::before,.lite *::after{animation:none!important;transition:none!important}
+
+/* ── shell: title bar over sidebar + content ── */
+.app{display:flex;flex-direction:column;height:100vh}
+.titlebar{flex:none;display:flex;align-items:center;gap:12px;height:48px;padding:0 16px;
+  background:var(--surface);
+  border-bottom:1px solid var(--border-soft)}
+.tb-brand{display:flex;align-items:center;gap:8px;min-width:0}
+.tb-logo{width:16px;height:16px;flex:none;color:var(--accent)}
+.tb-name{font-weight:500;font-size:13px;white-space:nowrap}
+.tb-device{font-family:var(--font-mono);font-size:11px;color:var(--faint);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-status{display:flex;align-items:center;gap:8px;flex:none}
+#vizSwitch{margin-left:auto}
+.chip{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:var(--radius-sm);
+  font-family:var(--font-mono);font-size:11px;white-space:nowrap;
+  border:1px solid var(--border);color:var(--muted)}
+.chip .dot{width:6px;height:6px;margin:0;border-radius:50%;flex:none}
+.chip.live{color:var(--fg)}
+.chip.live .dot{background:var(--accent)}
+.chip.warn{color:var(--warn);border-color:color-mix(in oklab,var(--warn) 40%,transparent)}
+.chip.warn .dot{background:var(--warn)}
+.chip.bad{color:var(--danger);border-color:color-mix(in oklab,var(--danger) 40%,transparent)}
+.chip.bad .dot{background:var(--danger)}
+.layout{flex:1;display:flex;min-height:0}
+
+.side{flex:none;width:240px;display:flex;flex-direction:column;gap:2px;padding:16px 12px;
+  background:color-mix(in oklab,var(--surface) 40%,transparent);
+  border-right:1px solid var(--border-soft)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav-item{position:relative;display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;
+  border:0;border-radius:var(--radius-sm);background:none;cursor:pointer;text-align:left;
+  color:var(--muted);font:500 13px var(--font-body);transition:background .14s,color .14s}
+.nav-item svg{width:16px;height:16px;flex:none}
+.nav-item:hover{background:var(--surface-2);color:var(--fg)}
+.nav-item[aria-current]{background:var(--surface-3);color:var(--fg)}
+.nav-item[aria-current]::before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:2px;
+  border-radius:1px;background:var(--accent)}
+
+.health{margin-top:auto;padding:12px;border-radius:var(--radius-sm);
+  background:var(--surface);box-shadow:0 0 0 1px var(--border-soft);font-size:11px}
+.health .hrow{display:flex;align-items:center;gap:8px}
+.health .led{width:6px;height:6px;border-radius:50%;flex:none;background:var(--accent)}
+.health .led.bad{background:var(--danger)}
+.health .name{font-family:var(--font-mono);font-size:11px}
+.health .st{margin-left:auto;font-size:11px;color:var(--muted)}
+.health .st.bad{color:var(--danger)}
+.health .hl{margin-top:4px;font-family:var(--font-mono);font-size:11px;line-height:1.5;color:var(--faint)}
+.health .hl .bad{color:var(--danger)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:8px}
+
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.hd{flex:none;display:flex;align-items:center;gap:12px;padding:16px 24px 12px}
+.hd h2{font-size:18px}
+.hd .sub{font-size:12px;color:var(--faint);align-self:flex-end;padding-bottom:1px}
+.content{flex:1;overflow:auto;padding:0 24px 28px;
+  scrollbar-width:thin;scrollbar-color:var(--surface-3) transparent}
+.content::-webkit-scrollbar{width:8px}
+.content::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:4px}
+.content>*{max-width:1120px}
+
+/* ── cards ── */
+.grid{display:grid;gap:12px}
+.g3{grid-template-columns:repeat(3,1fr)} .g2{grid-template-columns:repeat(2,1fr)}
+.card{background:linear-gradient(180deg,color-mix(in oklab,var(--fg) 2.5%,var(--surface)),var(--surface) 34%);
+  border-radius:var(--radius-lg);box-shadow:var(--shadow-card);padding:16px;
+  display:flex;flex-direction:column;gap:12px;min-width:0}
+.kick{font-size:12px;font-weight:500;color:var(--muted)}
+.lbl{font-size:12px;color:var(--color-neutral-400)}
+.big{font:500 30px/1 var(--font-mono);font-variant-numeric:tabular-nums}
+.unit{font-size:13px;color:var(--color-neutral-500);font-weight:400}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* ── controls (GUI polish design) ── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;
+  height:32px;padding:0 12px;font:500 12px/1 var(--font-body);color:var(--fg);background:transparent;
+  border:1px solid transparent;border-radius:var(--radius-sm);
+  transition:background .14s,border-color .14s,color .14s,transform .04s}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn-primary{background:var(--accent);color:var(--on-accent)}
+.btn-primary:hover:not(:disabled){background:var(--accent-bright)}
+.btn-secondary{background:var(--surface-2);border-color:var(--border)}
+.btn-secondary:hover:not(:disabled){background:var(--surface-3)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* Segmented: a recessed well, the chosen segment raised out of it. */
+.seg{display:inline-flex;align-self:flex-start;padding:2px;gap:2px;border-radius:var(--radius-sm);
+  background:var(--surface-2)}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:6px;background:none;cursor:pointer;
+  font:400 12px var(--font-body);color:var(--muted);transition:background .14s,color .14s}
+.seg button:hover{color:var(--fg)}
+.seg button[aria-pressed="true"]{background:var(--surface-3);color:var(--fg);box-shadow:0 0 0 1px var(--border)}
+
+/* A joined segmented control cannot wrap: its well would break across rows.
+   Groups that wrap are standalone pills instead -- the design's .pick, which
+   is a different element here (the RGB picker), so the style lives on these. */
+.seg.wrap{background:none;padding:0;gap:8px;flex-wrap:wrap}
+.seg.wrap button{height:28px;padding:0 12px;border:1px solid transparent;border-radius:var(--radius-sm);
+  background:var(--surface-2);font-size:12px;transition:background .14s,color .14s,border-color .14s}
+.seg.wrap button:hover{background:var(--surface-3);color:var(--fg)}
+
+/* Selected state, applied last so it beats the :hover rules above at equal
+   specificity: pills and pressable buttons share it. */
+.seg.wrap button[aria-pressed="true"],
+.btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-bright);
+  border-color:var(--accent-ring);box-shadow:none}
+.sw{flex:none;width:36px;height:20px;border-radius:10px;padding:2px;cursor:pointer;
+  background:var(--surface-3);transition:background .14s;border:0}
+.sw[aria-pressed="true"]{background:var(--accent)}
+.sw i{display:block;width:16px;height:16px;border-radius:50%;background:var(--fg);
+  transition:transform .16s,background .14s}
+.sw[aria-pressed="true"] i{transform:translateX(16px);background:var(--on-accent)}
+.sw:disabled{opacity:.45;cursor:not-allowed}
+
+/* Sliders: the design's filled track. --fill is kept in step with the value
+   by syncRanges() -- a native range input cannot colour its own left side. */
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;
+  margin:10px 0;outline:none;cursor:pointer;
+  background:linear-gradient(90deg,var(--meter) 0 var(--fill,0%),var(--surface-2) 0)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;
+  border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg);cursor:pointer;
+  transition:box-shadow .14s}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;
+  background:var(--fg);box-shadow:0 0 0 2px var(--bg);cursor:pointer}
+input[type=range]:hover::-webkit-slider-thumb,input[type=range]:focus-visible::-webkit-slider-thumb{
+  box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent-ring)}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+input[type=range]:disabled{opacity:.4;cursor:not-allowed}
+.tag{display:inline-flex;align-items:center;font:400 11px var(--font-mono);
+  padding:2px 8px;border-radius:4px;background:var(--surface-2);color:var(--muted)}
+.tag-warn{background:var(--warn-soft);color:var(--warn)}
+.tag-accent{background:var(--accent-soft);color:var(--accent-bright)}
+
+/* ── banners: the design's notes. They carry warnings, so they keep a faint
+   outline the design's inline notes do not need. ── */
+.banner{display:flex;align-items:flex-start;gap:12px;padding:12px;
+  border-radius:var(--radius);margin-bottom:12px;font-size:12px;line-height:1.5}
+.banner.warn{background:var(--warn-soft);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--warn) 35%,transparent)}
+.banner.warn b{color:var(--warn)}
+.banner.bad{background:var(--danger-soft);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--danger) 40%,transparent)}
+.banner.bad b{color:var(--danger)}
+.banner b{font-weight:600}
+.drift{font:400 11px var(--font-mono);color:var(--color-neutral-300);margin-top:4px}
+.drift s{color:var(--color-neutral-500);text-decoration:none;opacity:.7}
+
+/* ── keyboard: quarter-unit grid, 76 cols x 10 half-rows ── */
+.kbwrap{width:664px;padding:9px;border-radius:var(--radius-md);background:var(--color-bg);
+  box-shadow:var(--shadow-sm)}
+.krow1{display:grid;grid-template-columns:repeat(20,1fr);height:30px;margin-bottom:1px}
+.kmain{display:grid;grid-template-columns:repeat(76,1fr);grid-template-rows:repeat(10,17px)}
+.kcell{padding:1.5px;cursor:pointer}
+.kcap{height:100%;display:grid;place-items:center;border-radius:4px;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);outline:0 solid transparent;outline-offset:1px}
+.kcell[data-sel="1"] .kcap{outline:2px solid var(--color-accent-200)}
+.kcap span{font-weight:500;line-height:1;letter-spacing:.01em}
+.hint{display:flex;gap:12px;font-size:11px;color:var(--color-neutral-500);margin-top:8px}
+.sws{display:flex;flex-wrap:wrap;gap:8px}
+.swatch{width:28px;height:28px;border-radius:var(--radius-sm);cursor:pointer;border:0;flex:none;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.35);outline:0 solid transparent;outline-offset:2px}
+.swatch:hover{outline:1px solid var(--border)}
+.swatch[aria-pressed="true"]{outline:2px solid var(--accent);outline-offset:2px}
+.hidden{display:none}
+.pick{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.pick .ch{flex:1}
+.pickrow{display:flex;align-items:center;gap:8px}
+.pickrow .lbl{width:12px;flex:none}
+.pickrow .val{font-family:var(--font-mono);font-size:11px;width:30px;text-align:right;
+  color:var(--color-neutral-300);flex:none}
+.pv{display:inline-block;width:32px;height:16px;border-radius:4px;vertical-align:-4px;
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.4);margin-right:8px}
+.hexin{width:88px;background:var(--surface-2);
+  color:inherit;border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:4px 8px;font:400 12px var(--font-mono);text-transform:uppercase}
+/* Throttle temperature, typed: a figure, so mono and right-aligned like the
+   readings it sits beside. */
+.tempin{width:72px;background:var(--surface-2);color:inherit;border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:4px 8px;font:400 13px var(--font-mono);text-align:right;
+  font-variant-numeric:tabular-nums}
+.tempin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
+.tempin[aria-invalid="true"]{border-color:var(--danger)}
+.tccset{display:inline-flex;align-items:center;gap:8px}
+.hexin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
+/* R/G/B slider tracks tinted so the axis being dragged is obvious */
+.ch[data-ch=r]{background:linear-gradient(90deg,#000,#FF3B30)}
+.ch[data-ch=g]{background:linear-gradient(90deg,#000,#3BFF6B)}
+.ch[data-ch=b]{background:linear-gradient(90deg,#000,#3E7BFA)}
+
+/* ── readings: four styles, picked in the title bar (GUI polish design) ── */
+.viz-switch{display:flex;align-items:center;gap:2px;padding:2px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border-soft);flex:none}
+.viz-btn{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 8px;border:0;
+  border-radius:6px;background:none;cursor:pointer;font:400 12px var(--font-body);color:var(--muted);
+  transition:background .14s,color .14s}
+.viz-btn svg{width:16px;height:16px;flex:none}
+.viz-btn:hover{color:var(--fg)}
+.viz-btn[aria-pressed="true"]{background:var(--surface-3);color:var(--fg);box-shadow:0 0 0 1px var(--border)}
+@media (max-width:1260px){.viz-label{display:none}.viz-btn{padding:0 8px}}
+.rd-card{align-items:center;justify-content:center}
+.g-label{font-size:13px;font-weight:500}
+.gauge{display:flex;flex-direction:column;align-items:center;gap:4px}
+.gauge svg{display:block}
+.gauge path,.gauge circle,.gauge text{transition:stroke-dasharray .4s var(--ease),stroke .3s,fill .3s}
+.tbar{width:100%;display:flex;flex-direction:column;gap:8px}
+.tbar-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.tbar-num{font:500 26px/1 var(--font-mono);font-variant-numeric:tabular-nums;transition:color .3s}
+.tbar-unit{font-size:12px;color:var(--faint);margin-left:2px;font-weight:400}
+.tbar-track{position:relative;height:12px;border-radius:6px;background:var(--surface-2)}
+.tbar-fill{position:relative;height:100%;border-radius:6px;min-width:12px;
+  transition:width .4s var(--ease),background .3s}
+.tbar-tip{position:absolute;right:-4px;top:50%;transform:translateY(-50%);width:12px;height:12px;
+  border-radius:50%;box-shadow:0 0 0 2px var(--bg);transition:background .3s,color .3s}
+.tbar-tick{position:absolute;top:0;bottom:0;width:1px;background:rgba(0,0,0,.34)}
+.tbar-scale{display:flex;justify-content:space-between;font:400 11px var(--font-mono);color:var(--faint)}
+.tramp{display:flex;flex-direction:column;align-items:center;gap:8px}
+.tramp-num{font:500 30px/1 var(--font-mono);font-variant-numeric:tabular-nums;transition:color .3s}
+.tramp-unit{font-size:12px;color:var(--faint);margin-left:2px;font-weight:400}
+.tramp-row{display:flex;align-items:stretch;gap:8px}
+.tramp-scale{display:flex;flex-direction:column;justify-content:space-between;text-align:right;
+  font:400 11px var(--font-mono);color:var(--faint);padding:1px 0}
+.tramp-col{display:flex;flex-direction:column;gap:2px}
+.tramp-seg{width:44px;height:7px;border-radius:2px;background:var(--surface-2);
+  transition:background .3s}
+@keyframes vizPop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.viz-pop{animation:vizPop .3s var(--ease)}
+.chart{width:100%;height:280px;display:block;overflow:visible}
+.curvechart{width:100%;aspect-ratio:520/210;height:auto;display:block;
+  overflow:visible;touch-action:none}
+/* The viewBox is fixed so a drag maps to temperature and duty, which scales the
+   marks with the window. --cs is that scale (sizeCurves), so labels and points
+   stay at their real size however wide the card is. */
+.curvechart text{font:400 calc(11px / var(--cs,1)) var(--font-mono)}
+.curvechart line,.curvechart path,.curvechart .cnow{vector-effect:non-scaling-stroke}
+.curvechart .cpt{fill:var(--color-accent);cursor:ns-resize;r:calc(6px / var(--cs,1))}
+.curvechart .cpt:hover{r:calc(8px / var(--cs,1))}
+.curvechart .cnow{r:calc(6px / var(--cs,1))}
+.chart .fill{fill:color-mix(in oklab,var(--color-accent) 18%,transparent)}
+.chart .line{fill:none;stroke:var(--color-accent);stroke-width:1.6;
+  stroke-linejoin:round;stroke-linecap:round}
+.chart .limit{stroke:var(--color-warn);stroke-width:1;stroke-dasharray:3 3;opacity:.85}
+.chart .limit2{stroke:var(--color-info);stroke-width:1;stroke-dasharray:2 4;opacity:.55}
+.chart .grid{stroke:var(--color-divider);stroke-width:1}
+.chart .end{fill:var(--color-accent-200)}
+.chartlbl{font:400 11px var(--font-mono);fill:var(--color-neutral-500)}
+.bar{height:6px;border-radius:3px;background:var(--color-neutral-900);overflow:hidden}
+/* Volts per cell. Taller than .bar and not clipped, because the point
+   is the markers sitting ON the track -- the gap between the ceiling
+   and the rating is the protection, and it has to be visible. */
+.vbar{position:relative;height:12px;border-radius:6px;
+  background:var(--color-neutral-900);margin:var(--space-2) 0 var(--space-3)}
+.vbar i{display:block;height:100%;border-radius:6px;background:var(--meter);
+  transition:width .4s var(--ease)}
+.vbar u{position:absolute;top:-3px;bottom:-3px;width:2px;text-decoration:none;
+  background:var(--color-text);opacity:.55}
+.vbar u.rating{background:var(--color-danger);opacity:.75}
+.vscale{display:flex;justify-content:space-between;font-size:11px;
+  color:var(--color-neutral-400)}
+.bar i{display:block;height:100%;background:var(--meter);border-radius:3px;
+  transition:width .4s var(--ease)}
+
+/* ── narrow windows: the sidebar becomes an icon rail ── */
+/* The design collapses every grid to one column here. At the app window's
+   usual ~800 px that stacked the Overview's cards past the fold, so three
+   columns go to two first and only reach one below 720 px. */
+@media (max-width:940px){
+  .g3{grid-template-columns:repeat(2,1fr)}
+  .side{width:64px;padding:16px 8px}
+  .nav-item{justify-content:center;padding:0}
+  .nav-item .nl,.health .name,.health .hl,.health .st{display:none}
+  .health{display:flex;justify-content:center;padding:12px 0}
+}
+@media (max-width:720px){
+  .g3,.g2{grid-template-columns:1fr}
+  .tb-device{display:none}
+  .hd,.content{padding-left:16px;padding-right:16px}
+  .chart{height:200px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="tb-brand"><svg class="tb-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c3.8 4.6 7.5 8.3 7.5 12.5a7.5 7.5 0 0 1-15 0C4.5 10.3 8.2 6.6 12 2z"/></svg>
+      <span class="tb-name">HydroControl</span><span class="tb-device" id="tbDevice"></span></div>
+    <div class="viz-switch" id="vizSwitch" role="group" aria-label="Reading style"></div>
+    <div class="tb-status" id="tbStatus"></div>
+  </header>
+  <div class="layout">
+    <aside class="side">
+      <nav class="nav" id="nav" aria-label="Sections"></nav>
+      <div class="health" id="health"></div>
+    </aside>
+    <main>
+      <div class="hd"><h2 id="secName">Overview</h2><span class="sub" id="secSub"></span></div>
+      <div class="content"><div id="banners"></div><div id="view"></div></div>
+    </main>
+  </div>
+</div>
+<script>
+const NAV=[
+ {id:'overview',name:'Overview',sub:'live telemetry · 1 Hz'},
+ {id:'perf',name:'Performance',sub:'EC power limits · volatile'},
+ {id:'batt',name:'Battery',sub:'charging policy · health'},
+ {id:'fans',name:'Fans',sub:'curve control · verified'},
+ {id:'light',name:'Lighting',sub:'keyboard · chin bar'},
+ {id:'lpp',name:'Cooling dock',sub:'LPP · Bluetooth LE',optional:true},
+ {id:'sys',name:'System',sub:'platform toggles'}];
+
+// Nav icons: the GUI polish design's set, plus Fans (its unused i-fan symbol)
+// and the cooling dock, which the design does not cover, drawn to match.
+const svgI=(body,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${body}</svg>`;
+const NAV_ICON={
+ overview:svgI('<path d="M4.5 18a7.5 7.5 0 1 1 15 0"/><path d="M12 15.5 14.8 10"/><circle cx="12" cy="15.5" r="1.4"/>'),
+ perf:svgI('<path d="M13 2 4.5 13.5H11L10.5 22 19 10.5h-6.5L13 2z"/>'),
+ batt:svgI('<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 10.5v3"/><path d="M12.5 8.5 9.5 12.5h2.3l-1.1 3"/>'),
+ fans:svgI('<path d="M3 8h9a3 3 0 1 0-3-3M3 12h13a3 3 0 1 1-3 3M3 16h7a3 3 0 1 1-3 3"/>'),
+ light:svgI('<path d="M9.5 18h5"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.3c.6.5 1 1.3 1 2.2h6c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/>'),
+ lpp:svgI('<path d="M5 13h14l-1.5 4h-11z"/><path d="M6 13V6.5A1.5 1.5 0 0 1 7.5 5h9A1.5 1.5 0 0 1 18 6.5V13"/><path d="M9 20.5c1-.7 2-.7 3 0s2 .7 3 0"/>'),
+ sys:svgI('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="1.6" fill="var(--bg)"/><circle cx="15" cy="12" r="1.6" fill="var(--bg)"/><circle cx="7" cy="17" r="1.6" fill="var(--bg)"/>')};
+
+const PUMP={low:'Low',medium:'Medium',high:'High',max:'Max'};
+
+const CHARGE=[
+ {id:'stationary',name:'Stationary',token:'charge_types = Trickle',desc:'Mostly plugged in at a desk.'},
+ {id:'balanced',name:'Balanced',token:'charge_types = Long_Life',desc:'Mixed use — desk and away.'},
+ {id:'long_haul',name:'Long Haul',token:'charge_types = Standard',desc:'Maximise runtime away from power.'}];
+
+const CHIN=[{id:'static',name:'Static'},{id:'breathing',name:'Breathing'},{id:'off',name:'Off'},
+ {id:'wave',name:'Wave',nocol:true},{id:'clash',name:'Clash'},{id:'catchup',name:'Catchup',nocol:true}];
+
+const EFFECTS=['breathing','wave','random','rainbow','ripple','marquee','raindrop','aurora','fireworks'];
+// Firmware effect-colour slots, index-for-index as ite8291r3-ctl defines them
+// (`colors` in ite8291r3.py, identical in 0.3 and 0.4). The UI used to draw a
+// house palette over these indices, so slot 0 showed white but means "none",
+// 5 showed cyan but is blue, 6 showed blue but is teal, and "random" was
+// missing entirely — picking a colour genuinely gave you a different one.
+// Only the NAMES are authoritative here; the hex is our swatch approximation.
+const FW_COLORS=[['none','#2A2A2E'],['red','#FF3B30'],['orange','#FF9500'],
+ ['yellow','#FFE000'],['green','#4CD964'],['blue','#3E7BFA'],['teal','#37D6D6'],
+ ['purple','#9C6BFF'],['random','linear-gradient(135deg,#FF3B30,#FFE000,#4CD964,#37D6D6,#9C6BFF)']];
+
+const TOGGLES=[
+ {id:'fn_lock',name:'Fn lock',path:'INOU0000:00/fn_lock'},
+ {id:'super_key_enable',name:'Super key enabled',path:'INOU0000:00/super_key_enable'},
+ {id:'touchpad_toggle_enable',name:'Touchpad toggle hotkey',path:'INOU0000:00/touchpad_toggle_enable'}];
+
+const POWERMODES=[
+ {id:'none',name:'Neither',desc:'Both attributes cleared.'},
+ {id:'ac',name:'AC auto-boot',desc:'Powers on when AC is connected — ac_auto_boot = 1.'},
+ {id:'usb',name:'USB powershare',desc:'USB stays powered while off or hibernating — usb_powershare_high = 1.'}];
+
+// ── keyboard geometry: widths in QUARTER units. Main block cols 1-60, numpad 61-76.
+// 10 half-height rows so ↑/↓ stack and Num+/NumEnter span two rows.
+const ROW1=['Esc','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','ScrnCap','PrtSc','Del','Home','PgUp','PgDn','End'];
+const ROWS=[
+ {r:1,main:[['`',4],['1',4],['2',4],['3',4],['4',4],['5',4],['6',4],['7',4],['8',4],['9',4],['0',4],['-',4],['=',4],['Bksp',8]],
+      pad:[['NumLk',4],['/',4],['*',4],['−',4]]},
+ {r:3,main:[['Tab',6],['Q',4],['W',4],['E',4],['R',4],['T',4],['Y',4],['U',4],['I',4],['O',4],['P',4],['[',4],[']',4],['\\',6]],
+      pad:[['7',4],['8',4],['9',4],['+',4,{rs:4}]]},
+ {r:5,main:[['Caps',7],['A',4],['S',4],['D',4],['F',4],['G',4],['H',4],['J',4],['K',4],['L',4],[';',4],["'",4],['Enter',9]],
+      pad:[['4',4],['5',4],['6',4]]},
+ {r:7,main:[['Shift',9],['Z',4],['X',4],['C',4],['V',4],['B',4],['N',4],['M',4],[',',4],['.',4],['/',4],['Shift',11]],
+      pad:[['1',4],['2',4],['3',4],['↵',4,{rs:4}]]},
+ {r:9,main:[['Ctrl',5],['Fn',4],['Super',4],['Alt',5],['',22],['Alt',4],['Ctrl',4],
+            ['←',4],['↑',4,{rs:1}],['↓',4,{rs:1,half:true}],['→',4]],
+      pad:[['0',8],['.',4]]}];
+
+function regionOf(l,ri){
+  if(['W','A','S','D'].includes(l)&&(ri===1||ri===2))return 'wasd';
+  if(['←','↑','↓','→'].includes(l))return 'arrows';
+  if(['Ctrl','Fn','Super','Alt','Shift','Caps','Tab'].includes(l))return 'mods';
+  return 'main';
+}
+function buildKeys(){
+  const out=[];
+  ROW1.forEach((l,i)=>out.push({id:'f'+i,label:l,region:'frow'}));
+  ROWS.forEach((row,ri)=>{
+    let c=1;
+    row.main.forEach((k,i)=>{
+      const rs=k[2]&&k[2].rs?k[2].rs:2;
+      const start=k[2]&&k[2].half?row.r+1:row.r;
+      const col=k[2]&&k[2].half?c-k[1]:c;
+      out.push({id:'m'+ri+'_'+i,label:k[0],gc:col+' / span '+k[1],gr:start+' / span '+rs,row:ri,region:regionOf(k[0],ri)});
+      if(!(k[2]&&k[2].half))c+=k[1];
+    });
+    let p=61;
+    row.pad.forEach((k,i)=>{
+      const rs=k[2]&&k[2].rs?k[2].rs:2;
+      out.push({id:'p'+ri+'_'+i,label:k[0],gc:p+' / span '+k[1],gr:row.r+' / span '+rs,row:ri,region:'numpad'});
+      p+=k[1];
+    });
+  });
+  return out;
+}
+const KEYS=buildKeys();
+function lum(hex){const n=parseInt(hex.slice(1),16);
+  return (0.2126*(n>>16)+0.7152*((n>>8)&255)+0.0722*(n&255))/255;}
+
+// ── app state ──
+const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
+  kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
+  chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppFan:null,
+  effParams:{},kbSpeed:5,presets:[],activePreset:null,button:{},health:null,repair:null,native:[],nativeActive:null,buttonCycle:'native'};
+KEYS.forEach(k=>S.kbColors[k.id]=k.region==='wasd'?'#FFE000':'#8CBF73');
+
+const $=(s,r=document)=>r.querySelector(s);
+const cap1=s=>{s=String(s);return s.charAt(0).toUpperCase()+s.slice(1);};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=(v,d='—')=>v===null||v===undefined?d:v;
+
+// LEDs are additive emitters: the hardware takes an RGB triple and nothing else.
+// (CMYK is a subtractive model for ink on paper — there is no K channel to send
+// and no white substrate to subtract from, so it would only be a lossy detour
+// back to these same three bytes.)
+const hex2rgb=h=>{h=String(h).replace('#','');
+  return [parseInt(h.slice(0,2),16)||0,parseInt(h.slice(2,4),16)||0,parseInt(h.slice(4,6),16)||0];};
+const rgb2hex=(r,g,b)=>'#'+[r,g,b].map(v=>
+  Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('').toUpperCase();
+const CHAN=[['r','R'],['g','G'],['b','B']];
+
+// Speed on the wire runs BACKWARDS: 1 is fastest, 10 is slowest. tuxedo-drivers
+// documents this for the chin bar ("Range slowest 0x0a to fastest 0x01"). The
+// keyboard library only says 0-10 and never states a direction, so KB_SPEED_
+// INVERTED is an assumption carried over from the bar -- if a faster setting
+// makes the keyboard slower, flip this one constant.
+const SPEED_MIN=1, SPEED_MAX=10;
+const KB_SPEED_INVERTED=true;
+const toWireSpeed=v=>SPEED_MIN+SPEED_MAX-v;          // UI "faster" -> wire value
+
+// Which modes animate. Speed is meaningless for a solid colour, and offering a
+// control that does nothing is the bug we just fixed for effect colours.
+const CHIN_ANIMATED=['breathing','wave','clash','catchup'];
+
+function speedSlider(id,value){
+  return `<div class="row"><span class="lbl">Speed</span>
+      <span class="kv">${value} / ${SPEED_MAX}</span></div>
+    <input type="range" id="${id}" min="${SPEED_MIN}" max="${SPEED_MAX}" step="1" value="${value}">
+    <div class="hint"><span>slower</span><span style="margin-left:auto">faster</span></div>`;
+}
+
+function picker(id,hex,label='Colour'){
+  const v=hex2rgb(hex);
+  return `<div class="pick" data-picker="${id}">
+    <div class="row"><span class="lbl">${label}</span>
+      <span class="kv"><span class="pv" data-pv style="background:${hex}"></span><span data-hexlbl>${hex}</span></span></div>
+    ${CHAN.map(([k,L],i)=>`<div class="pickrow"><span class="lbl">${L}</span>
+      <input type="range" class="ch" data-ch="${k}" min="0" max="255" value="${v[i]}">
+      <span class="val" data-val="${k}">${v[i]}</span></div>`).join('')}
+    <div class="row"><span class="lbl">Hex</span>
+      <input type="text" class="hexin" data-hexin value="${hex}" maxlength="7" spellcheck="false"></div>
+  </div>`;
+}
+
+// The daemon refuses a POST without its token (hydroc/security/apitoken.py). The window
+// passes it in the fragment, which the browser never sends anywhere; it is kept
+// for reloads in this tab and cleared from the address bar.
+// `lite` arrives the same way: the window draws on the CPU, so skip motion.
+const TOKEN=(()=>{
+  try{
+    const h=new URLSearchParams(location.hash.slice(1));
+    if(h.has('lite'))sessionStorage.setItem('hydroc-lite','1');
+    if(sessionStorage.getItem('hydroc-lite'))document.documentElement.classList.add('lite');
+    const t=h.get('t');
+    if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+    if(t&&/^[0-9a-f]+$/.test(t)){sessionStorage.setItem('hydroc-token',t);return t;}
+    return sessionStorage.getItem('hydroc-token')||'';
+  }catch(_){return '';}
+})();
+async function api(path,opts){
+  try{
+    if(opts&&opts.method&&opts.method!=='GET')
+      opts={...opts,headers:{...(opts.headers||{}),'X-HydroControl-Token':TOKEN}};
+    const r=await fetch(path,opts),j=await r.json();
+    if(r.status===403&&j&&j.token===false&&!S.readOnly){S.readOnly=true;render();}
+    return j;
+  }catch(e){return null;}
+}
+async function refreshState(){
+  const d=await api('/api/state');
+  if(!d){S.status={offline:true};render();return;}
+  S.state=d.state||{};S.profile=d.profile||{};S.drift=d.drift||{};S.status=d.status||{};
+  S.health=await api('/api/health');
+  const pz=await api('/api/presets');
+  if(pz){S.presets=pz.presets||[];S.activePreset=pz.active;S.button=pz.button||{};
+    S.native=pz.native||[];S.nativeActive=pz.native_active||null;
+    S.buttonCycle=pz.button_cycle||'native';}
+  // The calls below run one at a time and took the first paint past five
+  // seconds. Every view copes with what has not arrived yet.
+  if(!S.painted){S.painted=true;render();}
+  if(!Object.keys(S.effParams).length){
+    const ep=await api('/api/rgb/effects'); if(ep)S.effParams=ep;
+  }
+  const pr=d.profile||{};
+  if(pr.chin_mode!==undefined&&!S.chinTouched){
+    S.chin={mode:pr.chin_mode,color:pr.chin_color||'#8CBF73',
+            bri:pr.chin_brightness??100,speed:pr.chin_speed??5};
+  }
+  const l=await api('/api/lpp');
+  S.lpp=l||{running:false};
+  const gp=await api('/api/gpu');if(gp)S.gpu=gp;
+  const lk=await api('/api/locks');if(lk)S.locks=lk;
+  const bl=await api('/api/battery-lighting');if(bl)S.battLight=bl;
+  const ps=await api('/api/power-saver');if(ps)S.saver=ps;
+  const ic=await api('/api/icc');if(ic)S.icc=ic;
+  if(!S.dispDrag){const dm=await api('/api/display');if(dm)S.display=dm;}
+  const fd=await api('/api/found');if(fd)S.found=fd;
+  // Defensive: this runs inside the shared state refresh, so anything that
+  // throws here blanks the WHOLE app, not just the fan page. A presets map
+  // without 'balanced' used to do exactly that.
+  const f=await api('/api/fan');
+  if(f){const fb=(f.presets&&f.presets.balanced)||{};
+    S.fan=Object.assign(S.fan||{},f,
+      {cpu:(S.fanDirty&&S.fan?S.fan.cpu:f.cpu)||fb.cpu||null,
+       gpu:(S.fanDirty&&S.fan?S.fan.gpu:f.gpu)||fb.gpu||null});}
+  if(S.lppFan===null&&typeof S.lpp.fan==='number')S.lppFan=S.lpp.fan;
+  if(S.section==='lpp'&&!S.lpp.present)S.section='overview';
+  render();
+}
+async function poll(){
+  const t=await api('/api/telemetry');
+  if(t){
+    S.tel=t;S.status.offline=false;
+    const push=(k,v)=>{if(v===null||v===undefined)return;
+      const a=S.hist[k];a.push(v);if(a.length>60)a.shift();};
+    push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
+  }else{S.status.offline=true;}
+  renderTitlebar();renderHealth();
+  paintTelemetry();
+}
+async function applySettings(settings,persist=true){
+  S.applyResult={pending:true};render();
+  const d=await api('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({settings,persist})});
+  if(!d){S.applyResult={failed:[{setting:'daemon',error:'no response'}]};render();return;}
+  if(d.state)S.state=d.state;
+  const failed=(d.changes||[]).filter(c=>!c.ok);
+  const applied=(d.changes||[]).filter(c=>c.ok);
+  S.applyResult=failed.length?{failed,applied}:{ok:true,applied};
+  await refreshState();
+  // keep the result visible after refreshState re-renders
+  setTimeout(()=>{if(S.applyResult&&S.applyResult.ok){S.applyResult=null;render();}},4000);
+}
+
+// ── render ──
+function renderNav(){
+  $('#nav').innerHTML=NAV.filter(n=>!n.optional||S.lpp.present).map(n=>`<button class="nav-item"
+    data-sec="${n.id}" title="${n.name}"${S.section===n.id?' aria-current="page"':''}>${NAV_ICON[n.id]||''}<span
+    class="nl">${n.name}</span></button>`).join('');
+  const cur=NAV.find(n=>n.id===S.section);
+  $('#secName').textContent=cur.name;$('#secSub').textContent=cur.sub;
+}
+function sizeCurves(){
+  document.querySelectorAll('.curvechart').forEach(c=>
+    c.style.setProperty('--cs',((c.clientWidth||CW)/CW).toFixed(3)));
+}
+function render(){
+  // A rebuild replaces every element, so a field being typed in loses focus
+  // and caret on each 10 s refresh. Fields marked data-keep -- whose draft
+  // survives the rebuild in S -- get both back.
+  const ae=document.activeElement, keep=ae&&ae.id&&ae.hasAttribute('data-keep')?ae.id:null;
+  const caret=keep?[ae.selectionStart,ae.selectionEnd]:null;
+  renderNav();
+  renderTitlebar();renderVizSwitch();renderHealth();renderBanners();
+  $('#view').innerHTML=({overview:vOverview,perf:vPerf,batt:vBatt,fans:vFans,light:vLight,lpp:vLpp,sys:vSys})[S.section]();
+  paintTelemetry();bind();syncRanges();sizeCurves();
+  if(keep){const el=document.getElementById(keep);
+    if(el){el.focus();try{el.setSelectionRange(...caret);}catch(_){}}}
+}
+// Title bar: the device it is running on, and the three things that decide
+// whether a setting takes effect -- the daemon, the custom-profile latch (PL
+// writes are ignored without it) and the PL1 the EC holds.
+function renderTitlebar(){
+  const s=S.status,d=s.device||{},st=S.state||{};
+  $('#tbDevice').textContent=[d.model,d.ec_firmware&&('EC '+d.ec_firmware),d.kernel]
+    .filter(Boolean).join(' · ');
+  const off=!!s.offline,latch=st.custom_profile,pl1=st.cpu_pl1;
+  $('#tbStatus').innerHTML=
+    `<span class="chip ${off?'bad':'live'}"><span class="dot"></span>${off?'daemon offline':'daemon running'}</span>`+
+    (latch===undefined||latch===null?'':
+      `<span class="chip${latch?'':' warn'}" title="${latch?'Power-limit writes take effect':
+        'Power-limit writes are ignored until the custom profile is armed'}">${latch?'custom profile armed':'custom profile off'}</span>`)+
+    (typeof pl1==='number'?`<span class="chip">PL1 ${pl1} W</span>`:'');
+}
+function renderHealth(){
+  const s=S.status,off=s.offline;
+  const items=[['driver',!!s.driver_loaded],['hwmon',!!s.hwmon],['EC',!!s.ec_available]];
+  const hz=S.health, bad=off||items.some(([,ok])=>!ok)||(hz&&!hz.ok);
+  $('#health').innerHTML=`<div class="hrow" title="${off?'daemon offline':bad?'a check is failing':'all checks ok'}">
+      <span class="led${bad?' bad':''}"></span><span class="name">hydroc-server</span>
+      <span class="st${bad?' bad':''}">${off?'offline':bad?'degraded':'running'}</span></div>
+    <div class="hl">${items.map(([n,ok])=>`<span${ok?'':' class="bad"'}>${n} ${ok?'ok':'down'}</span>`).join(' · ')}
+    ${(hz&&!hz.ok)?`<br>${hz.failed} check${hz.failed===1?'':'s'} failing — see the banner`:''}</div>`;
+}
+function renderBanners(){
+  let h='';
+  // Without the daemon's token this page can read but not change anything:
+  // opened in a browser rather than the app, or the user at the keyboard
+  // changed since the window opened (the token is re-issued then).
+  if(!TOKEN||S.readOnly)
+    h+=`<div class="banner warn"><div style="flex:1"><b>Read-only.</b> Changes need the
+      HydroControl app${TOKEN?' — the session changed since it opened, so reopen it':''}.</div></div>`;
+  // A system update breaking the driver shows up as "hwmon down", which tells a
+  // user nothing about what to do. Say what broke, why, and offer the fix.
+  const hz=S.health;
+  if(hz&&!hz.ok){
+    const bad=(hz.checks||[]).filter(c=>!c.ok&&!c.optional);
+    h+=`<div class="banner bad"><div style="flex:1">
+      <b>${bad.length} thing${bad.length===1?'':'s'} not working.</b>
+      ${bad.map(c=>`<div class="drift" style="margin-top:5px">
+        <b>${esc(c.name)}</b> — ${esc(c.detail)}${c.remedy?`<br>${esc(c.remedy)}`:''}</div>`).join('')}
+      </div>${hz.repairable?`<button class="btn btn-primary" id="repair">Repair</button>`:''}</div>`;
+  }
+  const rp=S.repair;
+  if(rp){
+    h+=`<div class="banner ${rp.pending?'warn':(rp.ok?'':'bad')}"
+      ${rp.ok&&!rp.pending?'style="background:color-mix(in oklab,var(--color-accent) 12%,transparent);box-shadow:inset 0 0 0 1px var(--color-accent)"':''}>
+      <div style="flex:1">${rp.pending
+        ? 'Rebuilding the kernel module… this takes a minute.'
+        : (rp.ok ? '<b>Repaired.</b> The module was rebuilt and reloaded.'
+                 : '<b>Repair failed.</b>')}
+      ${rp.output?`<pre class="drift" style="white-space:pre-wrap;margin-top:8px">${esc(rp.output)}</pre>`:''}
+      ${rp.error?`<div class="drift">${esc(rp.error)}</div>`:''}</div></div>`;
+  }
+  const ar=S.applyResult;
+  if(ar){
+    if(ar.pending){
+      h+=`<div class="banner warn"><div style="flex:1">Applying…</div></div>`;
+    } else if(ar.ok){
+      h+=`<div class="banner" style="background:color-mix(in oklab,var(--color-accent) 12%,transparent);
+        box-shadow:inset 0 0 0 1px var(--color-accent)"><div style="flex:1">
+        <b>Applied.</b> ${ar.applied.length} setting${ar.applied.length===1?'':'s'} written and verified.</div></div>`;
+    } else {
+      h+=`<div class="banner bad"><div style="flex:1">
+        <b>${ar.failed.length} setting${ar.failed.length===1?'':'s'} could not be applied.</b>
+        ${ar.applied&&ar.applied.length?` ${ar.applied.length} succeeded.`:''}
+        <div class="drift">${ar.failed.map(f=>
+          `${esc(f.setting)} — ${esc(f.error||'failed')}`).join('<br>')}</div></div>
+        <button class="btn btn-secondary" id="dismiss">Dismiss</button></div>`;
+    }
+  }
+  if(S.status.offline){
+    h+=`<div class="banner bad"><div style="flex:1"><b>Daemon not reachable.</b>
+      Telemetry and controls are unavailable.
+      <div class="drift">start it with &nbsp;<span class="kv">sudo python3 -m hydroc.server</span></div></div></div>`;
+  } else if(!S.status.ec_available){
+    h+=`<div class="banner warn"><div style="flex:1"><b>EC unavailable — ${esc(S.status.ec_error||'')}</b>
+      CPU power limits cannot be read or written. Everything else works.</div></div>`;
+  }
+  // A machine the daemon can't identify, or one whose controls aren't
+  // measured (hydroc/core/machine.py, legacy_summary): the daemon reads it but
+  // writes nothing, so controls that would write it do nothing. Say so once,
+  // here, rather than letting each one look broken. Goes in the UI split.
+  const md=S.status.model;
+  if(md&&md.ec_writes==='none'&&!S.status.offline){
+    h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: EC controls are read-only.</b>
+      Power limits, fan curves and performance modes are shown but not written until each is
+      verified on this model.${md.why?`<div class="drift">${esc(md.why)}</div>`:''}</div></div>`;
+  }else if(md&&Array.isArray(md.ec_writes)&&!S.status.offline){
+    // Partly unlocked (e.g. its own performance modes only). Presets and
+    // the controls below them are still shown, and still not written.
+    h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: only the machine's own modes are written.</b>
+      Presets, power limits, fan curves and fan boost are shown but not written until each is
+      verified on this model.</div></div>`;
+  }
+  const dk=Object.keys(S.drift||{});
+  if(dk.length){
+    h+=`<div class="banner warn"><div style="flex:1">
+      <b>EC reverted at power-on.</b> ${dk.length} setting${dk.length>1?'s':''} differ from your saved profile —
+      the EC keeps these in volatile memory.
+      <div class="drift">${dk.map(k=>`${k}: <s>${esc(num(S.drift[k].actual))}</s> → ${esc(num(S.drift[k].desired))}`).join(' &nbsp;·&nbsp; ')}</div>
+      </div><button class="btn btn-primary" id="reapply">Re-apply</button></div>`;
+  }
+  $('#banners').innerHTML=h;
+}
+
+// ── sections ──
+// ── readings: Gauge · Bars · Ramp · Radial (GUI polish design) ──────────────
+// Picked in the title bar. A display preference, so it lives in the browser,
+// not the hardware profile: it is not a setting and must never show as drift.
+// Every storage access is guarded -- the design read it unguarded, and where
+// storage is blocked that one line stopped the whole page from drawing.
+const VIZ={
+ gauge:{name:'Gauge',title:'Gauge dials',icon:'<path d="M5 18a7 7 0 1 1 14 0"/><path d="M12 18 15.5 9"/><circle cx="12" cy="18" r="1.3"/>'},
+ bars:{name:'Bars',title:'Bar gauges',icon:'<path d="M6 20V9"/><path d="M12 20V4"/><path d="M18 20v-7"/>'},
+ ramp:{name:'Ramp',title:'Segmented ramp',icon:'<path d="M4 16h4l2-5 3 9 2-6h5"/>'},
+ radial:{name:'Radial',title:'Radial bars',icon:'<circle cx="12" cy="12" r="8.2"/><path d="M12 3.8v2.6"/><path d="M19.7 10.4l-2.1 1.4"/><path d="M4.3 13.6l2.1-1.4"/>'}};
+const VIZ_DEFAULT='bars', VIZ_KEY='hydroc-viz';
+function loadViz(){
+  try{const v=localStorage.getItem(VIZ_KEY);return VIZ[v]?v:VIZ_DEFAULT;}catch(e){return VIZ_DEFAULT;}
+}
+function saveViz(v){try{localStorage.setItem(VIZ_KEY,v);}catch(e){}}
+S.viz=loadViz();
+
+// Battery is not a temperature: it keeps the accent colour in every style.
+const READINGS=[
+ {id:'cpu_temp_c',label:'CPU package',unit:'°C',max:100,temp:true},
+ {id:'gpu_temp_c',label:'GPU',unit:'°C',max:100,temp:true},
+ {id:'capacity_pct',label:'Battery',unit:'%',max:100,temp:false}];
+const READ_BY_ID=Object.fromEntries(READINGS.map(r=>[r.id,r]));
+const clamp01=x=>Math.max(0,Math.min(1,x));
+const rdVal=r=>{const v=S.tel[r.id];return typeof v==='number'?v:null;};
+const rdText=v=>v===null?'—':String(Math.round(v));
+const rdColor=(r,v)=>v===null?'var(--faint)':r.temp?tempColorC(v):'var(--meter)';
+const segColor=(r,frac)=>r.temp?tempColorC(frac*100):'var(--meter)';
+// The figure reads as text until a threshold gives it a colour of its own.
+const rdInk=c=>c==='var(--meter)'?'var(--fg)':c;
+
+const DIAL_R=50;
+const dialPath=r=>{const a=r*0.70710678;return `M ${-a} ${a} A ${r} ${r} 0 1 1 ${a} ${a}`;};
+const dialPt=(rr,f)=>{const a=(135+f*270)*Math.PI/180;return [rr*Math.cos(a),rr*Math.sin(a)];};
+function dialGauge(r){
+  let ticks='';
+  for(let v=0;v<=100;v+=5){const major=v%10===0;
+    const [x1,y1]=dialPt(DIAL_R-1,v/100),[x2,y2]=dialPt(major?DIAL_R-9:DIAL_R-5.5,v/100);
+    ticks+=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"
+      stroke="var(--surface-3)" stroke-width="${major?1.4:0.7}" opacity="${major?0.85:0.42}"/>`;}
+  const [z0x,z0y]=dialPt(DIAL_R+15,0),[z1x,z1y]=dialPt(DIAL_R+15,1);
+  const arc=(cls,w,op)=>`<path class="${cls}" d="${dialPath(DIAL_R)}" fill="none" stroke-width="${w}"
+    stroke-linecap="round" pathLength="270" stroke-dasharray="0 270"${op?` opacity="${op}"`:''}/>`;
+  return `<div class="gauge"><svg width="150" height="128" viewBox="-72 -68 144 126" aria-hidden="true">
+      <path d="${dialPath(DIAL_R)}" fill="none" stroke="var(--surface-2)" stroke-width="7" stroke-linecap="round"/>
+      ${ticks}${arc('rd-arc',7)}
+      <circle class="rd-end" r="8.5" opacity="0.22"/><circle class="rd-end" r="3.2"/>
+      <text x="${z0x.toFixed(1)}" y="${(z0y+3).toFixed(1)}" fill="var(--faint)" font-size="10"
+        font-family="var(--font-mono)" text-anchor="middle">0</text>
+      <text x="${z1x.toFixed(1)}" y="${(z1y+3).toFixed(1)}" fill="var(--faint)" font-size="10"
+        font-family="var(--font-mono)" text-anchor="middle">${r.max}</text>
+      <text class="rd-val" text-anchor="middle" x="0" y="-4" font-size="34" font-weight="500"
+        font-family="var(--font-mono)" letter-spacing="-0.02em">—</text>
+      <text text-anchor="middle" x="0" y="13" fill="var(--faint)" font-size="11" font-family="var(--font-mono)">${r.unit}</text>
+    </svg><div class="g-label">${r.label}</div></div>`;
+}
+const RADIAL_N=24, RADIAL_R=46;
+function radialGauge(r){
+  const span=360/RADIAL_N, gap=2.4; let segs='';
+  for(let i=0;i<RADIAL_N;i++){
+    const a0=(i*span+gap/2-90)*Math.PI/180, a1=((i+1)*span-gap/2-90)*Math.PI/180;
+    segs+=`<path class="rd-seg" d="M ${(RADIAL_R*Math.cos(a0)).toFixed(1)} ${(RADIAL_R*Math.sin(a0)).toFixed(1)}
+      A ${RADIAL_R} ${RADIAL_R} 0 0 1 ${(RADIAL_R*Math.cos(a1)).toFixed(1)} ${(RADIAL_R*Math.sin(a1)).toFixed(1)}"
+      fill="none" stroke="var(--surface-2)" stroke-width="8.5" stroke-linecap="round"/>`;}
+  return `<div class="gauge"><svg width="152" height="152" viewBox="-64 -64 128 128" aria-hidden="true">
+      <circle cx="0" cy="0" r="${RADIAL_R}" fill="none" stroke="var(--border-soft)" stroke-width="1"/>${segs}
+      <text class="rd-val" text-anchor="middle" x="0" y="-2" font-size="32" font-weight="500"
+        font-family="var(--font-mono)" letter-spacing="-0.02em">—</text>
+      <text text-anchor="middle" x="0" y="15" fill="var(--faint)" font-size="11" font-family="var(--font-mono)">${r.unit}</text>
+    </svg><div class="g-label">${r.label}</div></div>`;
+}
+function barGauge(r){
+  const q=[0,.25,.5,.75,1];
+  return `<div class="tbar">
+      <div class="tbar-head"><span class="g-label">${r.label}</span>
+        <span class="tbar-num"><span class="rd-val">—</span><span class="tbar-unit">${r.unit}</span></span></div>
+      <div class="tbar-track" role="img" aria-label="${r.label}">
+        ${q.map(f=>`<span class="tbar-tick" style="left:${f*100}%"></span>`).join('')}
+        <div class="tbar-fill" style="width:0"><span class="tbar-tip"></span></div></div>
+      <div class="tbar-scale">${q.map(f=>`<span>${Math.round(f*r.max)}</span>`).join('')}</div>
+    </div>`;
+}
+const RAMP_N=20;
+function rampGauge(r){
+  return `<div class="tramp">
+      <div class="tramp-num"><span class="rd-val">—</span><span class="tramp-unit">${r.unit}</span></div>
+      <div class="tramp-row"><div class="tramp-scale"><span>${r.max}</span><span>${r.max/2}</span><span>0</span></div>
+        <div class="tramp-col" role="img" aria-label="${r.label}">${
+          Array.from({length:RAMP_N},()=>'<span class="tramp-seg"></span>').join('')}</div></div>
+      <div class="g-label">${r.label}</div></div>`;
+}
+const VIZ_BUILD={gauge:dialGauge,bars:barGauge,ramp:rampGauge,radial:radialGauge};
+function readingCard(r){
+  return `<div class="card rd-card viz-pop" data-rd="${r.id}" data-style="${S.viz}">${VIZ_BUILD[S.viz](r)}</div>`;
+}
+// In place, every poll: rebuilding would restart the transitions each second.
+function paintReadings(){
+  document.querySelectorAll('[data-rd]').forEach(el=>{
+    const r=READ_BY_ID[el.dataset.rd], v=rdVal(r), f=v===null?0:clamp01(v/r.max), c=rdColor(r,v);
+    el.querySelectorAll('.rd-val').forEach(t=>{t.textContent=rdText(v);
+      if(t.tagName==='text')t.setAttribute('fill',rdInk(c));});
+    const num=el.querySelector('.tbar-num,.tramp-num'); if(num)num.style.color=rdInk(c);
+    switch(el.dataset.style){
+    case 'gauge':{
+      el.querySelectorAll('.rd-arc').forEach(p=>{
+        p.setAttribute('stroke-dasharray',`${(f*270).toFixed(1)} 270`);p.setAttribute('stroke',c);});
+      const [ex,ey]=dialPt(DIAL_R,f);
+      el.querySelectorAll('.rd-end').forEach(e=>{e.setAttribute('cx',ex.toFixed(1));
+        e.setAttribute('cy',ey.toFixed(1));e.setAttribute('fill',c);});
+      break;}
+    case 'radial':
+      el.querySelectorAll('.rd-seg').forEach((s,i)=>{const mid=(i+0.5)/RADIAL_N;
+        s.setAttribute('stroke',v!==null&&mid<=f?segColor(r,mid):'var(--surface-2)');});
+      break;
+    case 'bars':{
+      const fill=el.querySelector('.tbar-fill'), tip=el.querySelector('.tbar-tip');
+      fill.style.width=(f*100).toFixed(1)+'%';fill.style.background=c;
+      tip.style.background=c;tip.style.color=c;
+      break;}
+    case 'ramp':{
+      const on=Math.round(f*RAMP_N), segs=[...el.querySelectorAll('.tramp-seg')].reverse();
+      segs.forEach((s,i)=>{const lit=v!==null&&i<on, sc=segColor(r,(i+0.5)/RAMP_N);
+        s.style.background=lit?sc:'';});
+      break;}
+    }
+  });
+}
+function renderVizSwitch(){
+  $('#vizSwitch').innerHTML=Object.entries(VIZ).map(([id,m])=>`<button class="viz-btn" data-viz="${id}"
+    title="${m.title}" aria-pressed="${S.viz===id}">${svgI(m.icon)}<span
+    class="viz-label">${m.name}</span></button>`).join('');
+}
+
+function vOverview(){
+  return `<div class="grid g3">${READINGS.map(readingCard).join('')}</div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">CPU package power</div>
+      <span class="kv"><span data-t="package_w">—</span> W
+        <span class="lbl" style="margin-left:12px">PL1 ${num(S.state.cpu_pl1)}
+        · PL2 ${num(S.state.cpu_pl2)} · PL4 ${num(S.state.cpu_pl4)} W</span></span></div>
+    <div class="lbl" style="margin-top:-2px">PL4 governs sub-second peaks, so it is not plotted.</div>
+    <svg class="chart" id="pwrchart"></svg>
+  </div>
+  <div class="grid g2" style="margin-top:var(--space-4)">
+    <div class="card"><div class="kick">Cooling</div>
+      <div class="row"><span class="lbl">Fan 1 · CPU</span><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
+      <div class="bar"><i data-bar="pwm1"></i></div>
+      <div class="row"><span class="lbl">Fan 2 · GPU</span><span class="kv"><span data-t="fan2_rpm">—</span> rpm</span></div>
+      <div class="bar"><i data-bar="pwm2"></i></div>
+    </div>
+    <div class="card"><div class="kick">Mode summary</div>
+      <div class="row"><span class="lbl">CPU limits</span><span class="kv">${num(S.state.cpu_pl1)} / ${num(S.state.cpu_pl2)} / ${num(S.state.cpu_pl4)} W</span></div>
+      <div class="row"><span class="lbl">Custom profile</span><span class="kv">${S.state.custom_profile?'armed':'off'}</span></div>
+      <div class="row"><span class="lbl">Charging</span><span class="kv">${esc(chargeName(S.state.charge_profile))}</span></div>
+      <div class="row"><span class="lbl">AC connected</span><span class="kv" data-t="ac_online">—</span></div>
+    </div>
+  </div>`;
+}
+
+// ── Fans ────────────────────────────────────────────────────────────────────
+// The editor works in DUTY PERCENT, not rpm. We command duty; rpm is a
+// measurement that drifts with dust, altitude and fan age, so an rpm axis would
+// promise a setpoint we cannot hold. Measured rpm is overlaid read-only instead.
+const CW=520,CH=210,CPAD={l:34,r:10,t:12,b:24},TMIN=30,TMAX=105;
+function cx(t){return CPAD.l+(t-TMIN)/(TMAX-TMIN)*(CW-CPAD.l-CPAD.r);}
+function cy(d){return CH-CPAD.b-(d/100)*(CH-CPAD.t-CPAD.b);}
+function curveChart(fan){
+  const pts=S.fan[fan]||[],floor=S.fan.min_duty||25;
+  const live=fan==='cpu'?{t:S.tel.cpu_temp_c,p:S.tel.pwm1}:{t:S.tel.gpu_temp_c,p:S.tel.pwm2};
+  const path=pts.map((p,i)=>`${i?'L':'M'}${cx(p[0]).toFixed(1)},${cy(p[2]).toFixed(1)}`).join('');
+  const grid=[40,50,60,70,80,90,100].map(t=>
+    `<line x1="${cx(t)}" y1="${CPAD.t}" x2="${cx(t)}" y2="${CH-CPAD.b}" stroke="var(--color-divider)"/>
+     <text x="${cx(t)}" y="${CH-8}" fill="var(--color-neutral-400)" font-size="9" text-anchor="middle">${t}</text>`).join('');
+  const yax=[0,25,50,75,100].map(d=>
+    `<line x1="${CPAD.l}" y1="${cy(d)}" x2="${CW-CPAD.r}" y2="${cy(d)}" stroke="var(--color-divider)"/>
+     <text x="${CPAD.l-5}" y="${cy(d)+3}" fill="var(--color-neutral-400)" font-size="9" text-anchor="end">${d}</text>`).join('');
+  const dots=pts.map((p,i)=>`<circle class="cpt" data-fan="${fan}" data-i="${i}"
+     cx="${cx(p[0]).toFixed(1)}" cy="${cy(p[2]).toFixed(1)}" r="5"><title>${p[0]}°C → ${p[2]}%  (falls back below ${p[1]}°C)</title></circle>`).join('');
+  const now=(live.t!=null&&live.p!=null)?
+    `<circle cx="${cx(live.t).toFixed(1)}" cy="${cy(Math.round(live.p*200/255)/2).toFixed(1)}"
+       class="cnow" r="4" fill="none" stroke="var(--color-warn)" stroke-width="2"/>`:'';
+  return `<svg class="curvechart" viewBox="0 0 ${CW} ${CH}" data-curve="${fan}">
+    <rect x="${CPAD.l}" y="${cy(floor)}" width="${CW-CPAD.l-CPAD.r}" height="${CH-CPAD.b-cy(floor)}"
+      fill="var(--color-danger-tint)"/>
+    ${yax}${grid}
+    <path d="${path}" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
+    ${dots}${now}</svg>`;
+}
+function vFans(){
+  if(!S.fan)return `<div class="card">reading fan state…</div>`;
+  if(S.state.fan_mode==='manual'&&!(S.fan.cpu&&S.fan.gpu))
+    return `<div class="card"><div class="kick">Fan control</div>
+      <div class="lbl">Manual mode is on but no curve could be read. Switch to Auto
+      and back, or re-apply a preset.</div></div>`;
+  const manual=S.state.fan_mode==='manual',floor=S.fan.min_duty||25;
+  return `
+  <div class="card">
+    <div class="row"><div class="kick">Fan control</div>
+      <div class="seg" id="fanmode">
+        <button data-v="auto" aria-pressed="${!manual}">Auto</button>
+        <button data-v="manual" aria-pressed="${manual}">Manual</button></div></div>
+    <div class="lbl">Auto leaves the fans to the firmware. Manual writes your curve into the
+      EC's own tables, honouring duty and fall-back temperature.</div>
+    <div class="lbl">No point may go below <b>${floor}%</b>. A new duty takes a few seconds
+      to reach at about ${S.fan.slew_pct_per_s}%/s.</div>
+  </div>
+  ${manual?`
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Load a curve</div>
+      <div class="seg" id="fanpreset">${['office','balanced','performance'].map(n=>
+        `<button data-v="${n}">${n[0].toUpperCase()+n.slice(1)}</button>`).join('')}</div></div>
+    <div class="lbl">Each power preset carries a matching curve. Picking one here loads it for
+      editing; drag any point up or down to change its duty.</div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">CPU fan</div><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
+    ${curveChart('cpu')}
+    <div class="lbl">Temperature °C across, duty % up. The ring is where the machine is right now.</div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">GPU fan</div><span class="kv"><span data-t="fan2_rpm">—</span> rpm</span></div>
+    ${curveChart('gpu')}
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <button class="btn" id="fanapply"${S.fanDirty?'':' disabled'}>Apply curve</button>
+    <span class="lbl" style="margin-left:12px">${S.fanDirty?'unsaved changes':'no changes'}</span>
+  </div>`:''}`;
+}
+
+// Monotonic by construction: dragging a point drags its neighbours out of the
+// way rather than letting the user build a curve the daemon will reject. The
+// floor is clamped here too, so the invalid state is unreachable in the UI
+// instead of being caught after the fact.
+function setDuty(fan,i,q){
+  const a=S.fan[fan],floor=S.fan.min_duty||25;
+  q=Math.max(floor,Math.min(100,Math.round(q)));
+  a[i][2]=q;
+  for(let j=i-1;j>=0;j--)a[j][2]=Math.min(a[j][2],q);
+  for(let j=i+1;j<a.length;j++)a[j][2]=Math.max(a[j][2],q);
+  S.fanDirty=true;
+}
+function redrawCurve(fan){
+  const svg=document.querySelector(`[data-curve="${fan}"]`);if(!svg)return;
+  const pts=S.fan[fan];
+  svg.querySelector('path').setAttribute('d',
+    pts.map((p,i)=>`${i?'L':'M'}${cx(p[0]).toFixed(1)},${cy(p[2]).toFixed(1)}`).join(''));
+  svg.querySelectorAll('.cpt').forEach(c=>{
+    const i=+c.dataset.i;c.setAttribute('cy',cy(pts[i][2]).toFixed(1));
+    const t=c.querySelector('title');
+    if(t)t.textContent=`${pts[i][0]}°C → ${pts[i][2]}%  (falls back below ${pts[i][1]}°C)`;});
+}
+function bindFans(){
+  const mode=$('#fanmode');
+  if(mode)mode.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    if(b.dataset.v==='manual'){
+      applySettings({fan_mode:'manual',fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});
+    }else{applySettings({fan_mode:'auto'});}
+    S.fanDirty=false;};
+  const pre=$('#fanpreset');
+  if(pre)pre.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    const c=S.fan.presets[b.dataset.v];if(!c)return;
+    S.fan.cpu=c.cpu.map(p=>p.slice());S.fan.gpu=c.gpu.map(p=>p.slice());
+    S.fanDirty=true;render();};
+  const ap=$('#fanapply');
+  if(ap)ap.onclick=()=>{S.fanDirty=false;
+    applySettings({fan_mode:'manual',fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
+
+  document.querySelectorAll('[data-curve]').forEach(svg=>{
+    let dragging=null;
+    const dutyAt=ev=>{const r=svg.getBoundingClientRect();
+      const yv=(ev.clientY-r.top)/r.height*CH;
+      return (CH-CPAD.b-yv)/(CH-CPAD.t-CPAD.b)*100;};
+    svg.addEventListener('pointerdown',ev=>{
+      const c=ev.target.closest('.cpt');if(!c)return;
+      dragging={fan:c.dataset.fan,i:+c.dataset.i};
+      svg.setPointerCapture(ev.pointerId);ev.preventDefault();});
+    svg.addEventListener('pointermove',ev=>{
+      if(!dragging)return;
+      setDuty(dragging.fan,dragging.i,dutyAt(ev));redrawCurve(dragging.fan);});
+    svg.addEventListener('pointerup',ev=>{
+      if(!dragging)return;dragging=null;
+      try{svg.releasePointerCapture(ev.pointerId);}catch(_){}
+      render();});
+  });
+}
+
+// ── GPU mode ────────────────────────────────────────────────────────────────
+// Deliberately two-step. Everything else in this app writes volatile EC state
+// that a power cycle undoes; this writes non-volatile firmware, so it should not
+// be one stray click away. The mode shown is read from the firmware variables,
+// never from stored intent.
+// ── what the hardware was holding before we wrote to it ─────────────────────
+// hydroc-apply overwrites stored intent into the hardware at every boot, which
+// is right -- almost nothing here survives a power cycle. The cost was that
+// nobody could tell which settings HAD survived, because our own write landed
+// first. This shows the reading taken immediately before that write, and only
+// when it disagreed: a setting the hardware kept on its own is a setting we
+// should be reading rather than applying, the way GPU mode already is.
+const foundName=k=>k==='charge_profile'?'Charging mode':cap1(k.replace(/_/g,' '))
+  .replace(/\b(cpu|gpu|ctgp|pl\d)\b/gi,m=>m.toUpperCase());
+const foundVal=(k,v)=>k==='charge_profile'?chargeName(v)
+  :typeof v==='string'?v.replace(/_/g,' '):JSON.stringify(v);
+function foundCard(){
+  const f=S.found;
+  if(!f||f.none||!f.differences||!f.differences.length)return '';
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Hardware differed at ${esc(f.reason||'apply')}</div>
+      <span class="kv">${esc((f.when||'').replace('T',' '))}</span></div>
+    <div class="lbl">Values read before your profile was applied.</div>
+    ${f.differences.map(d=>`<div class="row" style="margin-top:var(--space-2)">
+      <span>${esc(foundName(d.setting))}</span>
+      <span class="kv">had ${esc(foundVal(d.setting,d.found))} · wanted ${esc(foundVal(d.setting,d.intent))}</span>
+      </div>`).join('')}
+  </div>`;
+}
+
+// ── lock keys ───────────────────────────────────────────────────────────────
+// The Windows app's Num Lock switch is a synthesised keypress, not firmware.
+// Ours does the same into the built-in keyboard's own input device, and the
+// state shown is the keyboard LED -- what the compositor actually holds for
+// that keyboard. Picking On/Off sets it now and makes it the default at boot,
+// resume and login; "Leave alone" hands it back to the desktop.
+const LOCKNAMES={num:'Num Lock',caps:'Caps Lock'};
+function locksCard(){
+  const l=S.locks;
+  if(!l)return '';
+  if(!l.available)return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">Lock keys</div><div class="lbl">${esc(l.error||'keyboard not found')}</div></div>`;
+  const d=l.defaults||{};
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">Lock keys · built-in keyboard</div>
+    <div class="lbl">Sets it now and restores it at boot, resume and every login.
+      Leave alone lets the desktop decide.</div>
+    ${Object.keys(LOCKNAMES).map(k=>{const cur=d[k]===true?'on':d[k]===false?'off':'none';
+      return `<div class="row" style="margin-top:var(--space-3)">
+      <div><div style="font-size:13px">${LOCKNAMES[k]}</div>
+        <div class="lbl kv" style="font-size:11px">now ${l[k]===null?'unknown':l[k]?'on':'off'}</div></div>
+      <div class="seg" data-lock="${k}">${[['none','Leave alone'],['on','On'],['off','Off']].map(([v,n])=>
+        `<button data-v="${v}" aria-pressed="${cur===v}">${n}</button>`).join('')}</div></div>`;}).join('')}
+    ${S.lockMsg?`<div class="lbl" style="margin-top:var(--space-2);color:${
+      S.lockMsg.bad?'var(--color-danger)':'var(--color-accent)'}">${esc(S.lockMsg.text)}</div>`:''}
+  </div>`;
+}
+function bindLocks(){
+  document.querySelectorAll('[data-lock]').forEach(seg=>seg.onclick=async e=>{
+    const b=e.target.closest('[data-v]');if(!b)return;
+    const v=b.dataset.v, lock=seg.dataset.lock;
+    const d=await api('/api/locks',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({lock,on:v==='none'?null:v==='on'})});
+    if(d&&d.locks)S.locks=d.locks;
+    S.lockMsg=d&&d.ok?{text:`${LOCKNAMES[lock]}: ${v==='none'?'left to the desktop':v}`}
+                     :{text:'failed: '+((d&&d.error)||'no response'),bad:true};
+    render();});
+}
+
+// ── factory colour profile ──────────────────────────────────────────────────
+// The Windows app's Color Management "Restore": the panel was measured
+// at the factory and the profile sits on the maker's server, looked up by this
+// machine's serial number. The daemon fetches and stores it; applying it is
+// the desktop's job, so this shows the line to add rather than editing config.
+function iccCard(){
+  const c=S.icc;
+  if(!c)return '';
+  const p=c.panel, st=c.stored;
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Factory colour profile</div>
+      <span class="kv">${p?esc(p.panel_id+(p.name?' · '+p.name:'')):'no panel'}</span></div>
+    ${!p?`<div class="lbl">${esc(c.error||'built-in panel not found')}</div>`:st?`
+      <div class="lbl">${esc(st.description||'ICC profile')} · ICC ${esc(st.version||'?')} ·
+        ${esc(st.source||'')}</div>
+      <div class="lbl kv" style="font-size:11px">${esc(st.path)}</div>
+      <div class="lbl" style="margin-top:var(--space-2)">Hyprland (hyprmoncfg):</div>
+      <div class="lbl kv" style="font-size:11px;user-select:all">python3 -m hydroc.cli icc apply</div>
+      <div class="lbl">Monitor rule:
+        <span class="kv" style="user-select:all">${esc(c.hyprland_rule||'')}</span></div>
+      <div class="lbl">GNOME / KDE: import it in the colour settings.</div>`:`
+      <div class="lbl">Looks up this panel's factory profile by serial number over plain HTTP,
+        exactly as the Windows app does.</div>
+      <div style="margin-top:var(--space-3)"><button class="btn btn-primary" id="iccfetch">Get factory profile</button></div>`}
+    ${S.iccMsg?`<div class="lbl" style="margin-top:var(--space-2);color:${
+      S.iccMsg.bad?'var(--color-danger)':'var(--color-accent)'}">${esc(S.iccMsg.text)}</div>`:''}
+  </div>`;
+}
+// ── display colour mode ─────────────────────────────────────────────────────
+// The Windows app's display modes, as Hyprland's colour matrix rather than the
+// gamma ramp Windows writes -- the ramp is where the factory calibration
+// lives. Held by hydroc-display, a user-session service; this card is a remote.
+const DISPSLIDERS=[
+ {k:'brightness',n:'Brightness',u:'%'},{k:'temperature',n:'Colour temperature',u:' K',step:100},
+ {k:'red',n:'Red',u:''},{k:'green',n:'Green',u:''},{k:'blue',n:'Blue',u:''}];
+function displayCard(){
+  const d=S.display;
+  if(!d)return '';
+  if(d.running===false||!d.modes)return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">Display colour mode</div>
+    <div class="lbl">${esc(d.error||'hydroc-display is not running')}</div>
+    <div class="lbl kv" style="font-size:11px;user-select:all">systemctl --user start hydroc-display</div></div>`;
+  const m=d.modes.find(x=>x.id===d.mode)||d.modes[0];
+  const lim=d.limits||{};
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Display colour mode</div>
+      <span class="kv">${esc((d.applied_to||[]).join(', ')||'not applied')}</span></div>
+    <div class="lbl">Applied on top of the factory calibration.</div>
+    <div class="seg" id="dispmode" style="align-self:flex-start;margin-top:var(--space-3)">
+      ${d.modes.map(x=>`<button data-v="${x.id}" aria-pressed="${x.id===d.mode}">${esc(x.name)}${x.edited?' •':''}</button>`).join('')}</div>
+    ${DISPSLIDERS.map(sl=>{const [lo,hi]=lim[sl.k]||[0,255];const v=m.params[sl.k];
+      return `<div style="margin-top:var(--space-3)"><div class="row"><span class="lbl">${sl.n}</span>
+        <span class="kv" data-dispval="${sl.k}">${v}${sl.u}</span></div>
+        <input type="range" data-disp="${sl.k}" min="${lo}" max="${hi}" step="${sl.step||1}" value="${v}"></div>`;}).join('')}
+    <div style="margin-top:var(--space-3)"><button class="btn btn-secondary" id="dispreset"${m.edited?'':' disabled'}>Reset ${esc(m.name)}</button></div>
+    ${d.error?`<div class="lbl" style="margin-top:var(--space-2);color:var(--color-danger)">${esc(d.error)}</div>`:''}
+  </div>`;
+}
+async function setDisplay(body){
+  const d=await api('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(body)});
+  if(d)S.display=d;
+  render();
+}
+function bindDisplay(){
+  const seg=$('#dispmode');
+  if(seg)seg.onclick=e=>{const b=e.target.closest('[data-v]');if(b)setDisplay({mode:b.dataset.v});};
+  document.querySelectorAll('[data-disp]').forEach(r=>{
+    const k=r.dataset.disp, sl=DISPSLIDERS.find(x=>x.k===k);
+    r.oninput=()=>{S.dispDrag=true;const o=$(`[data-dispval="${k}"]`);if(o)o.textContent=r.value+sl.u;};
+    r.onchange=()=>{S.dispDrag=false;setDisplay({mode:S.display.mode,params:{[k]:+r.value}});};
+  });
+  const rs=$('#dispreset');if(rs)rs.onclick=()=>setDisplay({mode:S.display.mode,reset:true});
+}
+
+function bindIcc(){
+  const b=$('#iccfetch');
+  if(b)b.onclick=async()=>{S.iccMsg={text:'asking the Uniwill server…'};render();
+    const d=await api('/api/icc/fetch',{method:'POST'});
+    if(d&&d.icc)S.icc=d.icc;
+    S.iccMsg=d&&d.ok?{text:'stored'}:{text:'failed: '+((d&&d.error)||'no response'),bad:true};
+    render();};
+}
+
+function gpuCard(){
+  const g=S.gpu;
+  if(!g||!g.supported)return '';
+  if(!g.mode)return `<div class="card">
+    <div class="kick">Graphics mode</div>
+    <div class="lbl">${esc(g.error||'could not read the firmware variables')}</div></div>`;
+  const pend=S.gpuPending;
+  return `<div class="card">
+    <div class="row"><div class="kick">Graphics mode</div>
+      <span class="kv">${esc(g.label)}</span></div>
+    <div class="lbl">${esc(g.note)}</div>
+    ${g.reboot_pending?`<div class="lbl" style="color:var(--color-warn)">
+      A change has been written but not applied — reboot to take effect.</div>`:''}
+    ${g.writable===false?`<div class="lbl" style="margin-top:var(--space-3)">${esc(g.why_read_only||'read-only on this model')}</div>`
+    :`<div class="seg" id="gpumode" style="align-self:flex-start;margin-top:var(--space-3)">
+      ${g.modes.map(m=>`<button data-v="${m.id}" aria-pressed="${g.mode===m.id}">${esc(m.label)}</button>`).join('')}</div>`}
+    ${S.gpuMsg?`<div class="lbl" style="margin-top:var(--space-2);color:${
+      S.gpuMsg.bad?'var(--color-danger)':'var(--color-accent)'}">${esc(S.gpuMsg.text)}</div>`:''}
+    ${pend?`<div class="card" style="margin-top:var(--space-3);border-color:var(--color-warn)">
+      <div class="kick">Change to ${esc((g.modes.find(m=>m.id===pend)||{}).label||pend)}?</div>
+      <div class="lbl">${esc((g.modes.find(m=>m.id===pend)||{}).note||'')}</div>
+      <div class="lbl">Writes <b>firmware settings</b> — a power cycle will not undo it, and
+        it takes effect at the <b>next reboot</b>.</div>
+      ${(() => {const r=(g.modes.find(m=>m.id===pend)||{}).risks||[];
+        if(!r.length)return '';
+        return `<div class="card" style="margin-top:var(--space-3);border-color:var(--color-danger)">
+          <div class="kick" style="color:var(--color-danger)">${r.length} thing${
+            r.length>1?'s':''} could stop the desktop coming back</div>
+          ${r.map(x=>`<div style="margin-top:var(--space-2)">
+            <div><b>${esc(x.name)}</b></div>
+            <div class="lbl">${esc(x.detail)}</div>
+            <div class="lbl">→ ${esc(x.remedy)}</div></div>`).join('')}
+          <div class="lbl" style="margin-top:var(--space-3)">${esc(g.recovery||'')}</div>
+          <label style="display:flex;gap:8px;align-items:flex-start;margin-top:var(--space-3)">
+            <input type="checkbox" id="gpuack" ${S.gpuAck?'checked':''}>
+            <span>I have read these and want to write it anyway</span></label>
+        </div>`;})()}
+      <div style="margin-top:var(--space-3)">
+        <button class="btn" id="gpuconfirm">Write it</button>
+        <button class="btn" id="gpucancel" style="margin-left:8px">Cancel</button></div>
+    </div>`:''}
+  </div>`;
+}
+function bindGpu(){
+  const seg=$('#gpumode');
+  if(seg)seg.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    S.gpuMsg=null;
+    if(b.dataset.v===S.gpu.mode){S.gpuPending=null;render();return;}
+    S.gpuPending=b.dataset.v;render();};
+  const c=$('#gpucancel');if(c)c.onclick=()=>{
+    S.gpuPending=null;S.gpuMsg=null;S.gpuAck=false;render();};
+  const ack=$('#gpuack');
+  if(ack)ack.onchange=e=>{S.gpuAck=e.target.checked;render();};
+  const ok=$('#gpuconfirm');
+  if(ok){
+    // The checkbox only exists when there are risks; with none, nothing gates.
+    const risks=((S.gpu.modes||[]).find(m=>m.id===S.gpuPending)||{}).risks||[];
+    ok.disabled=risks.length>0&&!S.gpuAck;
+    ok.onclick=async()=>{
+    S.gpuMsg={text:'writing firmware…'};render();
+    const d=await api('/api/gpu/set',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:S.gpuPending,confirm:true,acknowledge_risks:!!S.gpuAck})});
+    if(d&&d.ok){
+      S.gpuPending=null;S.gpuAck=false;
+      S.gpuMsg={text:(d.message||'written — reboot to apply')
+                     +(d.recovery?'  '+d.recovery:'')};
+      const g=await api('/api/gpu');if(g)S.gpu=g;
+    }else{
+      S.gpuMsg={text:'failed: '+((d&&d.error)||'no response'),bad:true};
+    }
+    render();};}
+}
+function chargeName(id){const c=CHARGE.find(c=>c.id===id);return c?c.name:(id||'—');}
+
+function plSlider(key,label,max,armed,step){
+  const v=S.state[key], live=S.state[key+'_live'];
+  const warn=v&&v<25;
+  return `<div style="margin-top:var(--space-3)">
+    <div class="row"><span class="lbl">${label}</span>
+      <span class="kv">${v===0?'firmware default':num(v)+' W'}
+        ${live!==undefined&&live!==null?`<span class="lbl" style="margin-left:6px">live ${live} W</span>`:''}</span></div>
+    <input type="range" data-pl="${key}" min="0" max="${max}" step="${step||5}" value="${v||0}" ${armed?'':'disabled'}>
+    ${warn?'<span class="tag tag-warn">below 25 W is sluggish</span>':''}</div>`;
+}
+function vPerf(){
+  const armed=!!S.state.custom_profile, pl=S.state.cpu_power_limit;
+  const warn=pl&&pl<25;
+  const b=S.button||{};
+  // Exactly one of these two is in charge. native_mode is null whenever the
+  // custom-profile latch is up, so the state itself is the exclusion -- the
+  // UI only has to show it rather than track it.
+  const nat=S.nativeActive||null;
+  const natM=S.native.find(m=>m.id===nat)||{};
+  const pre=S.presets.find(p=>p.id===S.activePreset)||{};
+  const cyc=S.buttonCycle==='presets'?'presets':'native';
+  // Fan boost is its own feature: a machine can have the modes but not a measured
+  // boost, and a switch the server drops would look like it works.
+  const feats=(S.status.model||{}).features;
+  const canBoost=!feats||feats.includes('fan_boost');
+  return `<div class="card">
+    <div class="row"><div class="kick">The machine's own modes</div>
+      <span class="kv">${nat?esc(natM.name||nat):'not in use'}</span></div>
+    <div class="seg wrap" id="native" style="align-self:flex-start;margin-top:var(--space-3)">${
+      S.native.map(m=>`<button data-v="${m.id}" aria-pressed="${nat===m.id}">${esc(m.name)}</button>`).join('')}</div>
+    <div class="lbl" style="margin-top:var(--space-2)">${nat
+      ? esc(natM.desc||'')
+      : 'Hands power limits and fan curves to the EC, releasing your presets below.'}</div>
+    ${canBoost?`<div class="row" style="margin-top:var(--space-3)${nat?'':';opacity:.5'}">
+      <button class="sw" id="fanboost" aria-pressed="${!!S.state.fan_boost}"
+        ${nat?'':'disabled'}><i></i></button>
+      <div style="flex:1;line-height:1.25"><div style="font-size:13px">Fan boost</div>
+        <div class="lbl" style="font-size:11px">${nat
+          ? 'Runs the fans harder at the same temperature'
+          : 'Belongs to the machine\'s own modes. Pick one above first.'}</div></div>
+    </div>`:''}
+    <div class="lbl" id="nativemsg"></div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)${nat?';opacity:.72':''}">
+    <div class="row"><div class="kick">Your presets</div>
+      <span class="kv">${nat?'released':esc(pre.name||'Custom')}</span></div>
+    <div class="seg wrap" id="preset" style="align-self:flex-start;margin-top:var(--space-3)">${
+      S.presets.map(p=>`<button data-v="${p.id}" aria-pressed="${!nat&&S.activePreset===p.id}">${esc(p.name)}</button>`).join('')}
+      <button data-v="custom" aria-pressed="${!nat&&S.activePreset==='custom'}" disabled>Custom</button></div>
+    <div class="lbl" style="margin-top:var(--space-2)">${nat
+      ? `Held while ${esc(natM.name||'a native mode')} is active — pick one here to take the `
+        +'machine back.'
+      : esc(pre.desc||'Your own limits. Move any slider below and you land here.')}</div>
+    <div class="lbl" id="presetmsg"></div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Profile button</div></div>
+    <div class="lbl" style="margin-top:var(--space-2)">${b.listening
+      ? 'The button beside the power key cycles whichever of the two you pick here.'
+      : `Inactive — ${esc(b.error||'not listening')}.`}</div>
+    <div class="seg" id="bcycle" style="align-self:flex-start;margin-top:var(--space-3)">
+      <button data-v="native" aria-pressed="${cyc==='native'}">The machine's modes</button>
+      <button data-v="presets" aria-pressed="${cyc==='presets'}">My presets</button></div>
+    <div class="lbl" style="margin-top:var(--space-2)">The LED follows the EC in its own
+      modes; presets leave it white.</div>
+    <div class="lbl" id="bcyclemsg"></div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div><div class="card-title" style="font-size:14px">Custom profile mode</div>
+      <div class="lbl">Required before any power-limit write takes effect.
+      The profile LED beside the power button turns white.</div></div>
+      <button class="sw" id="armed" aria-pressed="${armed}"><i></i></button></div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4);opacity:${armed?1:.5}">
+    <div class="kick">CPU power limits</div>
+    <div class="lbl">PL1 is the sustained ceiling; PL2 and PL4 are boost and peak.
+      ${S.state.double_pl4?
+      '<span class="tag">PL4 stored at half scale on this machine</span>':''}</div>
+    ${plSlider('cpu_pl1','PL1 sustained',125,armed)}
+    ${plSlider('cpu_pl2','PL2 boost',125,armed)}
+    ${plSlider('cpu_pl4','PL4 peak',250,armed,S.state.double_pl4?2:5)}
+    ${armed?'':'<div class="lbl">Arm custom profile mode to enable.</div>'}
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">GPU configurable TGP offset</div>
+      <span class="kv">${num(S.state.gpu_ctgp_offset)} W</span></div>
+    <input type="range" id="ctgp" min="0" max="25" step="1" value="${S.state.gpu_ctgp_offset||0}">
+    <div class="lbl">Watts on top of base TGP. Setting the maximum leaves no headroom for Dynamic Boost.</div>
+  </div>
+  ${tccCard()}`;
+}
+// CPU temperature limit -- the TCC offset, entered as the temperature it
+// produces. The CPU throttles at TjMax minus the offset, so on a 100 °C part
+// typing 95 sets -5 and 85 sets -15. Stored and written as the offset (EC
+// 0x0786, the way the Windows app sets it); only this card speaks in degrees.
+// The "in force" line is what the CPU itself reports through the kernel, which
+// only the EC puts there, and the card says so when it differs from the set one.
+const TCC_RANGE=40;                 // offsets 0..40: a limit from TjMax-40 to TjMax
+// Nothing is written until Set (or Enter). The field used to apply on blur
+// and after the spinner settled, and the 10 s state refresh rebuilt it under
+// the user's cursor -- three ways to fight someone mid-entry. Plain text, so
+// no spinner; what is typed lives in S.tccDraft, so a refresh keeps it; and
+// data-keep has render() put focus and the caret back.
+function tccField(tj,off){
+  const lo=tj-TCC_RANGE, cur=String(tj-off);
+  // A draft the hardware now matches is done; until then it stays, so the
+  // field does not flick back to the old value while Set is in flight.
+  if(S.tccDraft!=null&&S.tccDraft.trim()===cur)S.tccDraft=null;
+  const draft=S.tccDraft;
+  const pending=draft!=null&&draft.trim()!==cur;
+  const msg=S.tccError?`<span style="color:var(--color-danger)">${esc(S.tccError)}</span>`
+    :pending?`Set to apply ${esc(draft.trim())} °C.`
+    :`${lo}–${tj} °C. TjMax is ${tj} °C, so this is an offset of −${off}.`;
+  return `<div class="row"><label class="lbl" for="tcc">Throttle at</label>
+      <span class="tccset"><input type="text" class="tempin" id="tcc" data-keep inputmode="numeric"
+        maxlength="3" autocomplete="off" spellcheck="false" value="${esc(draft??cur)}"
+        aria-invalid="${S.tccError?'true':'false'}"> <span class="lbl">°C</span>
+        <button class="btn btn-secondary" id="tccset">Set</button></span></div>
+    <div class="lbl" id="tccmsg">${msg}</div>`;
+}
+function tccCard(){
+  const st=S.state, tj=st.cpu_tjmax||100, on=!!st.cpu_tcc_enable, ap=st.cpu_tcc_applied;
+  if(st.cpu_tcc_enable===undefined&&ap==null)return '';
+  const off=on?(st.cpu_tcc_offset||0):0;
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div><div class="card-title" style="font-size:14px">CPU temperature limit</div>
+      <div class="lbl">${on?'The CPU slows itself down at this temperature'
+        :'Firmware default for the current mode'}</div></div>
+      <button class="sw" id="tccon" aria-pressed="${on}"${st.cpu_tcc_enable===undefined?' disabled':''}><i></i></button></div>
+    ${on?tccField(tj,off):''}
+    <div class="lbl">In force now: <span class="kv">${ap==null?'—':`throttles at ${tj-ap} °C`}</span>${ap==null?'':` (−${ap})`}.${
+      on&&ap!=null&&ap!==off?' <b>That is not what is set</b> — the EC has not applied it, or has put its own value back.':''}</div>
+  </div>`;
+}
+function vLpp(){
+  const l=S.lpp||{}, up=l.present, fan=S.lppFan===null?(l.fan||0):S.lppFan;
+  return `<div class="card">
+    <div class="row"><div><div class="card-title" style="font-size:14px">LPP cooling dock</div>
+      <div class="lbl">External liquid cooler over Bluetooth LE — not the laptop's EC.
+        ${up?`Connected to <span class="kv">${esc(l.address||'?')}</span>${l.uptime?` · up ${Math.round(l.uptime)}s`:''}`
+            :'<span class="tag tag-warn">not connected</span>'}</div></div>
+      <button class="btn" id="lppre">Reconnect</button></div>
+    ${!up&&l.last_error?`<div class="drift">${esc(l.last_error)}</div>`:''}
+  </div>
+  <div class="card" style="margin-top:var(--space-4);opacity:${up?1:.5}">
+    <div class="row"><div class="kick">Fan</div><span class="kv">${fan} %</span></div>
+    <input type="range" id="lppfan" min="0" max="100" step="5" value="${fan}" ${up?'':'disabled'}>
+    <div class="row" style="margin-top:var(--space-3)"><div class="kick">Pump</div></div>
+    <div class="seg wrap" id="lpppump" style="align-self:flex-start">${
+      (l.pump_modes||['low','medium','high','max']).map(m=>
+      `<button data-v="${m}" aria-pressed="${l.pump===m}" ${up?'':'disabled'}>${PUMP[m]||m}</button>`).join('')}</div>
+    <div class="lbl" id="lppmsg" style="margin-top:var(--space-3)"></div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="lbl">The dock forgets these when it loses power; values are what was
+      <em>sent</em>, not read back.</div>
+    ${l.last_notification?`<div class="drift">last frame from dock: ${esc(l.last_notification)}</div>`:''}
+  </div>`;
+}
+// ── battery lighting ────────────────────────────────────────────────────────
+// Keyboard and chin bar while unplugged. hydroc-server applies it on unplug and
+// gives back the previous keyboard level and the saved chin bar on plug-in.
+const BATTLIGHT=[
+ {id:'keep',name:'Keep',desc:'Lighting is not touched on battery.'},
+ {id:'dim',name:'Dim',desc:'Keyboard to 10 / 50 at most, chin bar to 20%. Restored on AC.'},
+ {id:'off',name:'Off',desc:'Keyboard and chin bar off on battery. Restored on AC.'}];
+function battLightCard(){
+  const b=S.battLight;
+  if(!b)return '';
+  const cur=BATTLIGHT.find(x=>x.id===b.mode)||BATTLIGHT[0];
+  return `<div class="card" style="margin-bottom:var(--space-4)">
+    <div class="row"><div class="kick">Lighting on battery</div>
+      <span class="kv">${b.on_battery===null?'power unknown':b.on_battery?'on battery':'on AC'}${
+        b.applied?' · '+esc(b.applied)+' now':''}</span></div>
+    <div class="seg" id="battlight" style="align-self:flex-start;margin-top:var(--space-3)">
+      ${BATTLIGHT.map(x=>`<button data-v="${x.id}" aria-pressed="${b.mode===x.id}">${x.name}</button>`).join('')}</div>
+    <div class="lbl">${esc(cur.desc)}</div>
+    ${S.saver&&S.saver.active&&b.on_battery?`<div class="lbl">Power Saver is engaged and has the lights
+      off; this setting takes over again when it releases.</div>`:''}
+    ${b.watcher&&!b.watcher.running?`<div class="lbl" style="color:var(--color-warn)">The power watcher is not running —
+      settings apply at the next unplug once hydroc-server is restarted.</div>`:''}
+    ${b.watcher&&b.watcher.error?`<div class="lbl" style="color:var(--color-danger)">${esc(b.watcher.error)}</div>`:''}
+    ${S.battLightMsg?`<div class="lbl" style="color:${S.battLightMsg.bad?'var(--color-danger)':'var(--color-accent)'}">${esc(S.battLightMsg.text)}</div>`:''}
+  </div>`;
+}
+// ── power saver ─────────────────────────────────────────────────────────────
+// Measured levers only (hydroc/battery/powersaver.py). It never touches refresh rate --
+// hyprmoncfg owns that and would fight it -- so it says so instead.
+const SAVER=[
+ {id:'auto',name:'Auto',desc:'On when you unplug, off when you plug in.'},
+ {id:'on',name:'On',desc:'Always on, plugged in or not.'},
+ {id:'off',name:'Off',desc:'Never on.'}];
+function saverCard(){
+  const p=S.saver;
+  if(!p)return '';
+  const cur=SAVER.find(x=>x.id===p.mode)||SAVER[0];
+  const power=p.on_battery===null?'power unknown':p.on_battery?'on battery':'on AC';
+  const r=p.rtx||{};
+  const awake=p.active&&r.state==='active';
+  const hz=p.panel_hz, hzHigh=p.active&&hz&&hz>p.panel_hz_target+1;
+  const errs=((p.last||{}).errors)||[];
+  return `<div class="card" style="margin-bottom:var(--space-4)">
+    <div class="row"><div class="kick">Power Saver</div>
+      <span class="kv">${power} · ${p.active?'engaged':'not engaged'}</span></div>
+    <div class="seg" id="saver" style="align-self:flex-start;margin-top:var(--space-3)">
+      ${SAVER.map(x=>`<button data-v="${x.id}" aria-pressed="${p.mode===x.id}">${x.name}</button>`).join('')}</div>
+    <div class="lbl">${esc(cur.desc)} While engaged: audio, Wi-Fi and PCI power saving,
+      the power-saver platform profile, lights off, and brightness capped
+      at ${p.brightness_cap_pct}% — never raised. Everything is given back on release,
+      except brightness or a profile you changed yourself.</div>
+    ${awake?`<div class="lbl" style="color:var(--color-warn)">The RTX is awake${
+      r.awake_s!=null?' ('+Math.round(r.awake_s/60)+' min)':''} — on battery that costs
+      more than everything above together. Open on it: ${esc((r.holders||[]).join(', ')||'nothing found')}.</div>`:''}
+    ${hzHigh?`<div class="lbl" style="color:var(--color-warn)">The panel is at ${hz} Hz. Power Saver
+      leaves refresh rate to hyprmoncfg — switching to ${p.panel_hz_target} Hz there saves more.</div>`:''}
+    ${errs.length?`<div class="lbl" style="color:var(--color-danger)">${esc(errs.join(' · '))}</div>`:''}
+    ${p.watcher&&!p.watcher.running?`<div class="lbl" style="color:var(--color-warn)">The power watcher is not running —
+      Power Saver applies once hydroc-server is restarted.</div>`:''}
+    ${p.watcher&&p.watcher.error?`<div class="lbl" style="color:var(--color-danger)">${esc(p.watcher.error)}</div>`:''}
+  </div>`;
+}
+function bindSaver(){
+  const seg=$('#saver');
+  if(seg)seg.onclick=async e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    const d=await api('/api/power-saver',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:b.dataset.v})});
+    if(d&&d.mode)S.saver=d;
+    render();
+    // The watcher applies it within a tick; read back what it did.
+    setTimeout(async()=>{const s=await api('/api/power-saver');if(s){S.saver=s;render();}},2500);};
+}
+
+function bindBattLight(){
+  const seg=$('#battlight');
+  if(seg)seg.onclick=async e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    const d=await api('/api/battery-lighting',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:b.dataset.v})});
+    if(d&&d.mode)S.battLight=d;
+    S.battLightMsg=d&&d.ok?{text:((d.result||{}).actions||[]).join(' · ')||'saved'}
+                          :{text:'failed: '+((d&&d.error)||'no response'),bad:true};
+    render();};
+}
+
+function vBatt(){
+  const cp=S.state.charge_profile;
+  return `<div class="drift" id="fabricating" style="display:none"></div>
+  ${saverCard()}
+  ${battLightCard()}
+  <div class="card"><div class="kick">Charging mode</div>
+    <div class="seg" id="charge">${CHARGE.map(c=>
+      `<button data-v="${c.id}" aria-pressed="${cp===c.id}">${c.name}</button>`).join('')}</div>
+    ${CHARGE.map(c=>cp===c.id?`<div class="lbl">${c.desc} <span class="tag">${c.token}</span></div>`:'').join('')}
+    <div class="lbl">Each mode asks the EC for a per-cell voltage cut. Measurements so far
+      were taken on Stationary.</div>
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Charge threshold</div>
+      <span class="kv">${S.state.charge_threshold==null
+        ? 'not available' : num(S.state.charge_threshold)+' %'}</span></div>
+    ${S.state.charge_threshold==null ? `
+    <div class="lbl">This system does not expose a charge threshold.</div>` : `
+    <input type="range" id="thr" min="20" max="100" value="${S.state.charge_threshold||80}">
+    <div class="lbl" style="margin-top:var(--space-2)">Measured: set to 60, charging stopped at
+      <span class="kv">3.93 V</span> per cell.</div>
+    <div class="lbl" style="margin-top:var(--space-2)"><strong>Above roughly 75 it does
+      nothing</strong> — charging also stops at a fixed <span class="kv">4.175 V</span> per
+      cell, near a reported 77%.</div>
+    <div class="lbl" style="margin-top:var(--space-2)">The number you set will
+      <em>not</em> match where charging stops: the EC uses its own state of charge, and the
+      reported figure keeps climbing after the current reaches zero.</div>`}
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Volts per cell</div>
+      <span class="kv"><span data-t="volts_per_cell">—</span> V</span></div>
+    <div class="vbar">
+      <i id="vfill" style="width:0%"></i>
+      <u id="vceil" title="charge stops here"></u>
+      <u class="rating" id="vrate" title="what the pack is rated for"></u>
+    </div>
+    <div class="vscale"><span>3.00</span><span>ceiling 4.175</span><span>rated 4.450</span></div>
+    <div class="lbl">Measured, not derived. Charging stops at the ceiling marker; the pack is
+      rated to the one on the right.</div>
+    <div class="lbl" style="margin-top:var(--space-2)" id="vnote"></div>
+  </div>
+  <div class="grid g3" style="margin-top:var(--space-4)">
+    <div class="card"><div class="kick">Health</div>
+      <div class="row"><span class="lbl">Cycles</span><span class="kv">${num(S.state.charge_cycles)}</span></div>
+      <div class="row"><span class="lbl">Charge</span><span class="kv"><span data-t="charge_now_mah">—</span> mAh</span></div>
+      <div class="row"><span class="lbl">Design</span><span class="kv"><span data-t="charge_full_design_mah">—</span> mAh</span></div>
+    </div>
+    <div class="card"><div class="kick">Live</div>
+      <div class="row"><span class="lbl">Current</span><span class="kv"><span data-t="current_ma">—</span> mA</span></div>
+      <div class="row"><span class="lbl">Voltage</span><span class="kv"><span data-t="volts_per_cell">—</span> V/cell</span></div>
+      <div class="row"><span class="lbl">Status</span><span class="kv" data-t="status">—</span></div>
+    </div>
+    <div class="card"><div class="kick">Measured vs reported</div>
+      <div class="row"><span class="lbl">Really moved</span>
+        <span class="kv"><span data-t="coulomb_measured_mah">—</span> mAh</span></div>
+      <div class="row"><span class="lbl">OS claims</span>
+        <span class="kv"><span data-t="coulomb_claimed_mah">—</span> mAh</span></div>
+      <div class="row"><span class="lbl">Ratio</span>
+        <span class="kv" id="cratio">—</span></div>
+      <div class="lbl" style="margin-top:var(--space-2)">Current integrated against the change
+        in the figure the OS reports. 1.0 means they agree.</div>
+    </div>
+  </div>`;
+}
+function vLight(){
+  const eff=S.kbTab==='effect';
+  return `<div class="card">
+    <div class="row"><div class="kick">Keyboard RGB</div><span class="tag">ITE 8291 · 048d:600b</span></div>
+    <div class="seg" id="kbtab" style="align-self:flex-start">
+      <button data-v="effect" aria-pressed="${eff}">Effect</button>
+      <button data-v="perkey" aria-pressed="${!eff}">Per-key</button></div>
+    ${eff?vEffect():vPerKey()}
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Chin bar</div><span class="tag">ITE 8233 · 048d:7001</span></div>
+    <div class="seg wrap" id="chin" style="align-self:flex-start">${CHIN.map(c=>
+      `<button data-v="${c.id}" aria-pressed="${S.chin.mode===c.id}">${c.name}</button>`).join('')}</div>
+    ${CHIN.find(c=>c.id===S.chin.mode&&c.tag)?'<div class="lbl"><span class="tag tag-warn">unverified</span> not yet confirmed on this hardware</div>':''}
+    ${CHIN.find(c=>c.id===S.chin.mode&&c.nocol)?'<div class="lbl">This effect runs on its own colours — the swatch below has no effect on it.</div>':''}
+    <div class="row"><span class="lbl">Brightness</span><span class="kv">${S.chin.bri} / 100</span></div>
+    <input type="range" id="chinbri" min="0" max="100" value="${S.chin.bri}">
+    ${CHIN_ANIMATED.includes(S.chin.mode)?speedSlider('chinspeed',S.chin.speed):''}
+    ${picker('chin',S.chin.color)}
+    <div class="sws"><button class="btn btn-primary" id="applychin">Apply to chin bar</button></div>
+    <div class="lbl" id="chinmsg"></div>
+  </div>`;
+}
+function vEffect(){
+  return `<div class="lbl">Colour is an 8-entry palette index, not free RGB.</div>
+  <div class="sws">${EFFECTS.map(e=>
+    `<button class="btn btn-secondary" data-eff="${e}" aria-pressed="${S.eff===e}" style="font-size:12px">${cap1(e)}</button>`).join('')}</div>
+  <div class="lbl" style="margin-top:8px">Effect colour</div>
+  <div class="sws">${FW_COLORS.map(([n,h],i)=>
+    `<button class="swatch" data-effcol="${i}" title="${n}" aria-pressed="${S.effColor===i}"
+     style="background:${h}">${n==='none'?'':''}</button>`).join('')}</div>
+  <div class="lbl">${esc(cap1(FW_COLORS[S.effColor]?FW_COLORS[S.effColor][0]:'?'))}</div>
+  <div class="row" style="margin-top:8px"><span class="lbl">Brightness</span><span class="kv">${S.kbBri} / 50</span></div>
+  <input type="range" id="kbbri" min="0" max="50" value="${S.kbBri}">
+  ${(S.effParams[S.eff]||[]).includes('speed')?speedSlider('kbspeed',S.kbSpeed)
+    :`<div class="lbl" style="margin-top:8px">${esc(cap1(S.eff))} runs at a fixed speed.</div>`}
+  <div class="sws" style="margin-top:8px"><button class="btn btn-primary" id="applyeff">Apply effect</button></div>
+  <div class="lbl" id="kbmsg"></div>`;
+}
+function vPerKey(){
+  const row1=KEYS.filter(k=>!k.gc),rest=KEYS.filter(k=>k.gc);
+  const cap=k=>{const bg=S.kbColors[k.id]||'#8CBF73';
+    const fs=k.label.length>4?7.5:k.label.length>2?8.5:9.5;
+    const fg=lum(bg)>0.55?'rgba(0,0,0,.78)':'rgba(255,255,255,.92)';
+    return `<div class="kcell" data-key="${k.id}" data-sel="${S.sel.includes(k.id)?1:0}"
+      style="${k.gc?`grid-column:${k.gc};grid-row:${k.gr}`:''}">
+      <div class="kcap" style="background:${bg}"><span style="font-size:${fs}px;color:${fg}">${esc(k.label)}</span></div></div>`;};
+  return `<div style="display:flex;gap:var(--space-6);flex-wrap:wrap;align-items:flex-start">
+    <div>
+      <div class="row" style="margin-bottom:6px"><span class="lbl">6 × 21 keys</span>
+        <span class="kv" style="font-size:11px;color:var(--color-neutral-400)">
+        ${S.sel.length?S.sel.length+' key'+(S.sel.length===1?'':'s')+' selected':'no selection'}</span></div>
+      <div class="kbwrap">
+        <div class="krow1">${row1.map(cap).join('')}</div>
+        <div class="kmain">${rest.map(cap).join('')}</div>
+      </div>
+      <div class="hint"><span>click select</span><span>shift+click add</span><span>alt+click row</span>
+        <span>ctrl+A all</span><span>esc clear</span></div>
+    </div>
+    <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:var(--space-4)">
+      <div>${picker('key',S.cur,'Paint colour')}</div>
+      <div><div class="lbl" style="margin-bottom:6px">Select region</div>
+        <div class="sws">${['all','frow','wasd','arrows','numpad','mods'].map(r=>
+          `<button class="btn btn-secondary" data-region="${r}" style="font-size:12px;padding:4px 8px">${r}</button>`).join('')}</div></div>
+      <div><div class="row"><span class="lbl">Brightness</span><span class="kv">${S.kbBri} / 50</span></div>
+        <input type="range" id="kbbri" min="0" max="50" value="${S.kbBri}"></div>
+      <div class="sws"><button class="btn btn-primary" id="applykb">Apply to keyboard</button>
+        <button class="btn btn-secondary" id="fillall">Fill all</button>
+        <button class="btn btn-secondary" id="clearsel">Clear</button></div>
+      <div class="lbl" id="kbmsg"></div>
+      <div class="card" style="padding:var(--space-3)"><div class="row">
+        <button class="sw" id="kbsave" aria-pressed="${S.kbSave}"><i></i></button>
+        <div style="flex:1;line-height:1.25"><div style="font-size:13px">Save to keyboard</div>
+          <div class="lbl" style="font-size:11px">Writes 8291 onboard flash — survives power loss</div></div>
+      </div>
+      <div class="row" style="margin-top:var(--space-3)">
+        <button class="sw" id="kbcorrect" aria-pressed="${S.kbCorrect}"><i></i></button>
+        <div style="flex:1;line-height:1.25"><div style="font-size:13px">White balance</div>
+          <div class="lbl" style="font-size:11px">Corrects white and orange only for this
+            panel; other colours are sent as picked</div></div>
+      </div></div>
+    </div>
+  </div>`;
+}
+function vSys(){
+  const pm=S.state.ac_auto_boot?'ac':S.state.usb_powershare_high?'usb':'none';
+  return `<div class="card">${TOGGLES.map(t=>
+    `<div class="row"><div><div style="font-size:13px">${t.name}</div>
+      <div class="lbl kv" style="font-size:11px">${t.path}</div></div>
+      <button class="sw" data-toggle="${t.id}" aria-pressed="${!!S.state[t.id]}"><i></i></button></div>`).join('')}
+  </div>
+  ${locksCard()}
+  ${iccCard()}
+  ${displayCard()}
+  ${foundCard()}
+  ${gpuCard()}
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">Power behaviour when off</div>
+    <div class="seg" id="pmode" style="align-self:flex-start">${POWERMODES.map(p=>
+      `<button data-v="${p.id}" aria-pressed="${pm===p.id}">${p.name}</button>`).join('')}</div>
+    <div class="lbl">${esc((POWERMODES.find(p=>p.id===pm)||{}).desc||'')}</div>
+  </div>`;
+}
+
+// ── telemetry paint (no re-render, so sliders keep focus) ──
+// The design's thresholds, in degrees: amber above 78 °C, red above 88 °C.
+function tempColorC(c){
+  return c>88?'var(--danger)':c>78?'var(--warn)':'var(--meter)';
+}
+function paintChart(){
+  const el=$('#pwrchart'); if(!el) return;
+  const h=S.hist.pkg;
+  // Match the viewBox to the element's real pixel width so the coordinate
+  // system is 1:1. With a fixed viewBox and width:100% the SVG scales
+  // non-uniformly, which stretches text glyphs and dash patterns horizontally.
+  const H=el.clientHeight||280,PAD=12;
+  const W=Math.max(120,Math.round(el.clientWidth||el.getBoundingClientRect().width||300));
+  el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  if(S.viz==='radial'){el.innerHTML=polarChart(h,W,H);return;}
+  const lim=S.state.cpu_pl1||0;
+  // PL2 only earns a line when it actually differs from PL1 -- when they match
+  // (the default) a second line is noise. PL4 is deliberately not drawn: it
+  // governs sub-second peaks, and at 1 Hz every sample is already a one-second
+  // average, so the trace can never reach it. A line it cannot touch would read
+  // as headroom rather than as a different timescale.
+  const lim2=(S.state.cpu_pl2&&S.state.cpu_pl2!==lim)?S.state.cpu_pl2:0;
+  const peak=Math.max(lim*1.25||0,lim2*1.15||0,...h,20);
+  const y=v=>H-PAD-(v/peak)*(H-PAD*2);
+  const x=i=>h.length<2?0:(i/(h.length-1))*W;
+  let g='';
+  [0.5,1].forEach(f=>{const yy=y(peak*f).toFixed(1);
+    g+=`<line class="grid" x1="0" y1="${yy}" x2="${W}" y2="${yy}"></line>`
+      +`<text class="chartlbl" x="2" y="${(+yy-3).toFixed(1)}">${Math.round(peak*f)}W</text>`;});
+  let body='';
+  if(h.length>1&&S.viz==='bars'){
+    // One bar per one-second sample in 60 fixed slots, filling from the
+    // right, so a fresh page does not draw five bars across the whole width.
+    const bw=W/60, x0=(60-h.length)*bw;
+    body=h.map((v,i)=>{const bh=Math.max(0,H-PAD-y(v)), last=i===h.length-1;
+      return `<rect x="${(x0+i*bw+0.8).toFixed(1)}" y="${(H-PAD-bh).toFixed(1)}" width="${Math.max(1,bw-1.6).toFixed(1)}"
+        height="${bh.toFixed(1)}" rx="1.5" fill="var(${last?'--accent-bright':'--accent'})"/>`;}).join('');
+  }else if(h.length>1&&S.viz==='ramp'){
+    // A heat strip: each second's cell as bright as its share of the scale.
+    const cw=W/60, x0=(60-h.length)*cw;
+    body=h.map((v,i)=>`<rect x="${(x0+i*cw).toFixed(1)}" y="${PAD}" width="${(cw+0.5).toFixed(1)}" height="${H-PAD*2}"
+      fill="var(--accent)" opacity="${(0.05+clamp01(v/peak)*0.92).toFixed(2)}"/>`).join('');
+  }else if(h.length>1){
+    const pts=h.map((v,i)=>`${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    body=`<polygon class="fill" points="0,${H} ${pts} ${W},${H}"></polygon>`
+        +`<polyline class="line" points="${pts}"></polyline>`
+        +`<circle class="end" cx="${W}" cy="${y(h[h.length-1]).toFixed(1)}" r="2.6"></circle>`;
+  }
+  const lim2Line=lim2?`<line class="limit2" x1="0" y1="${y(lim2).toFixed(1)}" x2="${W}" y2="${y(lim2).toFixed(1)}"></line>
+     <text class="chartlbl" text-anchor="end" x="${W-4}" y="${(y(lim2)-4).toFixed(1)}"
+       style="fill:var(--color-info)">PL2 ${lim2} W</text>`:'';
+  const limLine=lim?`<line class="limit" x1="0" y1="${y(lim).toFixed(1)}" x2="${W}" y2="${y(lim).toFixed(1)}"></line>
+     <text class="chartlbl" text-anchor="end" x="${W-4}" y="${(y(lim)-4).toFixed(1)}"
+       style="fill:var(--color-warn)">PL1 ${lim} W</text>`:'';
+  el.innerHTML=g+body+lim2Line+limLine;
+}
+// Radial style: a polar histogram of the last minute -- one spoke per second,
+// length proportional to power, inside a filled radar outline, with PL1 (and
+// PL2 when it differs) as dashed rings. Same scale as the linear charts.
+function polarChart(h,W,H){
+  const lim=S.state.cpu_pl1||0, lim2=(S.state.cpu_pl2&&S.state.cpu_pl2!==lim)?S.state.cpu_pl2:0;
+  const peak=Math.max(lim*1.25||0,lim2*1.15||0,...h,20);
+  const cx=W/2, cy=H/2, Rmax=H/2-7, inner=11, n=Math.max(h.length,1);
+  const rOf=v=>inner+clamp01(v/peak)*(Rmax-inner);
+  const pt=(i,v)=>{const a=((i/n)*360-90)*Math.PI/180,rr=rOf(v);return [cx+rr*Math.cos(a),cy+rr*Math.sin(a)];};
+  const rings=[0.25,0.5,0.75,1].map(f=>`<circle cx="${cx}" cy="${cy}" r="${rOf(peak*f).toFixed(1)}"
+    fill="none" stroke="var(--surface-2)" stroke-width="1"/>`).join('');
+  const ring=(v,col,dash)=>v?`<circle cx="${cx}" cy="${cy}" r="${rOf(v).toFixed(1)}" fill="none"
+    stroke="var(${col})" stroke-width="1" stroke-dasharray="${dash}" opacity=".7"/>`:'';
+  const spokes=h.map((v,i)=>{const [x0,y0]=pt(i,0),[x1,y1]=pt(i,v),last=i===h.length-1;
+    return `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"
+      stroke="var(${last?'--accent-bright':'--accent'})" stroke-width="${last?2.1:1}" stroke-linecap="round"
+      opacity="${(0.28+clamp01(v/peak)*0.72).toFixed(2)}"/>`;}).join('');
+  const poly=h.length>2?`<polygon points="${h.map((v,i)=>pt(i,v).map(c=>c.toFixed(1)).join(',')).join(' ')}"
+    fill="var(--accent)" opacity=".15"/>`:'';
+  const key=(lim?`<text class="chartlbl" text-anchor="end" x="${W-4}" y="16" style="fill:var(--warn)">PL1 ${lim} W</text>`:'')
+    +(lim2?`<text class="chartlbl" text-anchor="end" x="${W-4}" y="32" style="fill:var(--info)">PL2 ${lim2} W</text>`:'');
+  return rings+ring(lim2,'--info','2 4')+ring(lim,'--warn','3 3')+poly+spokes+key;
+}
+function paintTelemetry(){
+  paintReadings();
+  document.querySelectorAll('[data-bar]').forEach(b=>{
+    const v=S.tel[b.dataset.bar];
+    b.style.width=(v===null||v===undefined?0:Math.max(0,Math.min(100,v/255*100)))+'%';
+  });
+  paintChart();
+  // Volts per cell against the two limits. 3.00 V is a conventional Li-ion
+  // cutoff and 4.450 the pack's rating, so the track spans what the cells
+  // could do and the fill shows what the firmware allows.
+  const VMIN=3.0, VCEIL=4.175, VRATE=4.45;
+  const vpos=v=>Math.max(0,Math.min(100,(v-VMIN)/(VRATE-VMIN)*100));
+  const vf=$('#vfill'), vc=$('#vceil'), vr=$('#vrate'), vn=$('#vnote');
+  if(vf){
+    const v=S.tel.volts_per_cell;
+    vf.style.width=(v===null||v===undefined?0:vpos(v))+'%';
+    vf.style.background=(v!==null&&v!==undefined&&v>VCEIL+0.005)
+      ?'var(--color-warn)':'var(--meter)';
+    if(vc)vc.style.left=vpos(VCEIL)+'%';
+    if(vr)vr.style.left='calc(100% - 2px)';
+    if(vn)vn.textContent=(v===null||v===undefined)?''
+      :S.tel.current_ma>0&&S.tel.status==='Discharging'
+        ? `Under a ${S.tel.current_ma} mA load, so this reads low — terminal voltage `
+          +`includes the drop across the pack's own resistance. It recovers when the load does.`
+      :S.tel.current_ma>0&&S.tel.status==='Charging'
+        ? `Charging at ${S.tel.current_ma} mA, so this reads high for the same reason. `
+          +`The resting voltage is lower than shown.`
+        : 'At rest, so this is close to the cells\' true open-circuit voltage.';
+  }
+
+  // The seam, said plainly: the OS reports charge moving and none is.
+  const fab=$('#fabricating');
+  if(fab){
+    const on=!!S.tel.fabricating;
+    fab.style.display=on?'':'none';
+    if(on)fab.textContent=
+      `The battery is not charging. Current is 0 mA, and the reported figure has `
+      +`climbed ${S.tel.coulomb_claimed_mah} mAh since this leg began while `
+      +`${S.tel.coulomb_measured_mah} mAh actually moved. The charge ended; the number `
+      +`is still going up.`;
+  }
+  const cr=$('#cratio');
+  if(cr){
+    const r=S.tel.coulomb_ratio;
+    cr.textContent=(r===null||r===undefined)?'—':r.toFixed(3);
+    cr.style.color=(r===null||r===undefined)?'':
+      (r<0.85||r>1.15)?'var(--color-danger)':'';
+  }
+  document.querySelectorAll('[data-t]').forEach(el=>{
+    const k=el.dataset.t;let v=S.tel[k];
+    if(k==='ac_online')v=v===true?'yes':v===false?'no':'—';
+    if(typeof v==='number')v=Number.isInteger(v)?v:v.toFixed(k==='volts_per_cell'?3:1);
+    el.textContent=v===undefined||v===null?'—':v;
+  });
+}
+
+// The filled part of every slider track (see the input[type=range] rule).
+function rangeFill(r){
+  const lo=+r.min||0, hi=r.max===''?100:+r.max, v=+r.value;
+  r.style.setProperty('--fill',(hi>lo?Math.max(0,Math.min(1,(v-lo)/(hi-lo)))*100:0).toFixed(1)+'%');
+}
+function syncRanges(root=document){root.querySelectorAll('input[type=range]').forEach(rangeFill);}
+document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('input[type=range]'))rangeFill(e.target);});
+
+// ── events ──
+function bind(){
+  $('#nav').onclick=e=>{const b=e.target.closest('[data-sec]');if(b){S.section=b.dataset.sec;render();}};
+  $('#vizSwitch').onclick=e=>{const b=e.target.closest('[data-viz]');
+    if(!b||b.dataset.viz===S.viz)return;S.viz=b.dataset.viz;saveViz(S.viz);render();};
+  const re=$('#reapply');if(re)re.onclick=()=>applySettings(S.profile,false);
+  const dm=$('#dismiss');if(dm)dm.onclick=()=>{S.applyResult=null;render();};
+
+  const armed=$('#armed');
+  if(armed)armed.onclick=()=>applySettings({custom_profile:!S.state.custom_profile});
+  document.querySelectorAll('[data-pl]').forEach(r=>
+    r.onchange=()=>applySettings({[r.dataset.pl]:+r.value}));
+  const ctgp=$('#ctgp');
+  if(ctgp)ctgp.onchange=()=>applySettings({gpu_ctgp_offset:+ctgp.value});
+  // Turning the limit on starts from the offset already in force, so the
+  // switch alone changes nothing the CPU does.
+  const tccon=$('#tccon'),tccr=$('#tcc');
+  if(tccon)tccon.onclick=()=>{S.tccDraft=null;S.tccError=null;applySettings(S.state.cpu_tcc_enable
+    ?{cpu_tcc_enable:false}
+    :{cpu_tcc_enable:true,cpu_tcc_offset:Math.min(40,S.state.cpu_tcc_applied??5)});};
+  // Typed as a temperature, written as the offset. Enter, leaving the field,
+  // or a pause after the spinner arrows applies it -- never one EC write per
+  // arrow click.
+  if(tccr){
+    const tj=S.state.cpu_tjmax||100, lo=tj-TCC_RANGE;
+    tccr.oninput=()=>{S.tccDraft=tccr.value;S.tccError=null;
+      tccr.setAttribute('aria-invalid','false');};
+    const set=()=>{
+      const raw=tccr.value.trim(), t=Number(raw);
+      if(!/^\d+$/.test(raw)||t<lo||t>tj){
+        S.tccDraft=tccr.value;S.tccError=`Enter a whole number from ${lo} to ${tj} °C.`;render();return;}
+      S.tccError=null;
+      if(tj-t===S.state.cpu_tcc_offset){S.tccDraft=null;render();return;}
+      applySettings({cpu_tcc_enable:true,cpu_tcc_offset:tj-t});
+    };
+    tccr.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();set();}};
+    $('#tccset').onclick=set;
+  }
+  const ch=$('#charge');
+  if(ch)ch.onclick=e=>{const b=e.target.closest('[data-v]');if(b)applySettings({charge_profile:b.dataset.v});};
+
+  document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>
+    applySettings({[b.dataset.toggle]:b.getAttribute('aria-pressed')!=='true'}));
+  const rb=$('#repair');
+  if(rb)rb.onclick=async()=>{
+    rb.disabled=true; S.repair={pending:true}; render();
+    const d=await api('/api/repair',{method:'POST'});
+    S.repair=d||{ok:false,error:'no response from the daemon'};
+    S.repair.pending=false;
+    if(d&&d.checks){S.health={checks:d.checks,
+      ok:!d.checks.some(c=>!c.ok&&!c.optional),
+      failed:d.checks.filter(c=>!c.ok&&!c.optional).length,
+      repairable:d.checks.some(c=>!c.ok&&c.repair)};}
+    render(); refreshState();
+  };
+
+  const preset=$('#preset');
+  if(preset)preset.onclick=async e=>{const b=e.target.closest('[data-v]');
+    if(!b||b.disabled)return;
+    msg('#presetmsg','applying '+b.textContent+'…');
+    const d=await api('/api/preset',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({preset:b.dataset.v})});
+    // A preset takes the machine back off the EC, so the native row has
+    // to clear here too or both rows show a selection at once.
+    if(d&&d.state){S.state=d.state;S.activePreset=d.active;S.nativeActive=null;}
+    msg('#presetmsg',d&&d.ok?`applied ${b.textContent}`
+        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+    refreshState();};
+
+  const native=$('#native');
+  if(native)native.onclick=async e=>{const b=e.target.closest('[data-v]');
+    if(!b||b.disabled)return;
+    msg('#nativemsg','applying '+b.textContent+'…');
+    const d=await api('/api/native',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:b.dataset.v})});
+    if(d&&d.state){S.state=d.state;S.nativeActive=d.active||null;}
+    msg('#nativemsg',d&&d.ok?`applied ${b.textContent}`
+        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+    refreshState();};
+
+  const fb=$('#fanboost');
+  if(fb)fb.onclick=async()=>{
+    if(!S.nativeActive)return;
+    msg('#nativemsg','applying…');
+    const d=await api('/api/native',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:S.nativeActive,boost:!S.state.fan_boost})});
+    if(d&&d.state)S.state=d.state;
+    msg('#nativemsg',d&&d.ok?`fan boost ${d.boost?'on':'off'}`
+        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+    refreshState();};
+
+  const bcycle=$('#bcycle');
+  if(bcycle)bcycle.onclick=async e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    const d=await api('/api/button-cycle',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({cycle:b.dataset.v})});
+    if(d&&d.ok){S.buttonCycle=d.cycle;render();}
+    else msg('#bcyclemsg','failed: '+((d&&d.error)||'no response'),true);};
+
+  const thr=$('#thr');
+  if(thr)thr.onchange=()=>applySettings({charge_threshold:+thr.value});
+
+  const pmode=$('#pmode');
+  if(pmode)pmode.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    applySettings({ac_auto_boot:b.dataset.v==='ac',usb_powershare_high:b.dataset.v==='usb'});};
+
+  const kbtab=$('#kbtab');
+  if(kbtab)kbtab.onclick=e=>{const b=e.target.closest('[data-v]');if(b){S.kbTab=b.dataset.v;render();}};
+  const chin=$('#chin');
+  if(chin)chin.onclick=e=>{const b=e.target.closest('[data-v]');
+    if(b){S.chin.mode=b.dataset.v;S.chinTouched=true;render();}};
+  const cb=$('#chinbri');if(cb)cb.oninput=()=>{S.chin.bri=+cb.value;};
+  const chinSpd=$('#chinspeed');
+  if(chinSpd)chinSpd.oninput=()=>{S.chin.speed=+chinSpd.value;S.chinTouched=true;
+    chinSpd.previousElementSibling.querySelector('.kv').textContent=`${chinSpd.value} / ${SPEED_MAX}`;};
+  const kbSpd=$('#kbspeed');
+  if(kbSpd)kbSpd.oninput=()=>{S.kbSpeed=+kbSpd.value;
+    kbSpd.previousElementSibling.querySelector('.kv').textContent=`${kbSpd.value} / ${SPEED_MAX}`;};
+
+  // cooling dock
+  // Live controls. Dragging only updates the readout -- sending on every
+  // `input` would spam BLE writes across the drag -- and the value goes to the
+  // dock on release. Bluetooth writes here are unacknowledged, so the message
+  // says "sent", never "applied".
+  const lppSend=async(body,label)=>{
+    msg('#lppmsg','sending…');
+    const d=await api('/api/lpp/set',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(d&&d.ok)S.lpp={...S.lpp,...d};
+    msg('#lppmsg',d&&d.ok?`sent — ${label}`
+        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+    if(d&&!d.ok)render();
+  };
+  const lf=$('#lppfan');
+  if(lf){
+    lf.oninput=()=>{S.lppFan=+lf.value;
+      const kv=lf.previousElementSibling&&lf.previousElementSibling.querySelector('.kv');
+      if(kv)kv.textContent=`${lf.value} %`;};
+    lf.onchange=()=>lppSend({fan:S.lppFan},`fan ${S.lppFan}%`);
+  }
+  const lp=$('#lpppump');
+  if(lp)lp.onclick=async e=>{const b=e.target.closest('[data-v]');
+    if(!b||b.disabled)return;
+    S.lpp={...S.lpp,pump:b.dataset.v};render();
+    await lppSend({pump:b.dataset.v},`pump ${PUMP[b.dataset.v]||b.dataset.v}`);};
+  const lr=$('#lppre');
+  if(lr)lr.onclick=async()=>{msg('#lppmsg','scanning for the dock…');
+    const d=await api('/api/lpp/reconnect',{method:'POST'});
+    S.lpp=d||{running:false};
+    msg('#lppmsg',d&&d.ok?'connected':'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+    render();};
+
+  // keyboard editor
+  document.querySelectorAll('[data-key]').forEach(el=>el.onclick=e=>{
+    const id=el.dataset.key,k=KEYS.find(x=>x.id===id);
+    if(e.altKey)S.sel=KEYS.filter(x=>k.gc?x.row===k.row&&x.gc:!x.gc).map(x=>x.id);
+    else if(e.shiftKey){const i=S.sel.indexOf(id);i>=0?S.sel.splice(i,1):S.sel.push(id);}
+    else S.sel=[id];
+    render();
+  });
+  document.querySelectorAll('[data-region]').forEach(b=>b.onclick=()=>{
+    const r=b.dataset.region;
+    S.sel=r==='all'?KEYS.map(k=>k.id):KEYS.filter(k=>k.region===r).map(k=>k.id);
+    render();
+  });
+  const fa=$('#fillall');if(fa)fa.onclick=()=>{KEYS.forEach(k=>S.kbColors[k.id]=S.cur);render();};
+  const cs=$('#clearsel');if(cs)cs.onclick=()=>{S.sel=[];render();};
+  const kb=$('#kbbri');if(kb)kb.oninput=()=>{S.kbBri=+kb.value;};
+  const ks=$('#kbsave');if(ks)ks.onclick=()=>{S.kbSave=!S.kbSave;render();};
+  const kc=$('#kbcorrect');if(kc)kc.onclick=()=>{S.kbCorrect=!S.kbCorrect;render();};
+
+  const msg=(sel,t,bad)=>{const el=$(sel);if(el){el.textContent=t;
+    el.style.color=bad?'var(--color-danger)':'var(--color-accent)';}};
+  const ak=$('#applykb');
+  if(ak)ak.onclick=async()=>{msg('#kbmsg','applying…');
+    const d=await api('/api/rgb/perkey',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({colors:S.kbColors,brightness:S.kbBri,save:S.kbSave,correct:S.kbCorrect})});
+    msg('#kbmsg',d&&d.ok?`applied ${d.keys} keys${d.saved?' · saved to flash':''}`:
+      'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
+
+  document.querySelectorAll('[data-eff]').forEach(b=>b.onclick=()=>{S.eff=b.dataset.eff;render();});
+  document.querySelectorAll('[data-effcol]').forEach(b=>b.onclick=()=>{S.effColor=+b.dataset.effcol;render();});
+  const ae=$('#applyeff');
+  if(ae)ae.onclick=async()=>{msg('#kbmsg','applying…');
+    const d=await api('/api/rgb/effect',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:S.eff,brightness:S.kbBri,color_idx:S.effColor,save:S.kbSave,
+        speed:KB_SPEED_INVERTED?toWireSpeed(S.kbSpeed):S.kbSpeed})});
+    msg('#kbmsg',d&&d.ok?`applied ${S.eff}`:'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
+
+  // Colour pickers. Dragging must NOT re-render: render() rebuilds innerHTML,
+  // which would drop the slider mid-drag. Patch the preview in place on input
+  // and only re-render on release, when the keyboard map needs to catch up.
+  document.querySelectorAll('[data-picker]').forEach(p=>{
+    const id=p.dataset.picker;
+    const read=()=>CHAN.map(([k])=>+p.querySelector(`[data-ch="${k}"]`).value);
+    const store=hex=>{
+      if(id==='chin')S.chin.color=hex;
+      else{S.cur=hex;S.sel.forEach(kid=>S.kbColors[kid]=hex);}
+    };
+    const paint=hex=>{
+      p.querySelector('[data-pv]').style.background=hex;
+      p.querySelector('[data-hexlbl]').textContent=hex;
+      const inp=p.querySelector('[data-hexin]');
+      if(document.activeElement!==inp)inp.value=hex;
+    };
+    p.querySelectorAll('.ch').forEach(sl=>{
+      sl.oninput=()=>{
+        p.querySelector(`[data-val="${sl.dataset.ch}"]`).textContent=sl.value;
+        const hex=rgb2hex(...read());store(hex);paint(hex);
+      };
+      sl.onchange=()=>render();
+    });
+    const hx=p.querySelector('[data-hexin]');
+    hx.oninput=()=>{
+      const t=hx.value.trim().replace(/^#/,'');
+      if(!/^[0-9a-fA-F]{6}$/.test(t))return;      // ignore half-typed input
+      const hex='#'+t.toUpperCase();
+      store(hex);paint(hex);
+      const v=hex2rgb(hex);
+      CHAN.forEach(([k],i)=>{p.querySelector(`[data-ch="${k}"]`).value=v[i];
+        p.querySelector(`[data-val="${k}"]`).textContent=v[i];});
+    };
+    hx.onchange=()=>render();
+  });
+  const ac2=$('#applychin');
+  if(ac2)ac2.onclick=async()=>{msg('#chinmsg','applying…');
+    const d=await api('/api/rgb/chinbar',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:S.chin.mode,color:S.chin.color,brightness:S.chin.bri,
+        speed:toWireSpeed(S.chin.speed)})});
+    msg('#chinmsg',d&&d.ok?`chin bar → ${S.chin.mode}`:'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
+  bindFans();
+  bindGpu();
+  bindLocks();
+  bindIcc();
+  bindDisplay();
+  bindBattLight();
+  bindSaver();
+}
+window.addEventListener('keydown',e=>{
+  if(S.section!=='light'||S.kbTab!=='perkey')return;
+  if(e.key==='Escape'){S.sel=[];render();}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();S.sel=KEYS.map(k=>k.id);render();}
+});
+
+window.addEventListener('resize',sizeCurves);
+// The nav needs no live data, so it does not wait for the first EC read.
+renderNav();refreshState();poll();setInterval(poll,1000);setInterval(refreshState,10000);
+</script>
+</body>
+</html>

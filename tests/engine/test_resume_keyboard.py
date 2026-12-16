@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import batterylight, server
+from hydroc.battery import dimming as batterylight
+from hydroc import server
 
 
 class Kbd:

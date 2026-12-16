@@ -4,7 +4,7 @@
 The Origin and Host checks stop web pages, but a local process sends no Origin
 at all, and loopback is shared by every account and sandboxed app on the
 machine. Every POST now needs the token the daemon hands to seat0's active
-user (hydroc/apitoken.py). These drive the real Handler over a real socket.
+user (hydroc/security/apitoken.py). These drive the real Handler over a real socket.
 """
 
 import json
@@ -18,7 +18,8 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
-from hydroc import apitoken, server
+from hydroc.security import apitoken
+from hydroc import server
 
 
 class TokenRouteTest(unittest.TestCase):

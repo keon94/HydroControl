@@ -60,8 +60,8 @@ from datetime import datetime
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))  # the repository root
 sys.path.insert(0, HERE)
 
-from hydroc.hardware import Hardware  # noqa: E402
-from hydroc.powersaver import (dgpu_holders as _dgpu_holders,  # noqa: E402
+from hydroc.core.hardware import Hardware  # noqa: E402
+from hydroc.battery.powersaver import (dgpu_holders as _dgpu_holders,  # noqa: E402
                                dgpu_nodes as _dgpu_nodes, find_dgpu, rtx_state)
 
 BAT = "/sys/class/power_supply/BAT0"

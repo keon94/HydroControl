@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import version
+from hydroc.core import version
 
 
 class StampTest(unittest.TestCase):

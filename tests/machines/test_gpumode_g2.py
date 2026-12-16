@@ -3,7 +3,7 @@
 the AMD encoding, and the door.
 
 The G2 class does the reading and writing (vendors/brands/eluktronics/
-hydroc16/g2.py, from config/); hydroc.gpumode puts the operating system's
+hydroc16/g2.py, from config/); hydroc.gpu.mode puts the operating system's
 side around it. test_g2_recorded.py pins what was measured; this adds the
 edges: the labels, a structure of the wrong size, a door that won't open,
 a mode the BIOS can't undo, and how a pending reboot is told.
@@ -16,8 +16,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import gpumode as gm
-from hydroc import machine
+from hydroc.gpu import mode as gm
+from hydroc.core import machine
 from tests.machines.fake_machine import OEM_GUID, FakeMachine
 
 OEM = f"OemMagicVariable-{OEM_GUID}"

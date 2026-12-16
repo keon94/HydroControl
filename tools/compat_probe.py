@@ -17,7 +17,7 @@ WHAT THIS DOES NOT DO
 ---------------------
 It never writes. Not one byte, to any register, ever. It also skips the fan
 tachometer registers, which are the one read known to stall this EC's fan
-control loop (DESIGN.md §4.2). Reads are paced at the interval the driver uses.
+control loop (vendors/chassis/uniwill/README.md, EC pacing). Reads are paced at the interval the driver uses.
 
 USAGE
 -----
@@ -45,9 +45,10 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
-from hydroc import gpumode, machine         # noqa: E402
-from hydroc.ec import EC, ECUnavailable      # noqa: E402
-from hydroc.hardware import PLATFORM, Hardware, find_hwmon   # noqa: E402
+from hydroc.gpu import mode as gpumode         # noqa: E402
+from hydroc.core import machine  # noqa: E402
+from hydroc.core.ec import EC, ECUnavailable      # noqa: E402
+from hydroc.core.hardware import PLATFORM, Hardware, find_hwmon   # noqa: E402
 
 # Identity and capability registers only. No tachos (0x0464/5, 0x046C/D) and
 # nothing in a range we have not already characterised.

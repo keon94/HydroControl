@@ -58,7 +58,7 @@ write 0x07A6
 | Balanced Mode | 1 (constructor default) | `01` | `balanced` |
 | Stationary Mode | 2 | `10` | `stationary` |
 
-HydroControl's `CHARGE_PROFILES` mapping (`hydroc/hardware.py`) matches.
+HydroControl's `CHARGE_PROFILES` mapping (`hydroc/core/hardware.py`) matches.
 
 **When it writes:**
 - service start (`Init()` reads `HKLM\SOFTWARE\OEM\GamingCenter2\BatteryProtection2\HealthProtectionStatus`, then applies it)
@@ -925,7 +925,7 @@ The `HIDKeyboard3` table, for reference, since we recovered it:
 | orange `FF A5 00` | `FF 7D 00` |
 | yellow `FF FF 00` | `D2 FF ..` |
 
-It lives in `hydroc.rgb.CHEAT_RGB` behind `correct=False`, which is where it
+It lives in `hydroc.lighting.rgb.CHEAT_RGB` behind `correct=False`, which is where it
 stays. Applying it here is what made white read purplish.
 
 **Correction to an earlier reading.** This section used to say the LED vendor

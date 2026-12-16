@@ -106,8 +106,8 @@ class OriginTest(unittest.TestCase):
 
 
 class StaticFileContainmentTest(unittest.TestCase):
-    """UI_DIR ends in "ui", so a startswith check also accepts a sibling
-    directory named ui_anything. No such directory exists, which made this
+    """UI_DIR ends in "web", so a startswith check also accepts a sibling
+    directory named web_anything. No such directory exists, which made this
     one mkdir from exploitable rather than safe."""
 
     def test_a_sibling_prefix_directory_is_not_inside_the_ui_dir(self):

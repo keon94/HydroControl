@@ -9,7 +9,7 @@ before sending them, but only for some device types. It picks the type from
 the controller's firmware version on usage page 0xFF02, sub-keyed by the EC's
 KBID, and switches on nothing else.
 
-hydroc.rgb.CHEAT_RGB is one of those tables, cheatRGB_HIDKeyboard3, which
+hydroc.lighting.rgb.CHEAT_RGB is one of those tables, cheatRGB_HIDKeyboard3, which
 belongs to types 21/22 -- white FF FF FF sent as 7D FF B9. Applying it to a
 panel it is not for makes colours worse, not better, so these two bytes
 decide whether the correction belongs on this machine.
@@ -24,7 +24,7 @@ WHY NOT THE STOCK CLI
 
 `ite8291r3-ctl query --fw-version` reports "no suitable device found" here.
 The library matches PRODUCT_IDS = [0x6004, 0x6006, 0xCE00] and this keyboard
-is 048d:600b, so its own finder never sees it. hydroc.ite builds the handle
+is 048d:600b, so its own finder never sees it. hydroc.lighting.ite builds the handle
 directly, which is why the rest of this project can talk to it at all.
 
 This reads. It sends GET_FW_VERSION and nothing else, sets no colour, writes
@@ -80,7 +80,7 @@ REG_KBID = 0x073C
 def _read_kbid() -> int | None:
     """EC 0x073C, which sub-selects within a Ver_High family. Read-only."""
     try:
-        from hydroc.ec import EC
+        from hydroc.core.ec import EC
         return EC().read(REG_KBID)
     except Exception:
         return None
@@ -88,10 +88,10 @@ def _read_kbid() -> int | None:
 
 def main() -> int:
     try:
-        from hydroc.ite import HardwareDriver
+        from hydroc.lighting.ite import HardwareDriver
     except ImportError as e:
         raise SystemExit(
-            f"cannot import hydroc.ite: {e}\n"
+            f"cannot import hydroc.lighting.ite: {e}\n"
             "run it from the checkout, e.g.\n"
             "  sudo python3 /path/to/HydroControl/tools/kb_identity.py")
 
@@ -114,7 +114,7 @@ def main() -> int:
     family, by_kbid = VER_HIGH_TYPES.get(high, ((), {}))
     if not family:
         print(f"\n  Ver_High 0x{high:02X} is not in the known mapping.")
-        print("  hydroc.rgb.CHEAT_RGB is for types 21/22 and should stay off.")
+        print("  hydroc.lighting.rgb.CHEAT_RGB is for types 21/22 and should stay off.")
         return 0
 
     kbid = _read_kbid()
@@ -128,7 +128,7 @@ def main() -> int:
     tables = {TYPE_TABLE.get(t) for t in types}
 
     if tables == {"_HIDKeyboard3"}:
-        print("\n  HIDKeyboard3. hydroc.rgb.CHEAT_RGB is the table for this")
+        print("\n  HIDKeyboard3. hydroc.lighting.rgb.CHEAT_RGB is the table for this")
         print("  panel; pass correct=True to apply it.")
     elif tables == {None}:
         # The answer for this machine. Raw is not a fallback here, it is what
@@ -136,13 +136,13 @@ def main() -> int:
         print("\n  This type has no branch in HID_Set_Color_14H: Control")
         print("  Center sends it raw. There is no table to find, and no")
         print("  correction to apply -- uncorrected RGB is correct here.")
-        print("  Leave hydroc.rgb.CHEAT_RGB off. It is cheatRGB_HIDKeyboard3,")
+        print("  Leave hydroc.lighting.rgb.CHEAT_RGB off. It is cheatRGB_HIDKeyboard3,")
         print("  the types 21/22 table, and is the wrong table for this")
         print("  panel; applying it is what turns white purple.")
     else:
         named = "/".join(sorted(t for t in tables if t)) or "?"
         print(f"\n  This type is corrected through cheatRGB{named}, which we")
-        print("  have not extracted. hydroc.rgb.CHEAT_RGB is")
+        print("  have not extracted. hydroc.lighting.rgb.CHEAT_RGB is")
         print("  cheatRGB_HIDKeyboard3 and is the wrong table for this")
         print("  panel. It is off by default; leave it.")
     return 0

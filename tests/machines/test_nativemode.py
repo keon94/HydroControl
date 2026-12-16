@@ -22,11 +22,11 @@ from tests import REPO_ROOT
 import os
 import unittest
 
-from hydroc import fancurve as fc
-from hydroc import nativemode as _nm
+from hydroc.fans import curve as fc
+from hydroc.performance import modes as _nm
 
 _SRC = os.path.join(REPO_ROOT,
-                    "hydroc", "nativemode.py")
+                    "hydroc", "performance", "modes.py")
 
 
 def load():
@@ -222,7 +222,7 @@ class ReconcileTest(unittest.TestCase):
     """
 
     def setUp(self):
-        from hydroc import hardware
+        from hydroc.core import hardware
         self.hw = hardware
 
     def test_a_native_mode_drops_the_custom_keys(self):

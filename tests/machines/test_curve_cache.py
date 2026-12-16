@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from hydroc import fancurve as fc
+from hydroc.fans import curve as fc
 
 
 class CountingEC:
@@ -164,19 +164,19 @@ class CallersTest(unittest.TestCase):
 
     def test_read_state_asks_for_the_cached_curves(self):
         import inspect
-        from hydroc import hardware
+        from hydroc.core import hardware
         src = inspect.getsource(hardware.Hardware.read_state)
         self.assertIn("cached=True", src)
 
     def test_drift_accepts_a_reading_instead_of_taking_its_own(self):
-        from hydroc import hardware
+        from hydroc.core import hardware
         hw = hardware.Hardware.__new__(hardware.Hardware)
         with mock.patch.object(hardware.Hardware, "read_state") as rs:
             hardware.Hardware.drift(hw, {"cpu_pl1": 75}, {"cpu_pl1": 75})
         rs.assert_not_called()
 
     def test_drift_still_reads_when_not_given_one(self):
-        from hydroc import hardware
+        from hydroc.core import hardware
         hw = hardware.Hardware.__new__(hardware.Hardware)
         with mock.patch.object(hardware.Hardware, "read_state",
                                return_value={}) as rs:

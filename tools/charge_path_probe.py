@@ -14,8 +14,8 @@ WKBC directly, which is the only way to exercise that path here.
 
 What this probe answers: for each register, which of ECRW / WKBC actually
 lands, and whether the value SURVIVES rather than merely reading back once.
-write_verify proves a register took a value, not that it kept it (DESIGN.md
-§2, §4.1), so every value is read immediately AND again after --settle.
+write_verify proves a register took a value, not that it kept it (vendors/chassis/uniwill/README.md,
+the EC windows and 0x0741), so every value is read immediately AND again after --settle.
 
 Test A writes pct_a via ECRW; test B writes a DIFFERENT value, pct_b, via
 WKBC. They must differ: if both paths write the same number, the second
@@ -47,13 +47,13 @@ from datetime import datetime
 # One correct reader, not nine. Each of these scripts hand-rolled the
 # /proc/acpi/call read as fh.read().strip().rstrip("\x00"), which cannot see
 # a null in the MIDDLE of the buffer -- so a short reply followed by the tail
-# of a longer previous one came through as e.g. '0x3e\x00alled'. hydroc.ec
+# of a longer previous one came through as e.g. '0x3e\x00alled'. hydroc.core.ec
 # was fixed for this; these were the copies that were not.
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
-from hydroc.ec import parse_reply                                # noqa: E402
+from hydroc.core.ec import parse_reply                                # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
-from hydroc.hardware import battery_text      # noqa: E402
+from hydroc.core.hardware import battery_text      # noqa: E402
 
 CALL = "/proc/acpi/call"
 ECRR = r"\_SB.INOU.ECRR"
@@ -65,8 +65,8 @@ BAT = "/sys/class/power_supply/BAT0"
 
 # The EC services ACPI calls on the same firmware loop that runs fan control.
 # uniwill-acpi.c sleeps 6 ms after every ECRR/ECRW because the OEM software
-# does; hydroc/ec.py enforces it class-wide. This probe does not import
-# hydroc.ec, so it enforces the same floor itself. DESIGN.md §4.2.
+# does; hydroc/core/ec.py enforces it class-wide. This probe does not import
+# hydroc.core.ec, so it enforces the same floor itself. vendors/chassis/uniwill/README.md, EC pacing.
 EC_DELAY = 0.006
 _last_call = 0.0
 
@@ -117,7 +117,7 @@ def ec_read(addr):
 
 # --- G1 only ----------------------------------------------------------------
 # This script writes the EC directly, around the model write guard in
-# hydroc/ec.py. Every address and value in it was worked out on the HYDROC-16
+# hydroc/core/ec.py. Every address and value in it was worked out on the HYDROC-16
 # G1 (EC project ID 0x19); on any other machine the same address can be a
 # different register. So nothing is written until the EC says it is a G1.
 REG_PROJECT_ID = 0x0740

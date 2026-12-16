@@ -9,7 +9,7 @@ value. match() would then report 'custom' immediately after a successful apply.
 
 import unittest
 
-from hydroc import presets
+from hydroc.performance import presets
 
 
 class PresetInvariantTest(unittest.TestCase):

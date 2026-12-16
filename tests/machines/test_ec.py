@@ -5,7 +5,7 @@ import io
 import unittest
 from unittest import mock
 
-from hydroc import ec as ec_mod
+from hydroc.core import ec as ec_mod
 
 
 class ReplyTruncationTest(unittest.TestCase):

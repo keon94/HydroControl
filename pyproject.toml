@@ -20,7 +20,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hydrocontrol"
 version = "0.1.0"
-description = "Linux hardware control for Eluktronics HYDROC-16 laptops"
+description = "Linux hardware control for laptops, one machine description at a time"
 readme = "README.md"
 # Verified in clean containers on 3.10, 3.11, 3.12, 3.13 and 3.14.
 requires-python = ">=3.10"
@@ -34,14 +34,14 @@ dependencies = ["PyYAML", "jsonschema>=4.18"]
 
 [tool.uv]
 # Run from the checkout, never installed into the environment: the tests
-# import hydroc/ and vendors/ from the repository root.
+# import hydroc/, vendors/ and ui/ from the repository root.
 package = false
 # The system's Python is the one the daemon runs on, and the only one with
 # PyGObject (GTK4 and WebKit come from the distribution, not PyPI).
 python-preference = "system"
 
-[tool.setuptools]
-packages = ["hydroc", "vendors"]
+[tool.setuptools.packages.find]
+include = ["hydroc*", "vendors*", "ui*"]
 
 [tool.setuptools.package-data]
-hydroc = ["ui/*"]
+ui = ["web/*", "app/*.desktop", "app/plugins/**/*"]

@@ -2,7 +2,7 @@
 
 These rules are for the interface, whatever renders it: the browser page, the
 desktop window, or a shell widget. They come from the brief the original
-frontend was designed against. The parts specific to the G1 and to that one
+frontend was designed against. The parts specific to one machine and to that one
 prototype have been dropped, and these remain. The UI split into
 `ui/{client,common,web,app}` (migration step 6) should keep them.
 
@@ -70,7 +70,7 @@ can overheat a machine.
 ## Honest labels
 
 Name things by what they do, as measured, not by what the vendor implies. For
-example, the G1's charging modes were never shown to cap charge, so they are
+example, one machine's charging modes were never shown to cap charge, so they are
 described as usage patterns and never as percentage caps.
 
 Offer only the inputs the hardware accepts. Keyboard effects take a palette

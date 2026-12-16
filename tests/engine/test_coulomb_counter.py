@@ -19,7 +19,7 @@ a clean reset when the current changes direction.
 from tests import REPO_ROOT
 import unittest
 
-from hydroc.hardware import Hardware
+from hydroc.core.hardware import Hardware
 
 
 def hw():
@@ -125,7 +125,7 @@ class UIWiringTest(unittest.TestCase):
     def ui():
         import os
         here = REPO_ROOT
-        with open(os.path.join(here, "hydroc", "ui", "index.html"),
+        with open(os.path.join(here, "ui", "web", "index.html"),
                   encoding="utf-8") as fh:
             return fh.read()
 

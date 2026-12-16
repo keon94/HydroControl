@@ -17,8 +17,8 @@ import json
 import os
 import sys
 
-from . import found, machine
-from .hardware import Hardware
+from hydroc.core import found, machine
+from hydroc.core.hardware import Hardware
 
 PROFILE_PATHS = ["/etc/hydroc/profile.json",
                  os.path.expanduser("~/.config/hydroc/profile.json")]
@@ -42,7 +42,7 @@ DEFAULT_PROFILE = {
     "cpu_pl4": 124,          # even: PL4 is stored at half scale, odd watts round down
     "gpu_ctgp_offset": 0,
     # CPU temperature limit (TCC offset): the CPU throttles at TjMax minus the
-    # offset. Written to the EC at 0x0786 as Control Center does; enable False
+    # offset. Written to the EC at 0x0786 as the Windows app does; enable False
     # hands it back to the firmware's per-mode default. None leaves it alone.
     "cpu_tcc_enable": None,
     "cpu_tcc_offset": None,
@@ -52,14 +52,14 @@ DEFAULT_PROFILE = {
     "ac_auto_boot": False,
     "usb_powershare_high": False,
     # Lock keys on the built-in keyboard: True / False, or None to leave them
-    # to the desktop. Not EC state and never drift -- see hydroc/lockkeys.py.
+    # to the desktop. Not EC state and never drift -- see hydroc/keyboard/lockkeys.py.
     "numlock_default": None,
     "capslock_default": None,
     # "keep" | "dim" | "off": keyboard and chin bar while unplugged. Applied by
-    # hydroc-server on unplug, undone on plug-in -- see hydroc/batterylight.py.
+    # hydroc-server on unplug, undone on plug-in -- see hydroc/battery/dimming.py.
     "battery_lighting": "keep",
     # "auto" | "on" | "off": the measured power-saving levers, engaged on unplug
-    # by hydroc-server -- see hydroc/powersaver.py. While engaged the lights
+    # by hydroc-server -- see hydroc/battery/powersaver.py. While engaged the lights
     # are off whatever battery_lighting says.
     "power_saver": "auto",
     # Chin bar. Volatile like the EC -- restored by `apply`, not by the bar.
@@ -124,7 +124,7 @@ def save_profile(profile: dict, path: str | None = None) -> str:
 # announce itself: the symptom is "hwmon is down", not "your kernel changed".
 # Users should not have to know that re-running the installer is the fix, so
 # these carry the remedy with them and the UI offers the button.
-REPAIR_MODULE = "module"      # rebuild + reinstall uniwill-laptop
+REPAIR_MODULE = "module"      # rebuild + reinstall the platform driver
 REPAIR_MODPROBE = "modprobe"  # the module exists, it just is not loaded
 REPAIR_RELOAD   = "reload"    # the module is bound but the EC is not listening
 
@@ -180,7 +180,7 @@ def diagnose(hw) -> list[dict]:
     #
     # The hard stop this exists for is unchanged: EC register layouts differ
     # between chassis, and a machine config/ doesn't list is not one to
-    # write. A variant config/ refuses (the G1: no base_firmware) fails too,
+    # write. A variant config/ refuses (one with no base_firmware) fails too,
     # with the reason.
     #
     # An escape hatch for the one case DMI cannot cover: it comes back blank
@@ -211,9 +211,8 @@ def diagnose(hw) -> list[dict]:
         "Install PyYAML and jsonschema 4.18 or later for the system Python "
         "(Fedora: python3-pyyaml python3-jsonschema; Arch: python-yaml "
         "python-jsonschema)." if verdict.config_error is not None else
-        "HydroControl runs on the machines in config/ (today the Eluktronics "
-        "HYDROC-16 G2). EC register layouts differ between chassis; do not "
-        "run it elsewhere. If you have just flashed firmware and DMI is "
+        "HydroControl runs on the machines in config/ only. EC register "
+        "layouts differ between chassis; do not run it elsewhere. If you have just flashed firmware and DMI is "
         "blank, re-stamp it with the vendor's DMI tool, or set "
         "HYDROC_ASSUME_SUPPORTED=1 if you are certain this is the right "
         "machine.")
@@ -243,8 +242,8 @@ def diagnose(hw) -> list[dict]:
     # 1b. Has a kernel upgrade removed the running kernel's modules? Nothing
     #     is broken while they stay resident, but nothing can be reloaded
     #     either, so the reload Repair below must not be offered.
-    from . import kmod
-    from .kmod import reboot_pending, running_kernel
+    from hydroc.support import kmod
+    from hydroc.support.kmod import reboot_pending, running_kernel
     _pending = reboot_pending()
     add("kernel module tree", not _pending,
         f"present for {running_kernel()}" if not _pending
@@ -298,14 +297,14 @@ def diagnose(hw) -> list[dict]:
     #     session.
     if bound and os.geteuid() == 0:
         try:
-            from .ec import EC
+            from hydroc.core.ec import EC
             live = EC().manual_control_enabled()
             add("EC accepting host control", live,
                 "0x0741 bit 0 set" if live else "0x0741 bit 0 CLEAR",
                 None if live else
                 "The EC is ignoring everything this app writes -- power limits "
-                "will be accepted and silently discarded. uniwill-laptop sets "
-                "this bit when it loads and clears it when it unloads, so a "
+                "will be accepted and silently discarded. The platform driver "
+                "sets this bit when it loads and clears it when it unloads, so a "
                 "module reload restores it.",
                 repair=None if (live or _pending) else REPAIR_RELOAD,
                 needs_root=True)
@@ -341,7 +340,7 @@ def diagnose(hw) -> list[dict]:
         "or launch the desktop app which asks for authentication.")
 
     # 5. hwmon
-    from .hardware import find_hwmon
+    from hydroc.core.hardware import find_hwmon
     h = find_hwmon()
     add("hwmon sensors", h is not None, h or "absent",
         None if h else "Follows from the driver not being bound -- fix that first.")
@@ -353,7 +352,7 @@ def diagnose(hw) -> list[dict]:
 
     # 7. RGB transports
     try:
-        from . import rgb
+        from hydroc.lighting import rgb
         kb_ok, kb_why = rgb.keyboard_available()
         cb_ok, cb_why = rgb.chinbar_available()
     except Exception as e:
@@ -368,14 +367,14 @@ def diagnose(hw) -> list[dict]:
     # 7b. bleak, asked the way the sidecar asks it. Importing it here would
     #     answer whether *this* process can load it, which is a different
     #     question with a different answer (DESIGN.md §4.4).
-    from .deps import check as _dep_check
+    from hydroc.support.deps import check as _dep_check
     _bleak = _dep_check("bleak")
     add("bleak (LPP cooling dock)", _bleak["ok"] is True, _bleak["detail"],
         _bleak["remedy"], optional=True, needs_root=True)
 
     # 8. LPP dock -- optional hardware, so absence is never a failure.
     try:
-        from .server import lpp_call
+        from hydroc.server import lpp_call
         lppd = lpp_call({"op": "status"}, timeout=3.0)
     except Exception as e:
         lppd = {"running": False, "error": str(e)}
@@ -396,7 +395,7 @@ def doctor(hw) -> int:
     """Preflight: check every prerequisite and say what to do about each."""
     # First line names the code that produced everything below it, so a pasted
     # report is self-identifying.
-    from .version import build_id
+    from hydroc.core.version import build_id
     print(f"  HydroControl {build_id()}\n")
     checks = diagnose(hw)
     width = max(len(c["name"]) for c in checks)
@@ -467,8 +466,8 @@ def main(argv=None) -> int:
         st = hw.status()
         print(json.dumps(st, indent=2) if args.json else fmt(st))
         if not st["driver_loaded"]:
-            print("\n  uniwill-laptop is not bound. Fans, temps, battery modes\n"
-                  "  and toggles are all unavailable until it loads.",
+            print("\n  The platform driver is not bound. Fans, temps, battery\n"
+                  "  modes and toggles are all unavailable until it loads.",
                   file=sys.stderr)
         if not st["ec_available"]:
             print(f"\n  EC unavailable: {st['ec_error']}\n"
@@ -514,7 +513,7 @@ def main(argv=None) -> int:
 
     # Read the hardware BEFORE writing to it. Everything below overwrites what
     # the machine came up with, which is correct -- and is also why nobody could
-    # answer whether any given setting had survived. See hydroc/found.py.
+    # answer whether any given setting had survived. See hydroc/core/found.py.
     if not args.dry_run:
         rec = found.capture(hw, profile, args.reason)
         if rec["differences"]:
@@ -534,11 +533,12 @@ def main(argv=None) -> int:
             print(f"  {c}")
 
     # The chin bar is not an EC setting, so Hardware.apply() cannot reach it --
-    # it is hidraw, via hydroc.ite. Without this it comes up dark after every power
+    # it is hidraw, via hydroc.lighting.ite. Without this it comes up dark after every power
     # cycle and nothing ever restores it.
     chin_ok = True
     if not args.dry_run:
-        from . import batterylight, rgb
+        from hydroc.battery import dimming as batterylight
+        from hydroc.lighting import rgb
         # Battery lighting owns the bar while unplugged: lighting it from the
         # profile here would undo that at every boot and resume on battery.
         ext = batterylight.on_external_power()
@@ -562,7 +562,7 @@ def main(argv=None) -> int:
     # desktop convenience, and a failed hydroc-apply reads as "the hardware
     # settings did not apply" when every one of them did.
     if not args.dry_run:
-        from . import lockkeys
+        from hydroc.keyboard import lockkeys
         boot = lockkeys.apply_at_boot(profile)
         if boot["skipped"]:
             print(f"  lock keys: left alone -- {boot['skipped']}")
@@ -576,7 +576,7 @@ def main(argv=None) -> int:
 
 
 def icc_command(argv: list[str], as_json: bool) -> int:
-    from . import colorprofile as cp
+    from hydroc.display import colorprofile as cp
     sub = argv[0] if argv else "status"
 
     if sub == "status":
@@ -664,7 +664,7 @@ def icc_command(argv: list[str], as_json: bool) -> int:
 
 
 def display_command(argv: list[str], as_json: bool) -> int:
-    from . import displayd, displaymode
+    from hydroc.display import colormodes as displaymode, daemon as displayd
     if not argv:
         st = displayd.call({"op": "status"})
     else:
@@ -702,7 +702,7 @@ def display_command(argv: list[str], as_json: bool) -> int:
 
 def locks_command(argv: list[str], profile_path: str | None,
                   as_json: bool) -> int:
-    from . import lockkeys
+    from hydroc.keyboard import lockkeys
     if not argv:
         st = lockkeys.state()
         profile, _ = load_profile(profile_path)

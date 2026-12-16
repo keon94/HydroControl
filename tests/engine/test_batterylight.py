@@ -11,7 +11,7 @@ import os
 import tempfile
 import unittest
 
-from hydroc import batterylight as bl
+from hydroc.battery import dimming as bl
 
 
 class FakeHW:

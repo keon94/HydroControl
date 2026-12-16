@@ -27,7 +27,7 @@ _ROOT = REPO_ROOT
 
 
 def ui():
-    with open(os.path.join(_ROOT, "hydroc", "ui", "index.html"),
+    with open(os.path.join(_ROOT, "ui", "web", "index.html"),
               encoding="utf-8") as fh:
         return fh.read()
 
@@ -82,13 +82,13 @@ class WritePathTest(unittest.TestCase):
 
     def test_apply_still_writes_it(self):
         import inspect
-        from hydroc import hardware
+        from hydroc.core import hardware
         self.assertIn("charge_threshold",
                       inspect.getsource(hardware.Hardware.apply))
 
     def test_read_state_still_reports_it(self):
         import inspect
-        from hydroc import hardware
+        from hydroc.core import hardware
         self.assertIn("charge_threshold",
                       inspect.getsource(hardware.Hardware.read_state))
 

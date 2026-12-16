@@ -22,7 +22,9 @@ from tests.machines.fake_machine import FakeMachine
 # ---------------------------------------------------------------- ADAPTER --
 # The only part of this file later steps may edit.
 
-from hydroc import gpumode, hardware, machine, nativemode
+from hydroc.gpu import mode as gpumode
+from hydroc.core import hardware, machine
+from hydroc.performance import modes as nativemode
 
 
 def fresh_identity():

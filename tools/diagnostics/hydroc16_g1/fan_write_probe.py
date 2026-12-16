@@ -40,8 +40,8 @@ import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.ec import EC, ECUnavailable, ECWriteRejected     # noqa: E402
-from hydroc.hardware import find_hwmon                       # noqa: E402
+from hydroc.core.ec import EC, ECUnavailable, ECWriteRejected     # noqa: E402
+from hydroc.core.hardware import find_hwmon                       # noqa: E402
 
 REG_MANUAL_FAN_CTRL = 0x0751
 REG_PWM_1, REG_PWM_2 = 0x075B, 0x075C

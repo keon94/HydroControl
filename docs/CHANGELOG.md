@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### Docs: vendor-agnostic, with the hardware notes beside their code
+
+The engine's docs and comments no longer assume one maker or one chassis.
+What is known about specific hardware moved next to the code that drives it:
+
+- **`vendors/chassis/uniwill/README.md`**: the kernel driver, how the EC is
+  reached, the corrections table (`0x0741`, the charge registers, 6 ms
+  pacing), what the EC forgets, its traps and `tools/compat_probe.py`. These
+  were DESIGN.md §2, §3.8 and §4–4.2, and HANDOFF's first three "things".
+- **`vendors/brands/eluktronics/README.md`**: each machine, what works on it,
+  GPU mode, CPU power limits and its traps, from the README.
+- README, DESIGN and HANDOFF describe the engine and point to those for
+  specifics. HANDOFF's layout matches the new package tree. References to the
+  moved sections now point to the chassis README.
+
+### hydroc/ by feature; the interfaces move to ui/
+
+`hydroc/` is now one subpackage per thing you control: `performance`,
+`cpu`, `gpu`, `fans`, `battery`, `lighting`, `keyboard`, `display`, `lpp`,
+plus `core`, `security` and `support`. Each keeps its own `models.py`.
+
+- **Run `sudo make install` once after updating.** Module paths changed
+  (`hydroc.lpp.daemon`, `hydroc.display.daemon`, `python -m ui.app`), and the
+  installed units and launcher name the old ones.
+- **The interfaces live in `ui/`.** The page the daemon serves is
+  `ui/web/index.html`; the desktop app is `ui/app/`; the DankMaterialShell
+  plugin and the matugen palette, both at the top of the repo before, are
+  `ui/app/plugins/`.
+- **The installer adds the shell plugins.** For the user who ran `sudo`: it
+  links the DMS plugin into `~/.config/DankMaterialShell/plugins` and
+  registers the matugen template, each only if that shell's config is there.
+  A link or template left pointing at an older checkout is repointed.
+- **The units moved to `install/systemd/`**, which the installer renders from.
+
 ### The engine drives the machine's class
 
 The daemon no longer has its own idea of which machine it is on.

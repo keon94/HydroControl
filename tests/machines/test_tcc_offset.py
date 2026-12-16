@@ -16,8 +16,8 @@ import threading
 import unittest
 from unittest import mock
 
-from hydroc import tcc
-from hydroc.ec import EC, REG_TCC_OFFSET, Transport
+from hydroc.cpu import tcc
+from hydroc.core.ec import EC, REG_TCC_OFFSET, Transport
 from vendors.chassis.uniwill import ec as transport_mod
 
 
@@ -95,7 +95,7 @@ class CardTest(unittest.TestCase):
 
     def setUp(self):
         root = REPO_ROOT
-        with open(os.path.join(root, "hydroc", "ui", "index.html"), encoding="utf8") as fh:
+        with open(os.path.join(root, "ui", "web", "index.html"), encoding="utf8") as fh:
             self.src = fh.read()
 
     def _bind(self):

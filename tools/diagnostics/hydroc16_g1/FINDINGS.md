@@ -99,13 +99,13 @@ wrote the same value on both paths and therefore could not tell them apart.
 Findings:
 
 1. **The ECRW path is NOT dead.** `0x07B9` takes plain ECRW writes and holds them for
-   hours across a working day. The FIXCGLM overlay's premise is **disproven** — DESIGN.md §4.
+   hours across a working day. The FIXCGLM overlay's premise is **disproven** — [the chassis notes](../../../vendors/chassis/uniwill/README.md).
 2. **WKBC writes `0x07B9` as well.** An earlier reading of this probe concluded the
    opposite, inferred from a restore that appeared not to take. That inference came
    from a test whose two paths wrote the *same* value and so could not distinguish
    them. With distinct values the answer is unambiguous: **both paths work.** Two
-   samples were not a pattern — DESIGN.md §4.2 records the same lesson about `0x07A5`.
-3. **The "shadow set" maps onto the two-window model of DESIGN.md §2, and most of it cannot be
+   samples were not a pattern — [the chassis notes](../../../vendors/chassis/uniwill/README.md) record the same lesson about `0x07A5`.
+3. **The "shadow set" maps onto the two-window model of [the chassis notes](../../../vendors/chassis/uniwill/README.md), and most of it cannot be
    written at all.** `0x0497` and `0x04AB` are in the `0x04xx` live-readback window,
    which accepts writes and discards them: `0x0497` never moved, and `0x04AB` took
    `0xFF` and was restored to `0x64` by the EC within five seconds — visible only
@@ -151,7 +151,7 @@ That closes three hypotheses at once. The EC does not clobber the threshold —
 the register held `0x50` for the entire run. It is not hysteresis — charging
 never stopped. And the value is not being lost — it is read back correctly the
 whole time. The EC stores the threshold and **never evaluates it**: the same
-shape as the inert lightbar registers in DESIGN.md §4, where writes are accepted and read
+shape as the inert lightbar registers in [the chassis notes](../../../vendors/chassis/uniwill/README.md), where writes are accepted and read
 back correctly while driving nothing.
 
 **Root cause: we claimed the feature ourselves.** `charge_control_end_threshold`
@@ -266,14 +266,14 @@ no thermal benefit. One point is not a curve, but it is the first measured one.
 
 **VERIFIED 2026-08-30: the universal-fan-control path works, and it is
 reversible.** The previous null result was void — it ran while `0x0741` bit 0 was
-clear (DESIGN.md §4.1), so the EC was ignoring everything. Repeated with that bit confirmed
+clear ([the chassis notes](../../../vendors/chassis/uniwill/README.md)), so the EC was ignoring everything. Repeated with that bit confirmed
 set, in four bounded steps:
 
 1. **Read the tables first.** `0x0F00`–`0x0F5F` came back as 96 bytes of `0x00`.
    That is *mapped and empty*, not absent: `0x0F60` reads `0x84` and `0x0F80`
    reads `0x02`, while genuinely unmapped space on this EC reads `0xFF`
    (`0x0980`, `0x1000`, `0x1804`). Checking the neighbourhood is what
-   distinguishes the two, and DESIGN.md §4 records what happens when you skip that.
+   distinguishes the two, and [the chassis notes](../../../vendors/chassis/uniwill/README.md) record what happens when you skip that.
 2. **Establish the region is writable** with six single-byte writes, one per
    table, each restored (`tools/diagnostics/hydroc16_g1/fan_table_write_probe.py`). All six held.
 3. **Populate a full curve while `0x07C6` bit 2 is still clear.** All 96 bytes
@@ -792,7 +792,7 @@ external outputs are wired to the dGPU so **iGPU-only kills external displays**.
 Items still open when G1 work stopped (the rest were done, or moved to DESIGN.md):
 
 2. **Answer the emergency-override question.** With universal control on, the EC
-   is running *our* table, and DESIGN.md §4.2 established the firmware's own ramp lives on
+   is running *our* table, and [the chassis notes](../../../vendors/chassis/uniwill/README.md) established the firmware's own ramp lives on
    the same loop we are overriding. Nobody has tested whether it still saves you
    at Tjmax. That answer decides whether `MIN_DUTY` (currently 25%) can come
    down and the stock silent-below-55 °C band can come back — right now we give

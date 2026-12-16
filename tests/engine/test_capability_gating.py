@@ -11,8 +11,8 @@ built-in default has PL1 75 W), so this is the common case, not an edge.
 import unittest
 from unittest import mock
 
-from hydroc import hardware, machine
-from hydroc.hardware import Hardware
+from hydroc.core import hardware, machine
+from hydroc.core.hardware import Hardware
 from tests.engine.stub_machine import NoModes, StubMachine, detected
 
 

@@ -93,7 +93,7 @@ def main() -> int:
 
     ec = None
     try:
-        from hydroc.ec import EC, ECUnavailable
+        from hydroc.core.ec import EC, ECUnavailable
         ok, _ = EC.available()
         if ok:
             ec = EC()

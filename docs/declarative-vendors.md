@@ -2,7 +2,7 @@
 
 **Status:** proposed 2026-12-15. Steps 1 to 3 of the migration (below) are
 done: the schemas, the loader, the data, `loader.detect()` and the G2's class
-exist. The engine doesn't use them yet, except that `hydroc/ec.py` now takes
+exist. The engine doesn't use them yet, except that `hydroc/core/ec.py` now takes
 its transport from `vendors/chassis/uniwill/ec.py`. Step 3b, the kernel
 driver built from `patches/` (see [The kernel driver](#the-kernel-driver)),
 was added and done 2026-12-16; DKMS building it at kernel install is
@@ -526,10 +526,10 @@ class G2(MachineProtocol):
 `ec.write(name, value)` resolves `name` through the merged `registers:` map
 and refuses anything that isn't `access: rw`. Writing by address is not
 offered to classes. This replaced `Model.ec_writable` and the check by
-model in `EC.write()` (step 4); `hydroc/ec.py`'s own `EC` now writes nothing. The transport underneath checks too: its allow-list is
+model in `EC.write()` (step 4); `hydroc/core/ec.py`'s own `EC` now writes nothing. The transport underneath checks too: its allow-list is
 the addresses of the variant's `rw` registers, and a transport built without
 one is read-only. Diagnostic scripts keep a narrow raw route by address
-with their own allow-list, as `tmp/` probes do now, and `hydroc/ec.py`
+with their own allow-list, as `tmp/` probes do now, and `hydroc/core/ec.py`
 stays as a thin re-export for the scripts that import it until the
 migration ends.
 
@@ -626,7 +626,7 @@ define its registers. Read-only overlap is allowed.
 ## The engine
 
 ```python
-m = machine.get()                    # hydroc/machine.py: loader.detect(), kept
+m = machine.get()                    # hydroc/core/machine.py: loader.detect(), kept
 if m is not None and m.supports("modes"):
     m.apply_mode("office")
 ```
@@ -696,11 +696,11 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    also checks the YAML says what today's code says, until the code goes
    (the G2's went in step 4, the G1's go in step 5).
 3. `vendors/`: `protocols.py`, `chassis/uniwill/ec.py` (today's `EC` class
-   moves here; `hydroc/ec.py` re-exports it), `generic/uefi.py`, and the
+   moves here; `hydroc/core/ec.py` re-exports it), `generic/uefi.py`, and the
    G2's class with modes and GPU mode. The Uniwill package also checks what
    its schema can't: one GPU mode per byte, and `fan_curves` naming modes.
    *Done.* As built: the transport moved as `Transport`, and `EC` is the
-   by-name view over it. `hydroc/ec.py` keeps a subclass of `Transport` with
+   by-name view over it. `hydroc/core/ec.py` keeps a subclass of `Transport` with
    today's guard by model and the G1's helpers, for step 4 and step 5 to
    remove. `loader.detect()` also landed here (identify, resolve firmware,
    check the classes, build one), so step 4 only has to call it.
@@ -710,7 +710,7 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    source plus the patches. `uniwill-laptop/` goes.
 4. The engine switches to `loader.detect()` and `MachineProtocol`; the G1 is
    refused. `model.py`, `model.allows` and `ec_writable` go. *Done.* As
-   built: `hydroc/machine.py` keeps the detected machine (retrying while
+   built: `hydroc/core/machine.py` keeps the detected machine (retrying while
    unidentified) and reports it in `/api/status` as `machine`, with the old
    `model` shape beside it for the UI's banners until step 6. The modes go
    through the class; `gpumode.py` keeps only the operating system's side
@@ -727,7 +727,7 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    with stand-in ECs.
    The generic concepts stay, as above.
 
-6. The UI, split into `hydroc/ui/{client,common,web,app}`:
+6. The UI, split into `ui/web/{client,common,web,app}`:
    - `client/`: talking to the daemon: the API client, the token, and the
      state it keeps from `/api/status`.
    - `common/`: what both front ends draw with: styles, and components that
@@ -738,7 +738,7 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    - `app/`: the desktop window (today's `desktop.py`, the `.desktop` file,
      the launcher): starting the daemon, the palette, the token.
 
-   The daemon already serves any file under `hydroc/ui/` with the right
+   The daemon already serves any file under `ui/web/` with the right
    content types, so `client/` and `common/` can be native ES modules with no build step.
    Today's model-specific pieces go: the `ec_writes` banners, the hardcoded
    LPP card (shown when the dock is detected, once it is an accessory),
