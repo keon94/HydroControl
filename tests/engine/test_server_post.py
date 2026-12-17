@@ -17,12 +17,16 @@ import json
 import unittest
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
 from unittest import mock
 
+from hydroc.lpp import profiles as dock_profiles
 from hydroc.security import apitoken
 from hydroc.server.routes import performance
 from tests.engine.daemon_stub import make_daemon, serve
 
+DOCK = SimpleNamespace(fan_range=(0, 100), pump_modes=("off", "low", "max"),
+                      pump_off="off")
 TIMEOUT = 5          # generous; the bug hung forever, it does not hang briefly
 
 
@@ -50,15 +54,24 @@ class PostRoutesAnswerTest(unittest.TestCase):
         except urllib.error.HTTPError as e:            # a reply is still a reply
             return e.code, decode(e.read())
 
-    def test_lpp_curves_go_to_the_sidecar_as_given(self):
+    def test_the_dock_profile_in_force_goes_to_the_sidecar_as_saved(self):
         """A null is the system's and must reach the sidecar as one, not be
         dropped as "nothing given"."""
         curve = {"points": [[30, 40]], "hysteresis_c": 3}
-        with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:
-            status, body = self.post("/api/lpp/curves", {"fan": curve, "pump": None, "x": 1})
-        self.assertEqual(status, 200)
-        self.assertTrue(body.get("ok"))
-        m.assert_called_once_with({"op": "curves", "fan": curve, "pump": None})
+        self.d.profiles.profile[dock_profiles.LAST_KEY] = "Cool"
+        with mock.patch.object(self.d.dock_profiles, "_adapter", return_value=DOCK), \
+                mock.patch.object(self.d.dock, "call", return_value={"ok": True}) as m:
+            status, body = self.post("/api/lpp/profiles/save",
+                                     {"name": "Cool", "fan": curve, "pump": None, "x": 1})
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body.get("live"), body)
+        m.assert_called_once_with({"op": "curves", "fan": curve, "pump": None}, mock.ANY)
+
+    def test_fan_profiles_are_applied_by_presets_only(self):
+        # apply isn't one of the ops of /api/fan/profiles/{op}; /api/lpp/curves is gone
+        self.assertEqual(self.post("/api/fan/profiles/apply", {"name": "quiet"})[0], 400)
+        self.assertIn(self.post("/api/lpp/curves", {"fan": None, "pump": None})[0],
+                      (404, 405))                  # 405: the page's own GET-only routes
 
     def test_lpp_prime_starts_or_cancels_the_fill_routine(self):
         with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:

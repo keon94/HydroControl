@@ -16,9 +16,10 @@ narrow JSON surface (FastAPI, served by uvicorn):
     POST /api/preset      put a preset in force; it becomes its mode's active one
     POST /api/presets/{save,rename,delete,activate}    the user's presets; a mode's active one
     POST /api/presets/on-power   {source: "ac"|"battery", id|null}: the preset a change to it applies
-    POST /api/fan/profiles/{save,rename,delete}  the user's named fan curves, per cooling
-    POST /api/fan/profiles/choose  {name, cooling}: the profile for a cooling, not written
-    POST /api/fan/profiles/apply   {name}: put a fan profile's curves for the cooling in force
+    POST /api/fan/profiles/{save,rename,delete}  a cooling's fan profiles; saving the one
+                          in force writes it (which is in force is the preset's to say)
+    GET  /api/lpp/profiles                    the dock profiles: a fan and a pump curve each
+    POST /api/lpp/profiles/{save,rename,delete}  the same, for the dock
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
 

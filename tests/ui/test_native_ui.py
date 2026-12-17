@@ -74,7 +74,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
             i = self.src.index(card)
             self.assertIn("shown()", self.src[i:i + 500])
         cards = self.src[self.src.index("function bindPowerCards"):self.src.index("function presetReply")]
-        self.assertEqual(cards.count("redraft({"), 6)          # three switches, three sliders
+        self.assertEqual(cards.count("redraft({"), 7)          # three switches, three sliders, a choice
         self.assertNotIn("applySettings(", cards)
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
 
@@ -156,11 +156,11 @@ class UIExposesNativeModesTest(unittest.TestCase):
         binds = self.src[self.src.index("function bindFans"):]
         binds = binds[:binds.index("\n}\n")]
         self.assertIn("bindActionBar('fanbar',", binds)
-        self.assertIn("selectFan(b.dataset.v)", binds)          # a click only picks
-        self.assertNotIn("applyFanProfile(", binds)
+        self.assertIn("showFan(b.dataset.v)", binds)            # a click only picks
+        self.assertNotIn("applyFanProfile(", self.src)
         self.assertIn("fanMenu(b.dataset.v)", binds)
         menu = self.src[self.src.index("function fanMenu"):self.src.index("function fanAddCurves")]
-        for route in ("op:'add'", "op:'rename'", "deleteFan(p)", "if(p&&!p.builtin)"):
+        for route in ("op:'add'", "op:'rename'", "deleteFan(p)", "if(!p.builtin)"):
             self.assertIn(route, menu)
         self.assertIn("'/api/fan/profiles/rename'", self.src)
         for gone in ('id="fansave"', 'id="fanapply"', 'id="fanname"', 'id="fandelete"'):
@@ -169,16 +169,24 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_fan_save_goes_only_into_the_users_own(self):
         bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
         self.assertIn("is the machine's own and can't change", bar)
-        save = self.src[self.src.index("async function saveFanShown"):self.src.index("async function applyFanShown")]
+        save = self.src[self.src.index("async function saveFanShown"):self.src.index("function fanMenu")]
         self.assertIn("cooling:d0.cooling", save)               # for the cooling shown
+        self.assertIn("d.live", save)                           # the one in force, written
         # What saving says outlives the redraw a fan reading makes.
         self.assertIn("S.fanMsg={text:t,bad:!!bad}", self.src)
 
-    def test_a_profile_is_chosen_for_another_cooling(self):
-        apply = self.src[self.src.index("async function applyFanShown"):self.src.index("async function chooseFanFor")]
-        self.assertIn("if(fanOther())return chooseFanFor(", apply)
-        self.assertIn("'/api/fan/profiles/choose'", self.src)
-        self.assertIn("chosen===p.name", self.src[self.src.index("function fanBar"):])
+    def test_the_fans_page_saves_and_the_preset_puts_in_force(self):
+        """No Apply and no choosing on the Fans page: the preset in force
+        names the profile; the page shows each cooling's own profiles and
+        the way back to the one in force."""
+        for gone in ("'/api/fan/profiles/apply'", "'/api/fan/profiles/choose'", "S.fan.chosen"):
+            self.assertNotIn(gone, self.src)
+        bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
+        self.assertNotIn("apply:", bar)
+        self.assertIn("S.fan.by_cooling", self.src)
+        self.assertIn('id="fanshow"', self.src)
+        i = self.src.index("function actionBar")
+        self.assertIn("act in why?", self.src[i:i + 200])        # a bar without Apply
 
     def test_air_and_water_settings_can_be_viewed(self):
         self.assertIn('id="coolseg"', self.src)
@@ -190,7 +198,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
 
     def test_fan_profiles_are_offered_and_saved_on_the_fans_page(self):
         body = self.src[self.src.index("function vFans"):self.src.index("function setDuty")]
-        self.assertIn("S.fan.profiles", body)
+        self.assertIn("fanList(view)", body)
         self.assertIn('id="fanprof"', body)
         for route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
             self.assertIn(route, self.src)
@@ -201,7 +209,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("System", body)
         self.assertIn("Custom", body)
         self.assertIn("hystField(", body)
-        self.assertIn("/api/lpp/curves", self.src)
+        self.assertNotIn("/api/lpp/curves", self.src)          # by profile now
         self.assertNotIn("/api/lpp/set", self.src)
         self.assertNotIn('id="lppfan"', self.src)        # the fixed slider is gone
 
@@ -236,7 +244,9 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("pump_off_max_c:75", self.src)
         self.assertIn('id="lppblock-pump"', self.src)
         i = self.src.index("function paintPumpCaution")
-        self.assertIn("ap.disabled=!S.lppDraft.pump||!!why", self.src[i:self.src.index("\n}", i)])
+        self.assertIn('#dockbar [data-act="save"]', self.src[i:self.src.index("\n}", i)])
+        bar = self.src[self.src.index("function dockBar"):self.src.index("function vLpp")]
+        self.assertIn("pumpBlock(s.pump)", bar)
 
     def test_curves_span_30_to_100_in_whole_degrees(self):
         self.assertIn("TMIN=30,TMAX=100", self.src)
@@ -249,15 +259,30 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("hystField('fan-gpu'", fans)
         self.assertIn("setFanTemp(fan,i,t)", self.src)
 
-    def test_presets_dont_touch_the_fans(self):
-        """Fan and dock settings are independent of presets: the preset
-        bindings send no fan keys."""
+    def test_presets_name_the_fan_and_dock_profiles(self):
+        """A preset names its fan and dock profiles, saved with it; the
+        fans and the dock follow a saved preset only, so a draft's Apply
+        sends no fan keys and waits for a Save when they changed."""
+        save = self.src[self.src.index("async function saveShown"):self.src.index("function presetMenu")]
+        self.assertIn("fan_profile:vs.fan_profile,dock_profile:vs.dock_profile", save)
+        self.assertIn("${coolingCard()}", self.src)
+        for id_ in ('id="${id}"', "'choosefan'", "'choosedock'", "'openfan'", "'opendock'"):
+            self.assertIn(id_, self.src)
         i = self.src.index("function settingsOf")
         j = self.src.index("function cpuCard")
         self.assertNotIn("fan_curve", self.src[i:j])
-        i = self.src.index("function redraft")
-        j = self.src.index("function bind(){")
-        self.assertNotIn("fan_curve", self.src[i:j])
+        bar = self.src[self.src.index("function perfBar"):self.src.index("function vPerf")]
+        self.assertIn("choicesEdited()?'Save first", bar)
+
+    def test_dock_profiles_are_made_on_the_dock_page(self):
+        lpp = self.src[self.src.index("function dockProfilesCard"):self.src.index("// ── battery lighting")]
+        for route in ("/api/lpp/profiles/save", "/api/lpp/profiles/rename",
+                      "/api/lpp/profiles/delete"):
+            self.assertIn(route, lpp)
+        self.assertIn("bindActionBar('dockbar',", lpp)
+        self.assertIn('id="dockshow"', lpp)
+        self.assertNotIn("apply:", lpp[lpp.index("function dockBar"):lpp.index("function vLpp")])
+        self.assertIn("api('/api/lpp/profiles')", self.src)
 
     def test_the_native_row_reflects_only_the_server_truth(self):
         """nativeActive is assigned from the response or the poll, never
@@ -283,9 +308,10 @@ class UIExposesNativeModesTest(unittest.TestCase):
 
     def test_power_and_fan_controls_have_a_system_switch(self):
         """Each group is the system's until switched off, so other software
-        can drive it; the UI sends the switch with the values."""
-        self.assertIn("fan_curve_system:true", self.src)
-        self.assertIn("fan_curve_system:false", self.src)
+        can drive it; the UI sends the switch with the values. The fans go
+        by the preset's fan profile, the system's when it names none."""
+        self.assertNotIn("fan_curve_system:", self.src)
+        self.assertIn("{v:'',l:'System'}", self.src)
         put = self.src[self.src.index("function settingsOf"):self.src.index("function cpuCard")]
         self.assertIn("out[sw]=sys;if(!sys)out[k]=v;", put)
         for key in ("cpu_power_system", "gpu_power_system", "cpu_freq_system"):

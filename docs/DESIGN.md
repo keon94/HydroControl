@@ -219,7 +219,7 @@ names (`cooling: water`); otherwise it is on air. This is independent of the doc
 follows the link, not `bleak`.
 
 **Verified 2026-08-26** against a real dock: scan, connect, init, and fan control
-confirmed *audibly* via `POST /api/lpp/set` (since replaced by `/api/lpp/curves`)
+confirmed *audibly* via `POST /api/lpp/set` (since replaced by dock profiles, `/api/lpp/profiles`)
 with `bleak` 3.0.2.
 
 Two corrections to an earlier, premature "verified" here. Connect + init + a
@@ -616,27 +616,33 @@ name. The engine's own `EC` object writes nothing. See
    - Putting a preset in force goes through the same apply as everything
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
-   - Fans are not part of a preset: fan boost and the fan curves are carried
-     across a preset change like any mode change.
-   - Fan profiles (`hydroc/fans/profiles.py`, under `fan_profiles`)
-     follow the cooling the way presets do. A user's profile has CPU and GPU
-     curves per cooling, stored as `cooling: {air: {...}, water: {...}}`. The
-     machine's own curves are the same in every cooling. A new profile takes
-     its curves in every cooling, and saving it again changes the cooling
-     being edited. Which profile is in force is told by its curves in the
-     cooling in force, with the last one put in force settling a tie. Each
-     cooling may have a profile chosen for it (`fan_profile_for`): putting
-     one in force chooses it for that cooling, and one can be chosen for
-     another cooling without writing anything. When the cooling changes,
-     the fans move first (`server.follow_fans`): the profile chosen for the
-     new cooling goes in force with its curves there; none chosen, the
-     profile running gets its curves for the new cooling. Curves that match
-     no profile, and fans left to the system, stay as they are. Saving
-     without a name saves to the profile selected, and the machine's own
-     can't take an edit; saving under a name makes a new profile and
-     refuses one taken. The preset
-     follows next; a preset keeps its mode, so the curves just written
-     aren't written again.
+   - What cools is part of a preset. Each cooling's settings name a fan
+     profile of that cooling (`fan_profile`) and, in a dock's cooling, a
+     dock profile (`dock_profile`); either left out is the system's, and a
+     built-in leaves both to the system. Putting the preset in force writes
+     the fan profile's curves in the same apply as its mode and power, then
+     sends the dock profile to the dock's link (`hydroc/lpp/profile_service.py`).
+     So when the cooling changes, the fans and the dock follow with the
+     preset; nothing else moves them. Which fan and dock profile is in
+     force (`fan_profile`, `dock_profile` at the top of the profile) counts
+     in telling which preset is running. Fan boost is carried across.
+   - Fan profiles (`hydroc/fans/profiles.py`, under
+     `fan_profiles_by_cooling: {air: {name: curves}, water: {...}}`) are a
+     cooling's own: one for water is made, changed and named apart from
+     air's, and the same name may be used in each. The machine's own
+     curves are offered in every cooling. Dock profiles
+     (`hydroc/lpp/profiles.py`, under `dock_profiles`) are a fan curve and a
+     pump curve each, either the system's; `System` is the dock's own. The
+     profiles' packages know nothing of presets: `hydroc/performance/cooling.py`
+     renames a profile in the presets that name it, and a profile a preset
+     names can't be deleted. Saving the profile in force writes it at once
+     (the fans' curves, or the dock's); nothing else on those pages writes.
+   - A profile kept before this (`fan_profiles` across coolings, with
+     `fan_profile_for` per cooling, and the dock's curves in its state file)
+     is upgraded once at start (`Daemon._upgrade`): each fan profile becomes
+     one per cooling under the same name, each user preset names the one
+     chosen for its cooling, and dock curves that weren't the system's
+     become the dock profile `Saved`, named by each dock cooling.
 4. **One owner per device.** Two processes writing the chin bar produced the
    original intermittency. The daemon owns the hardware, and clients talk only to
    the daemon.

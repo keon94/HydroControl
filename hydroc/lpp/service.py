@@ -72,6 +72,20 @@ _log = logging.getLogger("hydroc.lpp")
 OFF_VALUES = ("off", "0", "no", "false")      # HYDROC_LPP: the link not started
 
 
+def saved_curves(proto: DockAdapter) -> DockCurves:
+    """The curves the state file holds for the dock, read without a link:
+    what it runs at on its next connect. Both the system's if there are
+    none, or none that fit."""
+    try:
+        with open(STATE_PATH) as fh:
+            saved = json.load(fh)
+    except (OSError, ValueError):
+        return DockCurves()
+    got, _ = curves.from_state(saved, proto.fan_range, proto.pump_modes,
+                               proto.pump_mode_of, proto.pump_off)
+    return got
+
+
 def log(msg: str) -> None:
     _log.info("%s", msg)
 

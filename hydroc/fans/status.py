@@ -34,9 +34,8 @@ def fan_status(m: MachineProtocol | None, profile: dict, state: dict, *,
                coolings: list[str] | None = None) -> dict:
     """GET /api/fan: the curves' limits and presets, whether they're the
     system's, the curves in force (else the saved ones, to edit), the named
-    profiles (the machine's and the user's, each with its curves in every
-    one of `coolings`) and which of them is in force, by its curves in
-    `cooling`, the cooling in force.
+    profiles of `cooling`, the cooling in force, and of each of `coolings`
+    ("by_cooling"), and which of them is in force, by its curves.
     `busy`: the curves are being read or written (FanState.phase), so
     which profile is in force isn't known yet."""
     g = GROUP["fan_curve"]
@@ -54,7 +53,9 @@ def fan_status(m: MachineProtocol | None, profile: dict, state: dict, *,
     for f in spec.fans:
         key = f"fan_curve_{f}"
         out[f] = state.get(key) or profile.get(key)
-    out["profiles"] = profiles.profiles(spec, profile, cooling, coolings)
+    out["profiles"] = profiles.profiles(spec, profile, cooling)
+    out["by_cooling"] = {c: profiles.profiles(spec, profile, c)
+                         for c in dict.fromkeys([cooling, *(coolings or [])])}
     out["active_profile"] = (None if out["system"] or busy else
                              profiles.active(spec, profile, {f: out[f] for f in spec.fans},
                                              cooling))

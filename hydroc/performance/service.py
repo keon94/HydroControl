@@ -16,7 +16,10 @@ from collections.abc import Callable
 
 from hydroc.core import machine
 from hydroc.core.hardware import Hardware
+from hydroc.fans import profiles as fanprofiles
 from hydroc.fans.service import FanService
+from hydroc.lpp.events import AIR
+from hydroc.lpp.profile_service import DockProfiles
 from hydroc.performance import modes as nativemode
 from hydroc.performance import power, presets
 from hydroc.support import notify
@@ -29,18 +32,21 @@ Reply = tuple[dict, int]
 
 class PresetService:
     """The presets and modes: `hw` writes the machine; `load` and `save`
-    read and keep the saved profile; `fans` follows the dock; `cooling_now`
-    is the cooling in force and `coolings` every one the machine can be in
-    (records with an `id` and a `name`). `seq` counts the presets put in
-    force since start, so an open window sees a change made elsewhere."""
+    read and keep the saved profile; `fans` and `dock` put a preset's fan
+    and dock profiles in force; `cooling_now` is the cooling in force and
+    `coolings` every one the machine can be in (records with an `id` and a
+    `name`). `seq` counts the presets put in force since start, so an open
+    window sees a change made elsewhere."""
 
     def __init__(self, *, hw: Hardware, load: Callable[[], tuple[dict, str | None]],
                  save: Callable[[dict], object], fans: FanService,
+                 dock: DockProfiles | None = None,
                  cooling_now: Callable[[], str], coolings: Callable[[], list]) -> None:
         self._hw = hw
         self._load = load
         self._save = save
         self._fans = fans
+        self._dock = dock
         self._cooling_now = cooling_now
         self._coolings = coolings
         self.seq = 0
@@ -61,13 +67,14 @@ class PresetService:
         state = self._hw.read_state()
         profile, _ = self._load()
         m = machine.get()
-        now = presets.current(m, profile, state)
+        now = presets.current(m, profile, state, self._cooling_now())
         return {**self.reply(m, profile, state),
                 "cooling": {"now": self._cooling_now(),
                             "kinds": [{"id": k.id, "label": k.label, "icon": k.icon,
                                        "name": k.name} for k in self._coolings()]},
                 "current": {"base": now.base,
-                            **{k: getattr(now, k) for k in presets.SETTINGS}},
+                            **{k: getattr(now, k)
+                               for k in (*presets.SETTINGS, *presets.CHOICES)}},
                 "native": nativemode.describe(m),
                 "native_active": state.get("native_mode")}
 
@@ -75,22 +82,25 @@ class PresetService:
 
     def apply(self, pid: str, cooling: str | None = None) -> dict:
         """Put a preset in force and record it as intent: its mode, then its
-        CPU and GPU power, each the preset's or handed back to the system,
-        with the settings for `cooling` (else the cooling in force).
-
-        The fans are the user's own business, not the preset's: fan boost
-        and the curves taken from the system are written again after the
-        mode, which may have reset them."""
+        CPU and GPU power and its fan profile, each the preset's or handed
+        back to the system, with the settings for `cooling` (else the
+        cooling in force); then, in a dock's cooling, its dock profile.
+        Fan boost is the user's own, written again after the mode, which
+        may have reset it."""
         m = machine.get()
         profile, _ = self._load()
         cooling = cooling or self._cooling_now()
         p = presets.find(m, profile, pid, cooling)
         if p is None:
             return {"ok": False, "error": f"unknown preset {pid!r}"}
-        settings = {**power.carried(profile), **presets.settings_for(m, p)}
+        settings = {**power.carried(profile), **presets.settings_for(m, p),
+                    **self._fans.settings(profile, p.fan_profile, cooling)}
         for key, switch in presets.SETTINGS.items():
             if settings.get(switch):
                 settings.pop(key, None)        # the system's: none of ours with it
+        if settings.get("fan_curve_system"):
+            settings = {k: v for k, v in settings.items() if not k.startswith("fan_curve_")
+                        or k == "fan_curve_system"}
         if profile.get("fan_boost") is not None:
             settings["fan_boost"] = profile["fan_boost"]
         # Against the profile it replaces, so a group handed back is released.
@@ -100,9 +110,13 @@ class PresetService:
         self._notify(p, cooling, [c for c in changes if not c.ok])
         failed = {c.setting for c in changes if not c.ok}
         self._record(profile, settings, failed)
+        self._record_fans(profile, p.fan_profile, failed)
         profile[presets.LAST_KEY] = p.id
         profile = presets.activate(profile, p)
         self._save_quietly(profile)
+        if cooling != AIR.id and self._dock is not None:
+            self._dock.put(p.dock_profile)
+            profile, _ = self._load()          # with the dock profile now in force
         state = self._hw.read_state()
         return {"ok": not failed, "preset": p.id, "cooling": cooling,
                 **self.reply(m, profile, state),
@@ -113,6 +127,16 @@ class PresetService:
         for k, v in self._hw.normalize(settings).items():
             if k not in failed:
                 profile[k] = v
+
+    @staticmethod
+    def _record_fans(profile: dict, name: str | None, failed: set) -> None:
+        """The fan profile put in force, as the one last put in force."""
+        if any(k.startswith("fan_curve_") for k in failed):
+            return
+        if name is None or profile.get("fan_curve_system") is not False:
+            profile.pop(fanprofiles.LAST_KEY, None)
+        else:
+            profile[fanprofiles.LAST_KEY] = name
 
     def _notify(self, p, cooling: str, bad: list) -> None:
         title = self._title(p, cooling)
@@ -205,21 +229,37 @@ class PresetService:
         if variants is not None and (not isinstance(variants, dict)
                                      or not set(variants) <= set(kinds)):
             raise presets.PresetError(f"variants: expected some of {kinds}")
+        keys = (*presets.SETTINGS, *presets.CHOICES)
         if "base" in payload:
             base = payload.get("base")
-            given = {k: payload.get(k) for k in presets.SETTINGS}
+            given = {k: payload.get(k) for k in keys}
         else:
-            now = presets.current(m, profile, self._hw.read_state())
-            base, given = now.base, {k: getattr(now, k) for k in presets.SETTINGS}
+            now = presets.current(m, profile, self._hw.read_state(), self._cooling_now())
+            base, given = now.base, {k: getattr(now, k) for k in keys}
             if pid is not None and cooling is None:
                 cooling = self._cooling_now()
         profile, p = presets.save(m, profile, payload.get("name"), base,
                                   pid=pid, cooling=cooling, coolings=kinds,
                                   variants=variants, **given)
+        self._check_named(m, profile, p.id, kinds)
         if "base" not in payload:              # it is what's in force
             profile[presets.LAST_KEY] = p.id
             profile = presets.activate(profile, p)
         return profile, p.id
+
+    def _check_named(self, m, profile: dict, pid: str, kinds: list[str]) -> None:
+        """PresetError if preset `pid` names a fan profile its cooling
+        hasn't, or a dock profile there isn't."""
+        fans = self._fans.status_of(profile)
+        docks = {p["name"] for p in self._dock.reply(profile)["profiles"]} \
+            if self._dock is not None else set()
+        for c in kinds:
+            p = presets.find(m, profile, pid, c)
+            names = {q["name"] for q in (fans.get("by_cooling") or {}).get(c, [])}
+            if p.fan_profile is not None and p.fan_profile not in names:
+                raise presets.PresetError(f"there's no fan profile {p.fan_profile!r} for {c}")
+            if p.dock_profile is not None and p.dock_profile not in docks:
+                raise presets.PresetError(f"there's no dock profile {p.dock_profile!r}")
 
     # -- what moves the preset in force ------------------------------------
 
@@ -230,7 +270,7 @@ class PresetService:
         its own moves on from where the machine actually is."""
         m = machine.get()
         profile, _ = self._load()
-        mode = presets.current(m, profile, self._hw.read_state()).base
+        mode = presets.current(m, profile, self._hw.read_state(), self._cooling_now()).base
         nxt = presets.next_in_cycle(m, profile, mode)
         if nxt is None:
             log.info("profile button: this machine has no modes to cycle")
@@ -239,14 +279,13 @@ class PresetService:
         self.apply(nxt)
 
     def follow_cooling(self, was: str | None, now: str) -> None:
-        """The dock connected or not: the fans first, then the settings for
-        the new cooling of the preset that was running, else of the one
-        active in the mode in force. `was` None is the state at start: only
-        what was left running by another cooling's settings is moved."""
+        """The dock connected or not: the settings for the new cooling of
+        the preset that was running, fans and dock included, else of the
+        one active in the mode in force. `was` None is the state at start:
+        only what was left running by another cooling's settings is moved."""
         m = machine.get()
         if m is None:
             return
-        self._fans.follow(was, now)
         profile, _ = self._load()
         pid = presets.to_follow(m, profile, self._hw.read_state(), was, now,
                                 [k.id for k in self._coolings()])

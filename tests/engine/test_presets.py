@@ -105,7 +105,7 @@ class Mine(Base):
     def test_the_summary_says_what_it_sets(self):
         p = presets.user(self.m, {presets.KEY: [mine(cpu_power_w=CPU)]})[0]
         self.assertEqual(presets.summary(self.m, p),
-                         "Quiet mode, CPU 90 / 110 W, GPU: system")
+                         "Quiet mode, CPU 90 / 110 W, GPU: system, fans: system")
 
 
 class Saving(Base):
@@ -469,15 +469,15 @@ class Applying(ServerStub):
         self.assertIs(self.profile["cpu_power_system"], True)
         self.assertEqual(out["applied"], "fast")
 
-    def test_the_fans_are_left_as_they_are(self):
+    def test_a_builtin_hands_the_fans_to_the_system_and_keeps_boost(self):
         self.profile = {"fan_curve_system": False, "fan_curve_cpu": CURVE_L,
-                        "fan_curve_gpu": CURVE_L, "fan_boost": True}
+                        "fan_curve_gpu": CURVE_L, "fan_boost": True, "fan_profile": "quiet"}
         out = self.d.presets.apply("quiet")
         self.assertTrue(out["ok"], out)
-        self.assertNotIn(("release curves",), self.m.log)
-        self.assertIsNotNone(self.m.curves, "the user's curves weren't put back")
+        self.assertIn(("release curves",), self.m.log)
         self.assertIs(self.m.boost, True, "the saved fan boost wasn't put back")
-        self.assertIs(self.profile["fan_curve_system"], False)
+        self.assertIs(self.profile["fan_curve_system"], True)
+        self.assertNotIn("fan_profile", self.profile)
 
     def test_an_unknown_preset_writes_nothing(self):
         out = self.d.presets.apply("turbo")
@@ -708,7 +708,7 @@ class Editing(Applying):
         self.assertEqual([p["name"] for p in body["profiles"]], ["quiet", "Hush"])
         body, code = self.d.fans.edit("delete", {"name": "Hush"})
         self.assertEqual(code, 200, body)
-        self.assertEqual(self.profile["fan_profiles"], {})
+        self.assertEqual(self.profile["fan_profiles_by_cooling"], {"air": {}})
         self.assertEqual(self.m.log, [])
 
     def test_a_bad_fan_profile_is_a_400(self):

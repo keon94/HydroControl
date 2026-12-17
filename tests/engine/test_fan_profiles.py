@@ -1,18 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""Named fan profiles: the machine's curves and the user's, by name, with
-the user's curves for each cooling.
+"""Named fan profiles: the machine's curves and the user's, by name, a list
+of them for each cooling.
 
 The rules under test:
 - the machine's come first, are the same in every cooling, and can't be
-  overwritten or deleted;
-- the user's are checked against the machine's limits on the way in, and
-  again on the way out: one that no longer fits isn't offered;
-- a new one takes its curves in every cooling, and saving one again
-  changes them in one cooling only;
-- the profile in force is the one whose curves in the cooling in force are
+  overwritten, renamed or deleted;
+- the user's belong to one cooling: made, changed, renamed and deleted
+  there, the other coolings' left as they are;
+- they're checked against the machine's limits on the way in, and again on
+  the way out: one that no longer fits isn't offered;
+- the profile in force is the one of the cooling in force whose curves are
   in force, and none while the fans are the system's;
-- the cooling changing puts in force the profile chosen for the new
-  cooling, else moves the profile running to its curves there.
+- those saved across coolings, before, are split into one in each.
 """
 
 import unittest
@@ -34,63 +33,62 @@ def two(c) -> dict:
 
 
 def hush_calm() -> dict:
-    """Hush: HUSH on air, CALM in water."""
-    return {fp.KEY: {"Hush": {"cooling": {"air": two(HUSH), "water": two(CALM)}}}}
+    """Hush on air, Calm in water."""
+    return {fp.KEY: {"air": {"Hush": two(HUSH)}, "water": {"Calm": two(CALM)}}}
+
+
+def names(prof: dict, cooling: str) -> list[str]:
+    return [p["name"] for p in fp.profiles(SPEC, prof, cooling)]
 
 
 class Profiles(unittest.TestCase):
 
-    def test_the_machines_then_the_users(self):
-        got = fp.profiles(SPEC, hush_calm(), "water", BOTH)
+    def test_the_machines_then_the_coolings_own(self):
+        got = fp.profiles(SPEC, hush_calm(), "air")
         self.assertEqual([(p["name"], p["builtin"]) for p in got],
                          [("quiet", True), ("Hush", False)])
-        self.assertEqual(got[0]["cooling"], {"air": two(CURVE_L), "water": two(CURVE_L)})
-        self.assertEqual(got[1]["curves"], two(CALM))
-        self.assertEqual(got[1]["cooling"], {"air": two(HUSH), "water": two(CALM)})
+        self.assertEqual(got[0]["curves"], two(CURVE_L))
+        self.assertEqual(got[1]["curves"], two(HUSH))
+        self.assertEqual(names(hush_calm(), "water"), ["quiet", "Calm"])
 
-    def test_one_saved_before_coolings_is_the_same_in_all(self):
-        prof = {fp.KEY: {"Hush": two(HUSH)}}
-        got = fp.profiles(SPEC, prof, "water", BOTH)[1]
-        self.assertEqual(got["cooling"], {"air": two(HUSH), "water": two(HUSH)})
+    def test_a_cooling_with_none_has_the_machines(self):
+        self.assertEqual(names(hush_calm(), "ice"), ["quiet"])
+        self.assertEqual(names({}, "air"), ["quiet"])
+        self.assertEqual(names({fp.KEY: 3}, "air"), ["quiet"])
 
-    def test_no_curves_for_a_cooling_is_its_air_ones(self):
-        prof = {fp.KEY: {"Hush": {"cooling": {"air": two(HUSH)}}}}
-        self.assertEqual(fp.curves_of(SPEC, prof, "Hush", "water"), two(HUSH))
+    def test_curves_of_one_cooling_only(self):
+        self.assertEqual(fp.curves_of(SPEC, hush_calm(), "Hush", "air"), two(HUSH))
+        self.assertIsNone(fp.curves_of(SPEC, hush_calm(), "Hush", "water"))
+        self.assertEqual(fp.curves_of(SPEC, hush_calm(), "quiet", "water"), two(CURVE_L))
 
     def test_one_that_no_longer_fits_isnt_offered(self):
-        prof = {fp.KEY: {"Bad": {"cpu": [[0, 0, 0]], "gpu": HUSH},
-                         "Half": {"cpu": HUSH},
-                         "WetBad": {"cooling": {"air": two(HUSH), "water": {"cpu": HUSH}}},
-                         "Junk": 3}}
-        self.assertEqual([p["name"] for p in fp.profiles(SPEC, prof)], ["quiet"])
+        prof = {fp.KEY: {"air": {"Bad": {"cpu": [[0, 0, 0]], "gpu": HUSH},
+                                 "Half": {"cpu": HUSH}, "Junk": 3,
+                                 "Good": two(HUSH)}}}
+        self.assertEqual(names(prof, "air"), ["quiet", "Good"])
 
 
 class Save(unittest.TestCase):
 
-    def test_a_new_one_takes_its_curves_in_every_cooling(self):
+    def test_a_new_one_is_in_its_cooling_only(self):
         prof = {"x": 1}
-        out, name = fp.save(SPEC, prof, " Hush ", two(HUSH), cooling="air", coolings=BOTH)
+        out, name = fp.save(SPEC, prof, " Hush ", two(HUSH), cooling="air")
         self.assertEqual(name, "Hush")
         self.assertEqual(prof, {"x": 1})
-        self.assertEqual(out[fp.KEY], {"Hush": {"cooling": {"air": two(HUSH),
-                                                            "water": two(HUSH)}}})
+        self.assertEqual(out[fp.KEY], {"air": {"Hush": two(HUSH)}})
+        self.assertEqual(names(out, "water"), ["quiet"])
 
-    def test_again_changes_one_cooling(self):
-        out, _ = fp.save(SPEC, {}, "Hush", two(HUSH), cooling="air", coolings=BOTH)
-        out, _ = fp.save(SPEC, out, "hush", two(CALM), cooling="water", coolings=BOTH)
-        self.assertEqual(out[fp.KEY], {"hush": {"cooling": {"air": two(HUSH),
-                                                            "water": two(CALM)}}})
+    def test_again_changes_it_the_same_name_elsewhere_left(self):
+        out, _ = fp.save(SPEC, hush_calm(), "Hush", two(HUSH), cooling="water")
+        out, _ = fp.save(SPEC, out, "hush", two(CALM), cooling="air")
+        self.assertEqual(out[fp.KEY]["air"], {"hush": two(CALM)})
+        self.assertEqual(out[fp.KEY]["water"], {"Calm": two(CALM), "Hush": two(HUSH)})
 
-    def test_no_cooling_named_is_every_one(self):
-        out, _ = fp.save(SPEC, hush_calm(), "Hush", two(CURVE_L), cooling=None, coolings=BOTH)
-        self.assertEqual(fp.profiles(SPEC, out, "air", BOTH)[1]["cooling"],
-                         {"air": two(CURVE_L), "water": two(CURVE_L)})
-
-    def test_one_saved_before_coolings_keeps_its_curves_elsewhere(self):
-        out, _ = fp.save(SPEC, {fp.KEY: {"Hush": two(HUSH)}}, "Hush", two(CALM),
-                      cooling="water", coolings=BOTH)
-        self.assertEqual(out[fp.KEY]["Hush"], {"cooling": {"air": two(HUSH),
-                                                           "water": two(CALM)}})
+    def test_new_refuses_a_name_taken_in_its_cooling_only(self):
+        with self.assertRaises(CurveError):
+            fp.save(SPEC, hush_calm(), "HUSH", two(CALM), cooling="air", new=True)
+        out, _ = fp.save(SPEC, hush_calm(), "Hush", two(CALM), cooling="water", new=True)
+        self.assertIn("Hush", out[fp.KEY]["water"])
 
     def test_refusals(self):
         good = two(HUSH)
@@ -98,15 +96,39 @@ class Save(unittest.TestCase):
                              ("A", {"cpu": HUSH}), ("A", {"cpu": HUSH, "gpu": [[0, 0, 0]]}),
                              ("A", {"cpu": HUSH, "gpu": [[0, 0, 0], [50, 60, 30], [90, 80, 100]]})):
             with self.subTest(name=name), self.assertRaises(CurveError):
-                fp.save(SPEC, {}, name, curves, cooling="air", coolings=BOTH)
-        with self.assertRaises(CurveError):
-            fp.delete({}, "quiet")
+                fp.save(SPEC, {}, name, curves, cooling="air")
 
-    def test_delete_forgets_it_as_the_last(self):
-        prof = {**hush_calm(), fp.LAST_KEY: "Hush"}
-        out = fp.delete(prof, "Hush")
-        self.assertEqual(out[fp.KEY], {})
-        self.assertNotIn(fp.LAST_KEY, out)
+
+class RenameDelete(unittest.TestCase):
+
+    def test_rename_in_its_place_in_its_cooling(self):
+        prof = {fp.KEY: {"air": {"A": two(HUSH), "B": two(CALM)},
+                         "water": {"A": two(CALM)}}, fp.LAST_KEY: "A"}
+        out, to = fp.rename(SPEC, prof, "A", " Soft ", cooling="air")
+        self.assertEqual(to, "Soft")
+        self.assertEqual(list(out[fp.KEY]["air"]), ["Soft", "B"])
+        self.assertEqual(out[fp.KEY]["water"], {"A": two(CALM)})
+        self.assertEqual(out[fp.LAST_KEY], "Soft")
+        self.assertEqual(prof[fp.LAST_KEY], "A")
+
+    def test_rename_refusals(self):
+        prof = {fp.KEY: {"air": {"A": two(HUSH), "B": two(CALM)}}}
+        for name, to in (("quiet", "X"), ("A", "Quiet"), ("A", "b"), ("Nope", "X"), ("A", "")):
+            with self.subTest(name=name, to=to), self.assertRaises(CurveError):
+                fp.rename(SPEC, prof, name, to, cooling="air")
+        with self.assertRaises(CurveError):
+            fp.rename(SPEC, prof, "A", "X", cooling="water")
+        out, to = fp.rename(SPEC, prof, "A", "a", cooling="air")    # its own name, recased
+        self.assertEqual(list(out[fp.KEY]["air"]), ["a", "B"])
+
+    def test_delete_in_its_cooling_only(self):
+        prof = {fp.KEY: {"air": {"A": two(HUSH)}, "water": {"A": two(CALM)}}}
+        out = fp.delete(prof, "A", cooling="air")
+        self.assertEqual(out[fp.KEY], {"air": {}, "water": {"A": two(CALM)}})
+        self.assertIn("A", prof[fp.KEY]["air"])
+        for name, cooling in (("quiet", "air"), ("Nope", "air"), ("A", "ice")):
+            with self.subTest(name=name), self.assertRaises(CurveError):
+                fp.delete(prof, name, cooling=cooling)
 
 
 class InForce(unittest.TestCase):
@@ -114,128 +136,59 @@ class InForce(unittest.TestCase):
     def test_by_its_curves_in_the_cooling(self):
         prof = hush_calm()
         self.assertEqual(fp.active(SPEC, prof, two(HUSH), "air"), "Hush")
-        self.assertEqual(fp.active(SPEC, prof, two(CALM), "water"), "Hush")
+        self.assertEqual(fp.active(SPEC, prof, two(CALM), "water"), "Calm")
         self.assertIsNone(fp.active(SPEC, prof, two(CALM), "air"))
         self.assertEqual(fp.active(SPEC, prof, two(CURVE_L), "water"), "quiet")
         self.assertIsNone(fp.active(SPEC, prof, {"cpu": HUSH, "gpu": CURVE_L}, "air"))
 
     def test_two_alike_is_the_one_last_put_in_force(self):
-        """Mine: the machine's quiet on air, its own in water."""
-        prof = {fp.KEY: {"Mine": {"cooling": {"air": two(CURVE_L), "water": two(CALM)}}}}
+        prof = {fp.KEY: {"air": {"Mine": two(CURVE_L)}}}
         self.assertEqual(fp.active(SPEC, prof, two(CURVE_L), "air"), "quiet")
         prof[fp.LAST_KEY] = "Mine"
         self.assertEqual(fp.active(SPEC, prof, two(CURVE_L), "air"), "Mine")
 
 
-class Follow(unittest.TestCase):
+class Upgrade(unittest.TestCase):
+    """Those saved across coolings ("fan_profiles"), split into each."""
 
-    def follow(self, prof, in_force, was, now="water"):
-        return fp.to_follow(SPEC, prof, in_force, was=was, now=now, coolings=BOTH)
+    def test_each_cooling_gets_its_curves_under_the_same_name(self):
+        prof = {fp.LEGACY_KEY: {"Hush": {"cooling": {"air": two(HUSH), "water": two(CALM)}},
+                                "Flat": two(HUSH),
+                                "AirOnly": {"cooling": {"air": two(CALM)}}},
+                fp.LEGACY_FOR_KEY: {"water": "Hush"}, "x": 1}
+        out = fp.upgrade(prof, BOTH)
+        self.assertNotIn(fp.LEGACY_KEY, out)
+        self.assertEqual(out[fp.LEGACY_FOR_KEY], {"water": "Hush"})   # the presets' to take
+        self.assertEqual(out[fp.KEY]["air"], {"Hush": two(HUSH), "Flat": two(HUSH),
+                                              "AirOnly": two(CALM)})
+        self.assertEqual(out[fp.KEY]["water"], {"Hush": two(CALM), "Flat": two(HUSH),
+                                                "AirOnly": two(CALM)})
+        self.assertEqual(out["x"], 1)
+        self.assertIn(fp.LEGACY_KEY, prof)
 
-    def test_the_one_running_moves_to_its_curves_there(self):
-        self.assertEqual(self.follow(hush_calm(), two(HUSH), "air"), "Hush")
-        self.assertEqual(self.follow(hush_calm(), two(CALM), "water", now="air"), "Hush")
+    def test_one_already_in_a_cooling_is_kept(self):
+        prof = {fp.KEY: {"air": {"Hush": two(CALM)}},
+                fp.LEGACY_KEY: {"Hush": two(HUSH)}}
+        out = fp.upgrade(prof, BOTH)
+        self.assertEqual(out[fp.KEY], {"air": {"Hush": two(CALM)},
+                                       "water": {"Hush": two(HUSH)}})
 
-    def test_nothing_when_its_curves_are_the_same_there(self):
-        self.assertIsNone(self.follow(hush_calm(), two(CURVE_L), "air"))
-
-    def test_curves_of_no_profile_are_left(self):
-        self.assertIsNone(self.follow(hush_calm(), two(CALM), "air"))
-
-    def test_the_systems_fans_are_left(self):
-        self.assertIsNone(self.follow(hush_calm(), None, "air"))
-
-    def test_at_start_only_one_left_on_another_coolings_curves(self):
-        """Docked while the service was down: Hush's air curves in force."""
-        self.assertEqual(self.follow(hush_calm(), two(HUSH), None), "Hush")
-        self.assertIsNone(self.follow(hush_calm(), two(CALM), None))
-        self.assertIsNone(self.follow(hush_calm(), two(HUSH), None, now="air"))
-
-    def test_the_last_put_in_force_decides_between_two(self):
-        prof = {fp.KEY: {"Mine": {"cooling": {"air": two(CURVE_L), "water": two(CALM)}}}}
-        self.assertIsNone(self.follow(prof, two(CURVE_L), "air"))   # quiet, the same
-        prof[fp.LAST_KEY] = "Mine"
-        self.assertEqual(self.follow(prof, two(CURVE_L), "air"), "Mine")
-
-
-class Chosen(unittest.TestCase):
-    """A profile chosen for each cooling, put in force on going into it."""
-
-    def follow(self, prof, in_force, was="water", now="air"):
-        return fp.to_follow(SPEC, prof, in_force, was=was, now=now, coolings=BOTH)
-
-    def with_calm(self) -> dict:
+    def test_nothing_to_upgrade_is_the_same_profile(self):
         prof = hush_calm()
-        prof[fp.KEY]["Calm"] = {"cooling": {"air": two(HUSH[:3] + [[90, 85, 100]]),
-                                            "water": two(HUSH)}}
-        return prof
-
-    def test_the_one_chosen_for_the_cooling_goes_in_force(self):
-        prof = fp.choose(SPEC, self.with_calm(), "Calm", "air")
-        # Hush runs on water; on air, Calm.
-        self.assertEqual(self.follow(prof, two(CALM)), "Calm")
-
-    def test_nothing_when_its_curves_are_in_force_already(self):
-        prof = fp.choose(SPEC, self.with_calm(), "Hush", "air")
-        self.assertIsNone(self.follow(prof, two(HUSH)))
-
-    def test_even_curves_of_no_profile_give_way_to_it(self):
-        prof = fp.choose(SPEC, self.with_calm(), "quiet", "air")
-        self.assertEqual(self.follow(prof, two(HUSH[:2] + [[70, 65, 61], [85, 80, 100]])),
-                         "quiet")
-
-    def test_the_systems_fans_are_left(self):
-        prof = fp.choose(SPEC, self.with_calm(), "Calm", "air")
-        self.assertIsNone(self.follow(prof, None))
-
-    def test_none_chosen_the_one_running_follows(self):
-        self.assertEqual(self.follow(self.with_calm(), two(CALM)), "Hush")
-
-    def test_only_a_profile_can_be_chosen(self):
-        with self.assertRaises(CurveError):
-            fp.choose(SPEC, hush_calm(), "Nope", "air")
-
-    def test_deleting_one_unchooses_it(self):
-        prof = fp.delete(fp.choose(SPEC, self.with_calm(), "Calm", "air"), "Calm")
-        self.assertEqual(prof[fp.FOR_KEY], {})
-        self.assertIsNone(fp.chosen(SPEC, prof, "air"))
-
-    def test_renaming_keeps_it_chosen_last_and_in_its_place(self):
-        prof = fp.choose(SPEC, self.with_calm(), "Calm", "water")
-        prof[fp.LAST_KEY] = "Calm"
-        prof, to = fp.rename(SPEC, prof, "Calm", "  Still   air ")
-        self.assertEqual(to, "Still air")
-        self.assertEqual(list(prof[fp.KEY]), ["Hush", "Still air"])
-        self.assertEqual(prof[fp.FOR_KEY], {"water": "Still air"})
-        self.assertEqual(prof[fp.LAST_KEY], "Still air")
-        self.assertEqual(fp.curves_of(SPEC, prof, "Still air", "water"), two(HUSH))
-
-    def test_renaming_refuses_the_machines_a_taken_name_and_not_mine(self):
-        for name, to in (("quiet", "Mine"), ("Calm", "hush"), ("Calm", "Quiet"),
-                         ("Calm", " ")):
-            with self.assertRaises(CurveError):
-                fp.rename(SPEC, self.with_calm(), name, to)
-        prof, _ = fp.rename(SPEC, self.with_calm(), "Calm", "CALM")    # its own case
-        self.assertIn("CALM", prof[fp.KEY])
-
-    def test_new_refuses_a_name_taken(self):
-        with self.assertRaises(CurveError):
-            fp.save(SPEC, hush_calm(), "hush", two(CALM), cooling="air",
-                    coolings=BOTH, new=True)
-        prof, name = fp.save(SPEC, hush_calm(), "Hush", two(CALM), cooling="air",
-                             coolings=BOTH)
-        self.assertEqual(fp.curves_of(SPEC, prof, name, "air"), two(CALM))
+        self.assertIs(fp.upgrade(prof, BOTH), prof)
 
 
 class Status(unittest.TestCase):
 
-    def test_fan_status_lists_them_and_names_the_one_in_force(self):
+    def test_fan_status_lists_each_coolings_and_names_the_one_in_force(self):
         m = StubPower()
         prof = {"fan_curve_system": False, "fan_curve_cpu": CALM, "fan_curve_gpu": CALM,
                 **hush_calm()}
         out = fanstatus.fan_status(m, prof, {}, cooling="water", coolings=BOTH)
-        self.assertEqual([p["name"] for p in out["profiles"]], ["quiet", "Hush"])
-        self.assertEqual(out["active_profile"], "Hush")
+        self.assertEqual([p["name"] for p in out["profiles"]], ["quiet", "Calm"])
+        self.assertEqual({c: [p["name"] for p in ps] for c, ps in out["by_cooling"].items()},
+                         {"water": ["quiet", "Calm"], "air": ["quiet", "Hush"]})
+        self.assertEqual(out["active_profile"], "Calm")
         self.assertIsNone(fanstatus.fan_status(m, prof, {}, cooling="air")["active_profile"])
 
     def test_none_in_force_while_the_fans_are_the_systems(self):

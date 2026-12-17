@@ -83,22 +83,30 @@ choice.
 ## Editing presets and profiles
 
 A page that edits named settings (presets on Performance, fan profiles on
-Fans) edits one at a time, and never the machine directly:
+Fans, dock profiles on Cooling Dock) edits one at a time, and never the
+machine directly:
 
 - A click picks the preset or profile to show; nothing is written.
 - A change goes to a draft of it. Picking another, or another cooling,
   drops the draft, and the page says so.
-- A bar fixed to the bottom of the page holds **Undo**, **Save** and **Apply**. Save
-  writes the draft into one of the user's own (the machine's own can't
-  change). Apply puts what's shown in force, saved or not. A button that
-  can't be used now is disabled, and its tooltip says why.
+- A bar fixed to the bottom of the page holds **Undo**, **Save** and, for
+  presets, **Apply**. Save writes the draft into one of the user's own (the
+  machine's own can't change). Apply puts the preset shown in force, saved
+  or not. A button that can't be used now is disabled, and its tooltip says
+  why.
+- Fan and dock profiles have no Apply: the preset in force names which is
+  in force. Saving the one in force writes it at once, and the page says
+  so. A shortcut opens the profile the running preset names, to see a
+  change take effect. The Fans page shows one cooling's profiles at a
+  time: air's and the dock's are separate lists.
 - A right-click, or the menu key, on one opens **Add**, **Rename** and
   **Delete**. Rename and Delete are offered only on the user's own, and
   Delete takes a second click. A new one is added before it is edited, not
   named after an edit.
 
-Switches that hand a whole group to the system (System and Custom on the Fans
-page) still act at once: they are not part of any preset or profile.
+A preset's fan and dock profile follow the saved preset: Apply on a draft
+that changes them is disabled until it is saved. On the dock page, System
+and Custom for the fan and the pump are part of the dock profile shown.
 
 ## The per-key keyboard editor
 

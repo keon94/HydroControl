@@ -8,9 +8,11 @@ With no link (no dock in config/, no bleak, turned off) each reply says
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
-from hydroc.server.deps import DaemonDep, Payload
+from hydroc.server.deps import DaemonDep, Payload, reply
 from hydroc.server.routing import router
 
 routes = router()
@@ -26,11 +28,18 @@ def status(d: DaemonDep) -> dict:
     return d.lpp({"op": "status"})
 
 
-@routes.post("/api/lpp/curves")
-def curves(d: DaemonDep, payload: Payload = None) -> dict:
-    """"fan" and "pump", each given: its curve, or null for the system's.
-    The dock's link checks them."""
-    return d.lpp({"op": "curves", **_given(payload, "fan", "pump")})
+@routes.get("/api/lpp/profiles")
+def profiles(d: DaemonDep) -> dict:
+    """The dock profiles, each a fan and a pump curve, and the one in force."""
+    return d.dock_profiles.status()
+
+
+@routes.post("/api/lpp/profiles/{op}")
+def edit_profiles(d: DaemonDep, op: Literal["save", "rename", "delete"],
+                  payload: Payload = None):
+    """The user's dock profiles. Which is in force is the preset's to say;
+    saving the one in force sends it to the dock."""
+    return reply(*d.dock_profiles.edit(op, payload or {}))
 
 
 @routes.post("/api/lpp/light")

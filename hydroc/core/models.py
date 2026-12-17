@@ -5,6 +5,7 @@ uses one keeps the logic.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -120,3 +121,18 @@ class FirmwareAsk:
         return {"variant": self.variant, "name": self.name, "running": dict(self.running),
                 "measured": dict(self.measured), "note": self.note}
 
+
+
+@dataclass(frozen=True)
+class ProfileRefs:
+    """What names a fan or dock profile (a preset, for one), for a rename
+    or delete of the profile to follow. users(profile, name, cooling): the
+    labels of what names it; renamed(profile, old, new, cooling): `profile`
+    with those naming `new`. The profile's own package knows nothing of
+    what names it."""
+    users: Callable[[dict, str, str | None], list[str]]
+    renamed: Callable[[dict, str, str, str | None], dict]
+
+
+NO_REFS = ProfileRefs(lambda profile, name, cooling: [],
+                      lambda profile, old, new, cooling: profile)

@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
-
 from hydroc.server.deps import DaemonDep, Payload, reply
 from hydroc.server.routing import router
 
@@ -17,23 +15,14 @@ routes = router()
 
 @routes.get("/api/fan")
 def fans(d: DaemonDep) -> dict:
-    """The curves' shape and limits, the named profiles, and the curves in
-    force."""
+    """The curves' shape and limits, each cooling's profiles, and the
+    curves in force."""
     return d.fans.status()
 
 
-class FanProfile(BaseModel):
-    name: str = ""
-
-
-@routes.post("/api/fan/profiles/apply")
-def apply_profile(d: DaemonDep, body: FanProfile):
-    """A profile's curves for the cooling in force, written."""
-    return reply(*d.fans.apply(body.name))
-
-
 @routes.post("/api/fan/profiles/{op}")
-def edit_profiles(d: DaemonDep, op: Literal["save", "rename", "delete", "choose"],
+def edit_profiles(d: DaemonDep, op: Literal["save", "rename", "delete"],
                   payload: Payload = None):
-    """The user's named fan curves, per cooling, and the one chosen for each."""
+    """The user's fan profiles of a cooling. Which is in force is the
+    preset's to say; saving the one in force writes it."""
     return reply(*d.fans.edit(op, payload or {}))

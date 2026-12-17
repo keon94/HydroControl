@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Presets choose the fans and the dock; fan and dock profiles
+
+- Air and water each have their own fan profiles: the Fans page shows one
+  cooling's at a time, and a profile made for water isn't offered on air.
+- The cooling dock has profiles too, a fan curve and a pump curve each
+  (either the dock's own), on the Cooling Dock page. **System** leaves both
+  to the dock.
+- A preset now says which fan profile it uses in each cooling, and on the
+  dock which dock profile. Putting the preset in force, or the cooling
+  changing under it, puts them in force with it. The built-in presets leave
+  the fans and the dock to the system.
+- The Fans and Cooling Dock pages save profiles; they no longer apply one.
+  Saving the profile in force writes it at once, and a button opens the one
+  the running preset uses, so a change can be watched as it's made.
+- A profile a preset uses can't be deleted (the error names the preset),
+  and renaming one renames it in the presets.
+- Your profile is upgraded the first time the daemon starts: each fan
+  profile becomes one per cooling under the same name, each preset takes
+  the fan profile you'd chosen for its cooling, and dock curves you'd set
+  become a dock profile **Saved**, used by your presets on the dock.
+
 ### The daemon on FastAPI
 
 `hydroc-server` is rewritten on FastAPI and uvicorn: `hydroc/server/`, a

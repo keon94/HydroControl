@@ -24,6 +24,7 @@ from hydroc.battery.watcher import PowerWatcher
 from hydroc.core import events, machine
 from hydroc.core.gate import FirmwareGate
 from hydroc.core.hardware import Hardware
+from hydroc.core.models import ProfileRefs
 from hydroc.core.services import Services, Simple
 from hydroc.fans.service import FanService
 from hydroc.gpu import device as gpu_device
@@ -31,7 +32,10 @@ from hydroc.gpu.readings import GpuReadings
 from hydroc.keyboard import lockkeys
 from hydroc.lighting import rgb
 from hydroc.lpp import events as lpp_events
-from hydroc.lpp.service import DockService
+from hydroc.lpp.profile_service import DockProfiles
+from hydroc.lpp.service import DockService, saved_curves
+from hydroc.performance import cooling as preset_cooling
+from hydroc.performance import presets as preset_list
 from hydroc.performance.button import ProfileButton
 from hydroc.performance.service import PresetService
 from hydroc.security import apitoken
@@ -52,6 +56,12 @@ def cooling_now() -> str:
 def coolings() -> list:
     """Every cooling this machine can be in, as records: air, and its dock's."""
     return lpp_events.kinds(lpp_events.dock())
+
+
+def _refs(key: str) -> ProfileRefs:
+    """The presets, as what names a fan (key FAN) or dock (DOCK) profile."""
+    return ProfileRefs(lambda p, name, c: preset_cooling.users(p, key, name, c),
+                       lambda p, old, new, c: preset_cooling.renamed(p, key, old, new, c))
 
 
 class ProfileFile:
@@ -111,9 +121,14 @@ class Daemon:
         self.tokens = apitoken.TokenKeeper()
         self.dock = DockService()
         self.fans = FanService(hw=self.hw, load=self.load, save=self.save,
-                               cooling_now=cooling, coolings=kinds)
+                               cooling_now=cooling, coolings=kinds,
+                               refs=_refs(preset_list.FAN))
+        self.dock_profiles = DockProfiles(adapter=lpp_events.dock, load=self.load,
+                                          save=self.save, send=self.lpp,
+                                          refs=_refs(preset_list.DOCK))
         self.presets = PresetService(hw=self.hw, load=self.load, save=self.save,
-                                     fans=self.fans, cooling_now=cooling, coolings=kinds)
+                                     fans=self.fans, dock=self.dock_profiles,
+                                     cooling_now=cooling, coolings=kinds)
         self.button = ProfileButton(self.presets.cycle)
         self.sessions = lockkeys.SessionWatcher(lambda: self.load()[0])
         self.light = dimming.BatteryLighting(rgb.keyboard_brightness, _kbd_set,
@@ -150,6 +165,7 @@ class Daemon:
         when the hub first reads."""
         hub = events.hub
         self.services.add(
+            Simple("profile-upgrade", self._upgrade),
             Simple("fan-curves", self._watch_fan_curves),
             ApplyService(hub, self._apply_saved),
             Simple("tokens", self.tokens.start, self.tokens.stop),
@@ -160,6 +176,18 @@ class Daemon:
             self.dock,
             Simple("events", hub.start, hub._stop_monitor, hub.status),
         )
+
+    def _upgrade(self) -> None:
+        """The saved profile as kept before presets named what cools,
+        upgraded once, before anything reads it (preset_cooling.upgrade)."""
+        profile, _ = self.load()
+        adapter = lpp_events.dock()
+        out = preset_cooling.upgrade(
+            profile, [k.id for k in self.coolings()], adapter=adapter,
+            dock_now=saved_curves(adapter) if adapter is not None else None)
+        if out != profile:
+            self.save(out)
+            log.info("profile upgraded: fan profiles by cooling, presets name them")
 
     def _apply_saved(self, reason: str):
         """The saved profile into the hardware, through this process's own
