@@ -57,6 +57,9 @@ def problems(data: Mapping, where: str) -> list[str]:
     out = []
     if len(set(names)) != len(names) or len(set(codes)) != len(codes):
         out.append(f"{where}: pump_modes repeats a name or a code")
+    stops = [i for i, m in enumerate(data["pump_modes"]) if m.get("stops")]
+    if len(stops) > 1 or stops and stops != [0]:
+        out.append(f"{where}: only the first (lowest) pump mode may stop the pump")
     if INIT_PUMP not in names:
         out.append(f"{where}: pump_modes has no {INIT_PUMP!r}, which the init sequence sets")
     return out
@@ -78,7 +81,10 @@ class Lpp(DockAdapter):
         self._codes = {m["name"]: m["code"] for m in data["pump_modes"]}
         self._names = {c: n for n, c in self._codes.items()}
         self.pump_modes = tuple(self._codes)
+        self.pump_volts = {m["name"]: float(m["volts"]) for m in data["pump_modes"]
+                           if m.get("volts") is not None}
         self.default_fan, self.default_pump = INIT_FAN, INIT_PUMP     # what init sets
+        self.pump_off = next((m["name"] for m in data["pump_modes"] if m.get("stops")), None)
 
     @override
     def fan_frame(self, speed: int) -> bytes:

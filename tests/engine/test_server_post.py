@@ -54,6 +54,16 @@ class PostRoutesAnswerTest(unittest.TestCase):
         except urllib.error.HTTPError as e:            # a reply is still a reply
             return e.code, decode(e.read())
 
+    def test_lpp_curves_go_to_the_sidecar_as_given(self):
+        """A null is the system's and must reach the sidecar as one, not be
+        dropped as "nothing given"."""
+        curve = {"points": [[30, 40]], "hysteresis_c": 3}
+        with mock.patch.object(server, "lpp_call", return_value={"ok": True}) as m:
+            status, body = self.post("/api/lpp/curves", {"fan": curve, "pump": None, "x": 1})
+        self.assertEqual(status, 200)
+        self.assertTrue(body.get("ok"))
+        m.assert_called_once_with({"op": "curves", "fan": curve, "pump": None})
+
     def test_gpu_set_replies(self):
         with mock.patch.object(server.gpumode, "set_mode",
                                return_value={"ok": True, "message": "written"}) as m:

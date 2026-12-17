@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+### Fan and pump curves, 30-100 °C
+
+- **The dock's fan and pump each follow a curve of temperature, or are
+  left to the system.** On the Cooling dock page each has a System/Custom
+  switch. System sends nothing: the dock stays at what it's set to on
+  connect (fan 60 %, pump medium) or at what other software tells it.
+  Switching back to System sends that default once. Custom follows the
+  hotter of the CPU and GPU, read every 2 s; the dock is only sent a new
+  value when the curve calls for one.
+- **The curve editor** covers 30-100 °C in whole degrees, with the fan in %
+  and the pump in its four steps. Drag a point either way. A point stays
+  between its neighbours, and moving one pushes the others out of its way
+  so a hotter point is never slower. Double-click to add or remove a
+  point (1-16). An edit is a draft until you Apply it. Each step's voltage
+  shows once it's known (`volts:` per pump mode in config/); none is known
+  yet.
+- **Hysteresis per curve, 0-15 °C (3 by default).** A curve steps down
+  only once the temperature has fallen that far below where it stepped
+  up, so the fan doesn't hunt around a point.
+- The fixed fan slider and pump buttons are gone; a flat curve does the
+  same. A saved fixed fan and pump become flat curves, so the dock runs as
+  it did. The curves are kept in `/etc/hydroc/lpp.json` and put back each
+  time the dock connects, including when they were set while it wasn't.
+- `POST /api/lpp/curves` (`{"fan": curve|null, "pump": curve|null}`, a
+  curve being `{"points": [[°C, value], ...], "hysteresis_c": n}`)
+  replaces `/api/lpp/set`. `/api/lpp` reports `fan_curve`, `pump_curve`,
+  their defaults and limits, `pump_volts` and the temperature it follows.
+- **The pump can have an Off step**, once the frame that stops it is
+  known: none is yet. `tmp/lpp_pump_off_probe.py` is a listening test to
+  find it (run it with sudo, in a terminal). When config/ marks a mode
+  `stops: true`, it's the pump's lowest step. A curve can use it only at
+  its cool end and must start the pump again by 60 °C. A stopped pump is
+  started again (medium) if the temperature can't be read or the service
+  stops.
+- **The machine's fan curves use the same editor**, 30-100 °C: points move
+  across as well as up and down, and each fan has a hysteresis control
+  (1-15 °C) that sets how far below each point's rise it falls back. Like
+  the rest of fan control, this shows only where the machine's fan curves
+  are supported. On the G2 they aren't yet.
+
 ### Told, not polling: events
 
 - **Each package with something to react to has an `events.py`**. It holds

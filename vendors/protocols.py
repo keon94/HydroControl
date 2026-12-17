@@ -36,6 +36,7 @@ base_firmware has a class and every class has a variant.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 
 from vendors.compat import override
 from vendors.models import (ChargeMode, Cooling, CpuPower, FanCurves, FanPoint,
@@ -301,8 +302,10 @@ class DockAdapter(ABC):
     rx_uuid: str                     # the one it notifies on
     fan_range: tuple[int, int]       # percent
     pump_modes: tuple[str, ...]      # lowest to highest
+    pump_volts: Mapping[str, float]  # each mode's voltage, those known
     default_fan: int                 # what to ask for before anyone has
     default_pump: str
+    pump_off: str | None = None      # the mode that stops the pump, if one is known
 
     @abstractmethod
     def fan_frame(self, speed: int) -> bytes:

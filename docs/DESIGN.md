@@ -198,7 +198,8 @@ names (`cooling: water`); otherwise it is on air. This is independent of the sid
 follows the link, not `bleak`.
 
 **Verified 2026-08-26** against a real dock: scan, connect, init, and fan control
-confirmed *audibly* via `POST /api/lpp/set` with `bleak` 3.0.2.
+confirmed *audibly* via `POST /api/lpp/set` (since replaced by `/api/lpp/curves`)
+with `bleak` 3.0.2.
 
 Two corrections to an earlier, premature "verified" here. Connect + init + a
 `re-applied fan …` log line is **not** evidence the dock acted: the NUS TX
@@ -218,6 +219,38 @@ under systemd, so a `--user` install is invisible to it (DESIGN.md §4.4). And
 `DockLink._load_state` accepts LibreLPP's own `state.json` verbatim — its `pump` is
 a raw device code, which the "older file" compatibility path already handles —
 so migrating a user's existing settings is a file copy.
+
+**Fan and pump: the system's, or a curve the sidecar follows.** Each is independently
+`null` (the system's) or a curve, `{"points": [[°C, value], ...], "hysteresis_c": n}`:
+30-100 °C in whole degrees, 1-16 points, the value a fan % or a pump mode, never falling
+as the temperature rises (`hydroc/lpp/curves.py`, pure). The system's sends nothing after
+the connect sequence. The dock never reports its state, so "the system's" can only mean
+"what the connect sequence set, or what other software sent since". Handing a device back
+sends the connect default once, so it doesn't keep the curve's last value. A curve is
+followed against the hotter of the CPU and GPU, the same reading the telemetry uses
+(`hardware.reader("sensors")`), every `FOLLOW_SECONDS` (2 s). Temperature has no event to
+wait for, so this is the one timer the sidecar keeps. A frame goes out only when what the
+curve says changes. The fan interpolates between points. The pump holds each point's mode
+up to the next point: its modes are steps, and nothing is known about values between
+them. Hysteresis is the curve's own: the temperature it reads by rises at once but falls
+only once the real one is `hysteresis_c` below it, so a value set on the way up is held
+until the temperature has fallen that far. The Windows app's
+`LiquidCoolingAutoModeSupport` (below) suggests the dock may have an auto mode of its
+own. This doesn't use it: the curve lives here, and the dock only ever sees the fan and
+pump frames it already takes.
+
+**Pump off: modelled, not yet sent.** No frame is known to stop the pump. LibreLPP
+refuses pump codes outside 0-3, and its only pump frame is `FE 1C 01 3C <mode>`. Two
+leads: the `01` in byte 2 is in the fan frame too, so it may mean "on"; and `3C` (60) in
+byte 3 sits where the fan frame carries its %, which with the Windows app's
+`LCPUMP_DUTY` suggests a pump duty. `tmp/lpp_pump_off_probe.py` is a listening test of
+those and of codes 4-7 and FF. Until it finds one, no mode in config/ has `stops: true`
+and nothing can be sent. The engine is ready for it: the stopping mode is the lowest; a
+curve may use it only at its cool end, must not end on it, and must start the pump again
+by 60 °C (`PUMP_OFF_MAX_C`). A stopped pump nobody is watching is started again (the
+dock's default) when the temperature can't be read or the service stops: SIGTERM cancels
+the server so the stop path runs. A crash still leaves it as it was until the restart (10
+s later) reconnects. A reconnect sends the init sequence, which runs the pump at medium.
 
 **The trailing `sw` goes exactly once.** LibreLPP sends `init_cmds` (four framed
 commands plus `sw`), then `init_cmds[:-1]` -- the four frames again, *without*

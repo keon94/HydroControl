@@ -1,0 +1,259 @@
+# SPDX-License-Identifier: MIT
+"""The LPP sidecar's curves: the system's sends nothing, a curve sends
+what it says as the temperature moves, and intent survives a restart.
+Against a stand-in dock: no Bluetooth."""
+
+import asyncio
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from vendors.models import Cooling, Reading
+from vendors.protocols import DockAdapter
+
+from hydroc.lpp import daemon
+
+MODES = ("low", "medium", "high", "max")
+FAN = {"points": [[30, 20], [50, 40], [70, 80]], "hysteresis_c": 3}
+PUMP = {"points": [[30, "low"], [60, "high"]], "hysteresis_c": 3}
+
+
+class StubDock(DockAdapter):
+    name = "Chiller"
+    cooling = Cooling("water", "Water", "💧")
+    tx_uuid = rx_uuid = ""
+    fan_range = (0, 100)
+    pump_modes = MODES
+    pump_volts = {}
+    default_fan, default_pump = 60, "medium"
+
+    def fan_frame(self, speed):
+        if not 0 <= speed <= 100:
+            raise ValueError(speed)
+        return f"fan {speed}".encode()
+
+    def pump_frame(self, mode):
+        return f"pump {mode}".encode()
+
+    def status_frame(self):
+        return b"status"
+
+    def init_frames(self):
+        return ()
+
+    def pump_mode_of(self, code):
+        return {2: "low"}.get(code)
+
+
+class Sensors:
+    def __init__(self):
+        self.cpu, self.gpu = 40.0, 45.0
+
+    def sensors(self):
+        return [Reading("cpu_temp", "CPU", "°C", self.cpu),
+                Reading("gpu_temp", "GPU", "°C", self.gpu)]
+
+
+class Base(unittest.TestCase):
+
+    def setUp(self):
+        d = tempfile.mkdtemp()
+        self.state = os.path.join(d, "lpp.json")
+        p = mock.patch.object(daemon, "STATE_PATH", self.state)
+        p.start()
+        self.addCleanup(p.stop)
+        self.temps = Sensors()
+        p = mock.patch.object(daemon, "reader", lambda cap: self.temps)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(daemon, "log", lambda msg: None)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(daemon.asyncio, "sleep", self._nosleep)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    async def _nosleep(_s):
+        return None
+
+    def link(self, saved=None):
+        if saved is not None:
+            with open(self.state, "w") as fh:
+                json.dump(saved, fh)
+        dock = daemon.DockLink(StubDock())
+        dock.sent = []
+
+        async def send(frame):
+            dock.sent.append(frame.decode())
+            return True
+        dock.send = send
+        dock.connected = True
+        return dock
+
+    def go(self, coro):
+        return asyncio.run(coro)
+
+
+class SystemsTest(Base):
+
+    def test_nothing_is_sent(self):
+        d = self.link()
+        self.go(d.reapply())
+        self.go(d.follow())
+        self.assertEqual(d.sent, [])
+        self.assertEqual((d.fan, d.pump), (60, "medium"))
+
+    def test_handing_one_back_sends_its_default_once(self):
+        d = self.link({"fan_curve": FAN})
+        self.go(d.set_curves({"fan": None}))
+        self.assertEqual(d.sent, ["fan 60"])
+        self.assertIsNone(d.curves.fan)
+
+
+class CurveTest(Base):
+
+    def test_on_connect_what_the_curve_says_is_sent(self):
+        d = self.link({"fan_curve": FAN, "pump_curve": PUMP})
+        self.go(d.reapply())
+        self.assertEqual(d.sent, ["fan 35", "pump low"])      # 45 °C, the hotter
+
+    def test_only_a_change_is_sent(self):
+        d = self.link({"fan_curve": FAN, "pump_curve": PUMP})
+        self.go(d.reapply())
+        d.sent.clear()
+        self.go(d.follow())
+        self.assertEqual(d.sent, [])
+        self.temps.gpu = 65.0
+        self.go(d.follow())
+        self.assertEqual(d.sent, ["fan 70", "pump high"])
+
+    def test_falls_back_only_past_the_hysteresis(self):
+        d = self.link({"fan_curve": FAN})
+        self.temps.gpu = 50.0
+        self.go(d.reapply())
+        d.sent.clear()
+        self.temps.gpu = 48.0
+        self.go(d.follow())
+        self.assertEqual(d.sent, [])
+        self.temps.gpu = 45.0
+        self.go(d.follow())
+        self.assertEqual(d.sent, ["fan 38"])                 # read at 48
+
+    def test_no_temperature_leaves_the_dock_as_it_is(self):
+        d = self.link({"fan_curve": FAN})
+        self.temps.cpu = self.temps.gpu = None
+        self.go(d.reapply())
+        self.assertEqual(d.sent, [])
+        self.assertIn("neither", d.temp_error)
+
+    def test_setting_a_curve_puts_it_in_force_and_saves_it(self):
+        d = self.link()
+        self.go(d.set_curves({"pump": PUMP}))
+        self.assertEqual(d.sent, ["pump low"])
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh)["pump_curve"], PUMP)
+
+    def test_a_bad_curve_changes_nothing(self):
+        d = self.link({"fan_curve": FAN})
+        with self.assertRaises(daemon.curves.CurveError):
+            self.go(d.set_curves({"fan": [[10, 20]], "pump": PUMP}))
+        self.assertIsNone(d.curves.pump)
+        self.assertEqual(d.sent, [])
+
+    def test_set_while_disconnected_is_kept_for_the_connect(self):
+        d = self.link()
+        d.connected = False
+        self.go(d.set_curves({"fan": FAN}))
+        self.assertEqual(d.sent, [])
+        d.connected = True
+        self.go(d.reapply())
+        self.assertEqual(d.sent, ["fan 35"])
+
+
+class OffDock(StubDock):
+    pump_modes = ("off",) + MODES
+    pump_off = "off"
+
+
+class PumpOffTest(Base):
+    CURVE = {"points": [[30, "off"], [50, "low"]], "hysteresis_c": 3}
+
+    def link(self, saved=None):
+        d = super().link(saved)
+        d.proto = OffDock()
+        d.curves, _ = daemon.curves.from_state(
+            saved or {}, (0, 100), OffDock.pump_modes, pump_off="off")
+        return d
+
+    def test_off_below_the_curve_turns_it_on(self):
+        d = self.link({"pump_curve": self.CURVE})
+        self.go(d.reapply())
+        self.assertEqual(d.sent, ["pump off"])               # 45 °C
+
+    def test_no_temperature_starts_a_stopped_pump(self):
+        d = self.link({"pump_curve": self.CURVE})
+        self.go(d.reapply())
+        d.sent.clear()
+        self.temps.cpu = self.temps.gpu = None
+        self.go(d.follow())
+        self.assertEqual(d.sent, ["pump medium"])
+        self.temps.cpu, self.temps.gpu = 40.0, 45.0
+        self.go(d.follow())
+        self.assertEqual(d.sent, ["pump medium", "pump off"])   # the curve again
+
+    def test_stopping_starts_a_stopped_pump(self):
+        d = self.link({"pump_curve": self.CURVE})
+        self.go(d.reapply())
+        d.sent.clear()
+        self.go(d.pump_on_if_off("stopping"))
+        self.assertEqual(d.sent, ["pump medium"])
+
+    def test_a_running_pump_is_left_alone(self):
+        d = self.link({"pump_curve": self.CURVE})
+        self.temps.gpu = 55.0
+        self.go(d.reapply())
+        d.sent.clear()
+        self.go(d.pump_on_if_off("stopping"))
+        self.assertEqual(d.sent, [])
+
+    def test_an_off_curve_that_never_restarts_is_refused(self):
+        out = self.go(daemon.dispatch(self.link(), {"op": "curves", "pump": [[30, "off"]]}))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["pump_off"], "off")
+
+
+class StateTest(Base):
+
+    def test_a_fixed_fan_and_pump_of_old_keep_the_dock_as_it_was(self):
+        d = self.link({"fan": 25, "pump": "low", "address": "AA"})
+        self.go(d.reapply())
+        self.assertEqual(d.sent, ["fan 25", "pump low"])
+        self.assertEqual(d.address, "AA")
+
+
+class DispatchTest(Base):
+
+    def test_curves_op(self):
+        d = self.link()
+        out = self.go(daemon.dispatch(d, {"op": "curves", "fan": FAN}))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["fan_curve"], FAN)
+        self.assertIsNone(out["pump_curve"])
+        self.assertEqual(out["limits"]["temp_min_c"], 30)
+
+    def test_refused_says_why(self):
+        d = self.link()
+        out = self.go(daemon.dispatch(d, {"op": "curves", "fan": [[30, 200]]}))
+        self.assertFalse(out["ok"])
+        self.assertIn("percent", out["error"])
+
+    def test_nothing_to_set(self):
+        out = self.go(daemon.dispatch(self.link(), {"op": "curves"}))
+        self.assertFalse(out["ok"])
+
+
+if __name__ == "__main__":
+    unittest.main()

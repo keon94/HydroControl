@@ -1240,12 +1240,10 @@ class Handler(BaseHTTPRequestHandler):
                     result["persisted"] = f"failed: {e}"
             return self._json(result)
 
-        if route == "/api/lpp/set":
-            req = {"op": "set"}
-            if payload.get("fan") is not None:
-                req["fan"] = payload["fan"]
-            if payload.get("pump") is not None:
-                req["pump"] = payload["pump"]
+        if route == "/api/lpp/curves":
+            # Each of "fan" and "pump" given: its curve, or null for the
+            # system's. The sidecar checks them.
+            req = {"op": "curves", **{k: payload[k] for k in ("fan", "pump") if k in payload}}
             return self._json(lpp_call(req))
 
         if route == "/api/lpp/reconnect":

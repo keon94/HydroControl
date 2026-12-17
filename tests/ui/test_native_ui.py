@@ -113,6 +113,27 @@ class UIExposesNativeModesTest(unittest.TestCase):
         for route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
             self.assertIn(route, self.src)
 
+    def test_the_dock_has_a_curve_or_the_system_for_fan_and_pump(self):
+        body = self.src[self.src.index("function lppCard"):self.src.index("function vLpp")]
+        self.assertIn('id="lppmode-${dev}"', body)
+        self.assertIn("System", body)
+        self.assertIn("Custom", body)
+        self.assertIn("hystField(", body)
+        self.assertIn("/api/lpp/curves", self.src)
+        self.assertNotIn("/api/lpp/set", self.src)
+        self.assertNotIn('id="lppfan"', self.src)        # the fixed slider is gone
+
+    def test_curves_span_30_to_100_in_whole_degrees(self):
+        self.assertIn("TMIN=30,TMAX=100", self.src)
+        i = self.src.index("function bindCurve")
+        self.assertIn("Math.round(tAt(", self.src[i:i + 400])
+
+    def test_machine_fans_have_hysteresis_and_move_across(self):
+        fans = self.src[self.src.index("function vFans"):self.src.index("function setDuty")]
+        self.assertIn("hystField('fan-cpu'", fans)
+        self.assertIn("hystField('fan-gpu'", fans)
+        self.assertIn("setFanTemp(fan,i,t)", self.src)
+
     def test_presets_dont_touch_the_fans(self):
         """Fan and dock settings are independent of presets: the preset
         bindings send no fan keys."""

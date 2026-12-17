@@ -25,6 +25,8 @@ dock:
     rx: 6e400003-b5a3-f393-e0a9-e50e24dcca9e    # and notify
   # Lowest to highest. The codes are NOT in speed order (0 is High): the dock
   # takes any byte without complaint, so a code read as a scale mis-drives it.
+  # Each may carry `volts:`, the pump's voltage in that mode, once measured or
+  # documented; none is known yet, so none is given.
   pump_modes:
     - { name: low,    code: 2 }
     - { name: medium, code: 3 }

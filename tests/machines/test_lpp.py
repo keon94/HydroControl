@@ -35,6 +35,10 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(d.cooling.id, "water")
         self.assertEqual(d.cooling.name, "💧 Water")
 
+    def test_no_pump_voltage_is_known_yet(self):
+        # None measured or documented: none given, none shown.
+        self.assertEqual(dock().pump_volts, {})
+
     def test_it_knows_itself_by_name(self):
         d = dock()
         self.assertTrue(d.is_dock("CoolingSystem LCT22002"))
@@ -49,6 +53,17 @@ class ConfigTest(unittest.TestCase):
     def test_a_table_without_medium_is_a_problem(self):
         data = {"pump_modes": [{"name": "low", "code": 2}]}
         self.assertTrue(lpp.problems(data, "x"))
+
+    def test_no_pump_off_is_known_yet(self):
+        self.assertIsNone(dock().pump_off)
+
+    def test_only_the_lowest_mode_may_stop_the_pump(self):
+        ok = {"pump_modes": [{"name": "off", "code": 9, "stops": True},
+                             {"name": "medium", "code": 3}]}
+        self.assertEqual(lpp.problems(ok, "x"), [])
+        bad = {"pump_modes": [{"name": "medium", "code": 3},
+                              {"name": "off", "code": 9, "stops": True}]}
+        self.assertTrue(lpp.problems(bad, "x"))
 
     def test_a_repeated_code_is_a_problem(self):
         data = {"pump_modes": [{"name": "medium", "code": 3},

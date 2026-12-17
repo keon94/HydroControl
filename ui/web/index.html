@@ -357,7 +357,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
    stay at their real size however wide the card is. */
 .curvechart text{font:400 calc(11px / var(--cs,1)) var(--font-mono)}
 .curvechart line,.curvechart path,.curvechart .cnow{vector-effect:non-scaling-stroke}
-.curvechart .cpt{fill:var(--color-accent);cursor:ns-resize;r:calc(6px / var(--cs,1))}
+.curvechart .cpt{fill:var(--color-accent);cursor:move;r:calc(6px / var(--cs,1))}
+.curvechart .cpt.fixed{cursor:ns-resize}
 .curvechart .cpt:hover{r:calc(8px / var(--cs,1))}
 .curvechart .cnow{r:calc(6px / var(--cs,1))}
 .chart .fill{fill:color-mix(in oklab,var(--color-accent) 18%,transparent)}
@@ -445,7 +446,7 @@ const NAV_ICON={
  lpp:svgI('<path d="M5 13h14l-1.5 4h-11z"/><path d="M6 13V6.5A1.5 1.5 0 0 1 7.5 5h9A1.5 1.5 0 0 1 18 6.5V13"/><path d="M9 20.5c1-.7 2-.7 3 0s2 .7 3 0"/>'),
  sys:svgI('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="1.6" fill="var(--bg)"/><circle cx="15" cy="12" r="1.6" fill="var(--bg)"/><circle cx="7" cy="17" r="1.6" fill="var(--bg)"/>')};
 
-const PUMP={low:'Low',medium:'Medium',high:'High',max:'Max'};
+const PUMP={off:'Off',low:'Low',medium:'Medium',high:'High',max:'Max'};
 
 const CHARGE=[
  {id:'stationary',name:'Stationary',token:'charge_types = Trickle',desc:'Mostly plugged in at a desk.'},
@@ -526,7 +527,7 @@ function lum(hex){const n=parseInt(hex.slice(1),16);
 // ── app state ──
 const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
   kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
-  chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppFan:null,
+  chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppDraft:{fan:null,pump:null},
   effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
   presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null,
   cooling:'air',coolings:[],coolView:null,onPower:{},ddOpen:null,ddSub:null};
@@ -653,7 +654,6 @@ async function refreshState(){
     S.fan=Object.assign(S.fan||{},f,
       {cpu:(S.fanDirty&&S.fan?S.fan.cpu:f.cpu)||fb.cpu||null,
        gpu:(S.fanDirty&&S.fan?S.fan.gpu:f.gpu)||fb.gpu||null});}
-  if(S.lppFan===null&&typeof S.lpp.fan==='number')S.lppFan=S.lpp.fan;
   if(S.section==='lpp'&&!S.lpp.present)S.section='overview';
   render();
 }
@@ -675,6 +675,16 @@ async function poll(){
   }else{S.status.offline=true;}
   renderTitlebar();renderHealth();
   paintTelemetry();
+  if(S.section==='lpp')paintLpp();
+}
+// What the dock was last sent, and the temperature its curves follow, without
+// a render (which would end a drag).
+async function paintLpp(){
+  const l=await api('/api/lpp');if(!l||S.section!=='lpp')return;
+  S.lpp={...S.lpp,...l};
+  const set=(k,v)=>document.querySelectorAll(`[data-lpp="${k}"]`).forEach(e=>e.textContent=v);
+  set('fan',l.fan!=null?l.fan+' %':'—');set('pump',l.pump?pumpName(l.pump):'—');
+  const t=lppHot();set('temp',t==null?'—':Math.round(t)+' °C');
 }
 async function applySettings(settings,persist=true){
   S.applyResult={pending:true};render();
@@ -997,35 +1007,112 @@ function vOverview(){
 }
 
 // ── Fans ────────────────────────────────────────────────────────────────────
-// The editor works in DUTY PERCENT, not rpm. We command duty; rpm is a
+// ── curve editor ────────────────────────────────────────────────────────────
+// One chart for every curve here: temperature across, 30-100 °C in whole
+// degrees; up the side a percentage, or a pump's steps. A point drags both
+// ways, kept between its neighbours and never below the one before, so the
+// curve on screen is always one the far end takes.
+//
+// The fans work in DUTY PERCENT, not rpm. We command duty; rpm is a
 // measurement that drifts with dust, altitude and fan age, so an rpm axis would
-// promise a setpoint we cannot hold. Measured rpm is overlaid read-only instead.
-const CW=520,CH=210,CPAD={l:34,r:10,t:12,b:24},TMIN=30,TMAX=105;
-// A first point below TMIN (an off band from 0 °C) sits at the left edge.
+// promise a setpoint we cannot hold. Measured rpm is shown read-only instead.
+const CW=520,CH=210,CPAD={l:52,r:10,t:12,b:24},TMIN=30,TMAX=100;
+// A point below TMIN (a machine's off band from 0 °C) sits at the left edge.
 function cx(t){t=Math.max(TMIN,Math.min(TMAX,t));return CPAD.l+(t-TMIN)/(TMAX-TMIN)*(CW-CPAD.l-CPAD.r);}
 function cy(d){return CH-CPAD.b-(d/100)*(CH-CPAD.t-CPAD.b);}
-function curveChart(fan){
-  const pts=S.fan[fan]||[],floor=S.fan.min_duty||25;
-  const live=fan==='cpu'?{t:S.tel.cpu_temp_c,p:S.tel.pwm1}:{t:S.tel.gpu_temp_c,p:S.tel.pwm2};
-  const path=pts.map((p,i)=>`${i?'L':'M'}${cx(p[0]).toFixed(1)},${cy(p[2]).toFixed(1)}`).join('');
-  const grid=[40,50,60,70,80,90,100].map(t=>
+const tAt=px=>TMIN+(px-CPAD.l)/(CW-CPAD.l-CPAD.r)*(TMAX-TMIN);
+const yAt=py=>(CH-CPAD.b-py)/(CH-CPAD.t-CPAD.b)*100;
+// Step k of n, on the chart's 0-100.
+const stepY=(k,n)=>n>1?k*100/(n-1):50;
+// sp: {id, pts:[[°C, y 0-100]], steps:[label]|null, floor, path:'line'|'step',
+//      live:{t,y}|null, tip:i=>text, fixed:i=>bool (moves up and down only)}
+function curvePath(sp){
+  const p=sp.pts;if(!p.length)return '';
+  const X=t=>cx(t).toFixed(1),Y=y=>cy(y).toFixed(1);
+  let d=`M${X(TMIN)},${Y(p[0][1])}`;
+  p.forEach((q,i)=>{if(sp.path==='step'&&i)d+=`L${X(q[0])},${Y(p[i-1][1])}`;
+    d+=`L${X(q[0])},${Y(q[1])}`;});
+  return d+`L${X(TMAX)},${Y(p[p.length-1][1])}`;
+}
+function curveSvg(sp){
+  const ticks=sp.steps?sp.steps.map((s,k)=>[stepY(k,sp.steps.length),s])
+    :[0,25,50,75,100].map(d=>[d,d]);
+  const yax=ticks.map(([d,s])=>
+    `<line x1="${CPAD.l}" y1="${cy(d)}" x2="${CW-CPAD.r}" y2="${cy(d)}" stroke="var(--color-divider)"/>
+     <text x="${CPAD.l-5}" y="${cy(d)+3}" fill="var(--color-neutral-400)" font-size="9" text-anchor="end">${esc(String(s))}</text>`).join('');
+  const grid=[30,40,50,60,70,80,90,100].map(t=>
     `<line x1="${cx(t)}" y1="${CPAD.t}" x2="${cx(t)}" y2="${CH-CPAD.b}" stroke="var(--color-divider)"/>
      <text x="${cx(t)}" y="${CH-8}" fill="var(--color-neutral-400)" font-size="9" text-anchor="middle">${t}</text>`).join('');
-  const yax=[0,25,50,75,100].map(d=>
-    `<line x1="${CPAD.l}" y1="${cy(d)}" x2="${CW-CPAD.r}" y2="${cy(d)}" stroke="var(--color-divider)"/>
-     <text x="${CPAD.l-5}" y="${cy(d)+3}" fill="var(--color-neutral-400)" font-size="9" text-anchor="end">${d}</text>`).join('');
-  const dots=pts.map((p,i)=>`<circle class="cpt" data-fan="${fan}" data-i="${i}"
-     cx="${cx(p[0]).toFixed(1)}" cy="${cy(p[2]).toFixed(1)}" r="5"><title>${p[0]}°C → ${p[2]}%  (falls back below ${p[1]}°C)</title></circle>`).join('');
-  const now=(live.t!=null&&live.p!=null)?
-    `<circle cx="${cx(live.t).toFixed(1)}" cy="${cy(Math.round(live.p*200/255)/2).toFixed(1)}"
+  const floor=sp.floor?`<rect x="${CPAD.l}" y="${cy(sp.floor)}" width="${CW-CPAD.l-CPAD.r}"
+    height="${CH-CPAD.b-cy(sp.floor)}" fill="var(--color-danger-tint)"/>`:'';
+  const dots=sp.pts.map((q,i)=>`<circle class="cpt${sp.fixed&&sp.fixed(i)?' fixed':''}" data-i="${i}"
+     cx="${cx(q[0]).toFixed(1)}" cy="${cy(q[1]).toFixed(1)}" r="5"><title>${esc(sp.tip(i))}</title></circle>`).join('');
+  const lv=sp.live,now=lv&&lv.t!=null&&lv.y!=null?
+    `<circle cx="${cx(lv.t).toFixed(1)}" cy="${cy(lv.y).toFixed(1)}"
        class="cnow" r="4" fill="none" stroke="var(--color-warn)" stroke-width="2"/>`:'';
-  return `<svg class="curvechart" viewBox="0 0 ${CW} ${CH}" data-curve="${fan}">
-    <rect x="${CPAD.l}" y="${cy(floor)}" width="${CW-CPAD.l-CPAD.r}" height="${CH-CPAD.b-cy(floor)}"
-      fill="var(--color-danger-tint)"/>
-    ${yax}${grid}
-    <path d="${path}" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
+  return `<svg class="curvechart" viewBox="0 0 ${CW} ${CH}" data-curve="${sp.id}">
+    ${floor}${yax}${grid}
+    <path class="cline" d="${curvePath(sp)}" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
     ${dots}${now}</svg>`;
 }
+function redrawSvg(svg,sp){
+  svg.querySelector('.cline').setAttribute('d',curvePath(sp));
+  svg.querySelectorAll('.cpt').forEach(c=>{const i=+c.dataset.i,q=sp.pts[i];if(!q)return;
+    c.setAttribute('cx',cx(q[0]).toFixed(1));c.setAttribute('cy',cy(q[1]).toFixed(1));
+    const t=c.querySelector('title');if(t)t.textContent=sp.tip(i);});
+}
+// h: {spec(), move(i,°C,y), add(°C,y)?, drop(i)?}. A double-click adds a
+// point where there is none and takes away the one under it, where h has those.
+function bindCurve(id,h){
+  const svg=document.querySelector(`[data-curve="${id}"]`);if(!svg)return;
+  const at=ev=>{const r=svg.getBoundingClientRect();
+    return [Math.round(tAt((ev.clientX-r.left)/r.width*CW)),yAt((ev.clientY-r.top)/r.height*CH)];};
+  let drag=null;
+  svg.onpointerdown=ev=>{const c=ev.target.closest('.cpt');if(!c)return;
+    drag={i:+c.dataset.i,moved:false};svg.setPointerCapture(ev.pointerId);ev.preventDefault();};
+  svg.onpointermove=ev=>{if(!drag)return;const [t,y]=at(ev);
+    h.move(drag.i,t,y);drag.moved=true;redrawSvg(svg,h.spec());};
+  svg.onpointerup=ev=>{if(!drag)return;const moved=drag.moved;drag=null;
+    try{svg.releasePointerCapture(ev.pointerId);}catch(_){}
+    if(moved)render();};          // not on a bare click: a double-click needs the same node
+  if(h.add)svg.ondblclick=ev=>{const c=ev.target.closest('.cpt');
+    if(c)h.drop(+c.dataset.i);else{const [t,y]=at(ev);h.add(t,y);}
+    render();};
+}
+// Between the neighbours: a whole degree above the one before, below the next.
+function between(a,i,t,lo,hi){
+  lo=Math.max(lo,i?a[i-1][0]+1:lo);hi=Math.min(hi,i<a.length-1?a[i+1][0]-1:hi);
+  return Math.max(lo,Math.min(hi,Math.round(t)));
+}
+// The hysteresis control under a curve: how far the temperature falls before
+// the curve steps back down.
+function hystField(id,n,lo,hi){
+  return `<div class="row" style="margin-top:var(--space-3)"><div class="lbl" style="flex:1">
+      Hysteresis: steps back down only once the temperature is
+      <b data-hyst="${id}">${n} °C</b> below where it stepped up.</div></div>
+    <input type="range" id="hyst-${id}" min="${lo}" max="${hi}" step="1" value="${n}">`;
+}
+
+// ── machine fans ────────────────────────────────────────────────────────────
+// A machine's point is [up °C, down °C, duty %]: the duty from `up` rising,
+// held until the temperature falls back below `down`. The hysteresis here is
+// up − down, the same for every point of a curve; at least 1 °C (none is a
+// fan that hunts). A first point below 30 °C is the firmware's off band.
+function fanHyst(fan){
+  const ds=(S.fan[fan]||[]).filter(p=>p[0]>0).map(p=>p[0]-p[1]);
+  if(!ds.length)return 3;
+  const n={};ds.forEach(d=>n[d]=(n[d]||0)+1);
+  return +Object.keys(n).sort((a,b)=>n[b]-n[a])[0];
+}
+function fanSpec(fan){
+  const pts=S.fan[fan]||[];
+  const live=fan==='cpu'?{t:S.tel.cpu_temp_c,p:S.tel.pwm1}:{t:S.tel.gpu_temp_c,p:S.tel.pwm2};
+  return {id:'fan-'+fan,pts:pts.map(p=>[p[0],p[2]]),floor:S.fan.min_duty||25,path:'line',
+    live:live.p==null?null:{t:live.t,y:Math.round(live.p*200/255)/2},
+    fixed:i=>pts[i][0]<TMIN,
+    tip:i=>`${pts[i][0]}°C → ${pts[i][2]}%  (falls back below ${pts[i][1]}°C)`};
+}
+function curveChart(fan){return curveSvg(fanSpec(fan));}
 // Fan boost: both fans to full, a switch on top of the machine's own mode.
 // Its own feature: a machine can have the modes but not a measured boost, and
 // a switch the server drops would look like it works.
@@ -1087,11 +1174,14 @@ function vFans(){
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU fan</div><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
     ${curveChart('cpu')}
-    <div class="lbl">Temperature °C across, duty % up. The ring is where the machine is right now.</div>
+    <div class="lbl">Temperature °C across, duty % up: drag a point either way. The ring is
+      where the machine is right now.</div>
+    ${hystField('fan-cpu',fanHyst('cpu'),1,15)}
   </div>
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">GPU fan</div><span class="kv"><span data-t="fan2_rpm">—</span> rpm</span></div>
     ${curveChart('gpu')}
+    ${hystField('fan-gpu',fanHyst('gpu'),1,15)}
   </div>
   <div class="card" style="margin-top:var(--space-4)">
     <button class="btn" id="fanapply"${S.fanDirty?'':' disabled'}>Apply curve</button>
@@ -1111,15 +1201,16 @@ function setDuty(fan,i,q){
   for(let j=i+1;j<a.length;j++)a[j][2]=Math.max(a[j][2],q);
   S.fanDirty=true;
 }
-function redrawCurve(fan){
-  const svg=document.querySelector(`[data-curve="${fan}"]`);if(!svg)return;
-  const pts=S.fan[fan];
-  svg.querySelector('path').setAttribute('d',
-    pts.map((p,i)=>`${i?'L':'M'}${cx(p[0]).toFixed(1)},${cy(p[2]).toFixed(1)}`).join(''));
-  svg.querySelectorAll('.cpt').forEach(c=>{
-    const i=+c.dataset.i;c.setAttribute('cy',cy(pts[i][2]).toFixed(1));
-    const t=c.querySelector('title');
-    if(t)t.textContent=`${pts[i][0]}°C → ${pts[i][2]}%  (falls back below ${pts[i][1]}°C)`;});
+// Across, between its neighbours; its `down` keeps the same distance below.
+// A point in the off band keeps its temperature.
+function setFanTemp(fan,i,t){
+  const a=S.fan[fan],p=a[i];if(p[0]<TMIN)return;
+  const h=p[0]-p[1],up=between(a,i,t,TMIN,Math.min(TMAX,S.fan.max_temp_c||TMAX));
+  p[0]=up;p[1]=Math.max(0,up-h);S.fanDirty=true;
+}
+function setFanHyst(fan,n){
+  (S.fan[fan]||[]).forEach(p=>{if(p[0]>0)p[1]=Math.max(0,p[0]-n);});
+  S.fanDirty=true;
 }
 function bindFans(){
   const mode=$('#fanmode');
@@ -1165,22 +1256,13 @@ function bindFans(){
   if(ap)ap.onclick=()=>{S.fanDirty=false;
     applySettings({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
 
-  document.querySelectorAll('[data-curve]').forEach(svg=>{
-    let dragging=null;
-    const dutyAt=ev=>{const r=svg.getBoundingClientRect();
-      const yv=(ev.clientY-r.top)/r.height*CH;
-      return (CH-CPAD.b-yv)/(CH-CPAD.t-CPAD.b)*100;};
-    svg.addEventListener('pointerdown',ev=>{
-      const c=ev.target.closest('.cpt');if(!c)return;
-      dragging={fan:c.dataset.fan,i:+c.dataset.i};
-      svg.setPointerCapture(ev.pointerId);ev.preventDefault();});
-    svg.addEventListener('pointermove',ev=>{
-      if(!dragging)return;
-      setDuty(dragging.fan,dragging.i,dutyAt(ev));redrawCurve(dragging.fan);});
-    svg.addEventListener('pointerup',ev=>{
-      if(!dragging)return;dragging=null;
-      try{svg.releasePointerCapture(ev.pointerId);}catch(_){}
-      render();});
+  ['cpu','gpu'].forEach(fan=>{
+    bindCurve('fan-'+fan,{spec:()=>fanSpec(fan),
+      move:(i,t,y)=>{setFanTemp(fan,i,t);setDuty(fan,i,y);}});
+    const hy=$('#hyst-fan-'+fan);
+    if(hy){hy.oninput=()=>{setFanHyst(fan,+hy.value);
+        const b=document.querySelector(`[data-hyst="fan-${fan}"]`);if(b)b.textContent=`${hy.value} °C`;};
+      hy.onchange=()=>render();}
   });
 }
 
@@ -1656,8 +1738,95 @@ function tccCard(){
       on&&ap!=null&&ap!==off?' <b>That is not what is set</b> — the EC has not applied it, or has put its own value back.':''}</div>
   </div>`;
 }
+// The dock's fan and pump: each the system's (nothing sent: the dock runs at
+// what the connect sequence set, or at what other software tells it) or a
+// curve of the hotter of CPU and GPU, which the sidecar follows. An edit is a
+// draft until applied.
+const LPP_LIM={temp_min_c:30,temp_max_c:100,max_points:16,hysteresis_max_c:15};
+function lppCurve(dev){
+  const l=S.lpp||{};
+  return S.lppDraft[dev]||l[dev+'_curve']||(l.defaults||{})[dev+'_curve']
+    ||{points:dev==='fan'?[[30,30],[50,40],[65,60],[80,85],[90,100]]:[[30,'low']],hysteresis_c:3};
+}
+function lppDraft(dev){
+  if(!S.lppDraft[dev]){const c=lppCurve(dev);
+    S.lppDraft[dev]={points:c.points.map(q=>q.slice()),hysteresis_c:c.hysteresis_c};}
+  return S.lppDraft[dev];
+}
+const lppModes=()=>(S.lpp&&S.lpp.pump_modes)||['low','medium','high','max'];
+const pumpName=m=>{const v=((S.lpp||{}).pump_volts||{})[m];
+  return (PUMP[m]||cap1(m))+(v!=null?` · ${v} V`:'');};
+const lppHot=()=>{const a=[S.tel.cpu_temp_c,S.tel.gpu_temp_c].filter(x=>x!=null);
+  return a.length?Math.max(...a):null;};
+function lppSpec(dev){
+  const c=lppCurve(dev),l=S.lpp||{},modes=lppModes(),n=modes.length;
+  const y=v=>dev==='fan'?v:stepY(Math.max(0,modes.indexOf(v)),n);
+  const sent=dev==='fan'?l.fan:l.pump;
+  return {id:'lpp-'+dev,pts:c.points.map(q=>[q[0],y(q[1])]),path:dev==='fan'?'line':'step',
+    steps:dev==='pump'?modes.map(m=>PUMP[m]||cap1(m)):null,
+    live:sent==null?null:{t:lppHot(),y:y(sent)},
+    tip:i=>`${c.points[i][0]}°C → ${dev==='fan'?c.points[i][1]+'%':pumpName(c.points[i][1])}`};
+}
+// Values never fall as the temperature rises: a value moved pushes the
+// neighbours out of its way, as the machine's fans do.
+function lppSet(dev,i,t,y){
+  const d=lppDraft(dev),a=d.points,l=S.lpp||{};
+  a[i][0]=between(a,i,t,LPP_LIM.temp_min_c,LPP_LIM.temp_max_c);
+  if(dev==='fan'){const [lo,hi]=l.fan_range||[0,100];
+    const v=Math.max(lo,Math.min(hi,Math.round(y)));a[i][1]=v;
+    for(let j=i-1;j>=0;j--)a[j][1]=Math.min(a[j][1],v);
+    for(let j=i+1;j<a.length;j++)a[j][1]=Math.max(a[j][1],v);
+  }else{const modes=lppModes(),n=modes.length;
+    const k=Math.max(0,Math.min(n-1,Math.round(y/100*(n-1))));a[i][1]=modes[k];
+    for(let j=i-1;j>=0;j--)if(modes.indexOf(a[j][1])>k)a[j][1]=modes[k];
+    for(let j=i+1;j<a.length;j++)if(modes.indexOf(a[j][1])<k)a[j][1]=modes[k];}
+}
+// A point added takes the value its neighbours allow nearest where it was put.
+function lppAdd(dev,t,y){
+  const d=lppDraft(dev),a=d.points,modes=lppModes();
+  if(a.length>=LPP_LIM.max_points||t<LPP_LIM.temp_min_c||t>LPP_LIM.temp_max_c
+     ||a.some(q=>q[0]===t))return;
+  let i=a.findIndex(q=>q[0]>t);if(i<0)i=a.length;
+  const rank=v=>dev==='fan'?v:modes.indexOf(v);
+  let v=dev==='fan'?Math.round(y):modes[Math.max(0,Math.min(modes.length-1,Math.round(y/100*(modes.length-1))))];
+  if(i>0&&rank(v)<rank(a[i-1][1]))v=a[i-1][1];
+  if(i<a.length&&rank(v)>rank(a[i][1]))v=a[i][1];
+  a.splice(i,0,[t,v]);
+}
+function lppDrop(dev,i){const a=lppDraft(dev).points;if(a.length>1)a.splice(i,1);}
+function lppCard(dev){
+  const l=S.lpp||{},custom=l[dev+'_curve']!=null,dirty=!!S.lppDraft[dev];
+  const c=lppCurve(dev),def=l.defaults||{};
+  const sent=dev==='fan'?(l.fan!=null?l.fan+' %':'—'):(l.pump?pumpName(l.pump):'—');
+  const what=dev==='fan'?'Fan':'Pump';
+  const dflt=dev==='fan'?`${def.fan!=null?def.fan:60} %`:pumpName(def.pump||'medium');
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">${what}</div>
+      <span class="kv" style="margin-left:auto;margin-right:12px">sent <span data-lpp="${dev}">${esc(sent)}</span></span>
+      <div class="seg" id="lppmode-${dev}">
+        <button data-v="system" aria-pressed="${!custom}">System</button>
+        <button data-v="custom" aria-pressed="${custom}">Custom</button></div></div>
+    <div class="lbl">${custom
+      ?`Follows the hotter of the CPU and GPU, now <b data-lpp="temp">${lppHot()==null?'—':Math.round(lppHot())+' °C'}</b>.`
+      :`Nothing is sent: the ${what.toLowerCase()} stays at what the dock is set to on connect
+        (${esc(dflt)}), or at what other software sets.`}</div>
+    ${custom?`${curveSvg(lppSpec(dev))}
+    <div class="lbl">${dev==='fan'?'Temperature °C across, fan % up.':'Temperature °C across, pump step up: the step holds from its point to the next.'}
+      Drag a point either way; double-click to add a point or take one away.</div>
+    ${dev==='pump'&&l.pump_off?`<div class="lbl">${esc(PUMP[l.pump_off]||l.pump_off)} stops the pump: only at the
+      cool end, and the curve must start it again by ${(l.limits||{}).pump_off_max_c||60} °C. If the
+      temperature can't be read, or the service stops, it's started again.</div>`:''}
+    ${dev==='pump'&&!Object.keys(l.pump_volts||{}).length?`<div class="lbl">The voltage of each step isn't known yet; it shows here once it is.</div>`:''}
+    ${hystField('lpp-'+dev,c.hysteresis_c,0,(l.limits||LPP_LIM).hysteresis_max_c)}
+    <div class="row" style="margin-top:var(--space-3)">
+      <button class="btn" id="lppapply-${dev}"${dirty?'':' disabled'}>Apply</button>
+      ${dirty?`<button class="btn btn-secondary" id="lppundo-${dev}">Discard</button>`:''}
+      <span class="lbl">${dirty?'unsaved changes':'in force'}</span></div>`:''}
+    <div class="lbl" id="lppmsg-${dev}"></div>
+  </div>`;
+}
 function vLpp(){
-  const l=S.lpp||{}, up=l.present, fan=S.lppFan===null?(l.fan||0):S.lppFan;
+  const l=S.lpp||{}, up=l.present;
   return `<div class="card">
     <div class="row"><div><div class="card-title" style="font-size:14px">LPP cooling dock</div>
       <div class="lbl">External liquid cooler over Bluetooth LE — not the laptop's EC.
@@ -1665,19 +1834,13 @@ function vLpp(){
             :'<span class="tag tag-warn">not connected</span>'}</div></div>
       <button class="btn" id="lppre">Reconnect</button></div>
     ${!up&&l.last_error?`<div class="drift">${esc(l.last_error)}</div>`:''}
+    ${l.temp_error&&(l.fan_curve||l.pump_curve)?`<div class="drift">${esc(l.temp_error)}</div>`:''}
   </div>
-  <div class="card" style="margin-top:var(--space-4);opacity:${up?1:.5}">
-    <div class="row"><div class="kick">Fan</div><span class="kv">${fan} %</span></div>
-    <input type="range" id="lppfan" min="0" max="100" step="5" value="${fan}" ${up?'':'disabled'}>
-    <div class="row" style="margin-top:var(--space-3)"><div class="kick">Pump</div></div>
-    <div class="seg wrap" id="lpppump" style="align-self:flex-start">${
-      (l.pump_modes||['low','medium','high','max']).map(m=>
-      `<button data-v="${m}" aria-pressed="${l.pump===m}" ${up?'':'disabled'}>${PUMP[m]||m}</button>`).join('')}</div>
-    <div class="lbl" id="lppmsg" style="margin-top:var(--space-3)"></div>
-  </div>
+  ${lppCard('fan')}${lppCard('pump')}
   <div class="card" style="margin-top:var(--space-4)">
-    <div class="lbl">The dock forgets these when it loses power; values are what was
-      <em>sent</em>, not read back.</div>
+    <div class="lbl">The dock never confirms a write: what's shown is what was <em>sent</em>.
+      Curves are kept, and put back each time the dock connects. The temperature is read
+      every 2 s; nothing is sent until a curve says something new.</div>
     ${l.last_notification?`<div class="drift">last frame from dock: ${esc(l.last_notification)}</div>`:''}
   </div>`;
 }
@@ -2347,31 +2510,35 @@ function bind(){
     kbSpd.previousElementSibling.querySelector('.kv').textContent=`${kbSpd.value} / ${SPEED_MAX}`;};
 
   // cooling dock
-  // Live controls. Dragging only updates the readout -- sending on every
-  // `input` would spam BLE writes across the drag -- and the value goes to the
-  // dock on release. Bluetooth writes here are unacknowledged, so the message
-  // says "sent", never "applied".
-  const lppSend=async(body,label)=>{
-    msg('#lppmsg','sending…');
-    const d=await api('/api/lpp/set',{method:'POST',
+  // A curve goes to the sidecar, which keeps it and follows it; null hands
+  // that device back to the system. Bluetooth writes are unacknowledged, so
+  // the message says "sent", never "applied".
+  const lppSend=async(dev,body,label)=>{
+    msg('#lppmsg-'+dev,'sending…');
+    const d=await api('/api/lpp/curves',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    if(d&&d.ok)S.lpp={...S.lpp,...d};
-    msg('#lppmsg',d&&d.ok?`sent — ${label}`
-        :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
-    if(d&&!d.ok)render();
+    if(d&&d.ok){S.lpp={...S.lpp,...d};S.lppDraft[dev]=null;}
+    render();
+    msg('#lppmsg-'+dev,d&&d.ok?label:'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
   };
-  const lf=$('#lppfan');
-  if(lf){
-    lf.oninput=()=>{S.lppFan=+lf.value;
-      const kv=lf.previousElementSibling&&lf.previousElementSibling.querySelector('.kv');
-      if(kv)kv.textContent=`${lf.value} %`;};
-    lf.onchange=()=>lppSend({fan:S.lppFan},`fan ${S.lppFan}%`);
-  }
-  const lp=$('#lpppump');
-  if(lp)lp.onclick=async e=>{const b=e.target.closest('[data-v]');
-    if(!b||b.disabled)return;
-    S.lpp={...S.lpp,pump:b.dataset.v};render();
-    await lppSend({pump:b.dataset.v},`pump ${PUMP[b.dataset.v]||b.dataset.v}`);};
+  ['fan','pump'].forEach(dev=>{
+    const m=$('#lppmode-'+dev);
+    if(m)m.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+      const custom=b.dataset.v==='custom';
+      if(custom===(S.lpp[dev+'_curve']!=null))return;
+      lppSend(dev,{[dev]:custom?lppCurve(dev):null},
+        custom?`${dev} on its curve`:`${dev} handed back to the system`);};
+    bindCurve('lpp-'+dev,{spec:()=>lppSpec(dev),move:(i,t,y)=>lppSet(dev,i,t,y),
+      add:(t,y)=>lppAdd(dev,t,y),drop:i=>lppDrop(dev,i)});
+    const hy=$('#hyst-lpp-'+dev);
+    if(hy){hy.oninput=()=>{lppDraft(dev).hysteresis_c=+hy.value;
+        const b=document.querySelector(`[data-hyst="lpp-${dev}"]`);if(b)b.textContent=`${hy.value} °C`;};
+      hy.onchange=()=>render();}
+    const ap=$('#lppapply-'+dev);
+    if(ap)ap.onclick=()=>lppSend(dev,{[dev]:S.lppDraft[dev]},`${dev} curve sent`);
+    const un=$('#lppundo-'+dev);
+    if(un)un.onclick=()=>{S.lppDraft[dev]=null;render();};
+  });
   const lr=$('#lppre');
   if(lr)lr.onclick=async()=>{msg('#lppmsg','scanning for the dock…');
     const d=await api('/api/lpp/reconnect',{method:'POST'});

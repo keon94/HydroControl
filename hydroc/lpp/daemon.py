@@ -22,6 +22,12 @@ What the dock advertises as and the frames it takes come from config/ and
 vendors/, as this machine's DockAdapter (machine.peripherals().dock); a
 machine with none in config/ has no dock to look for.
 
+The fan and the pump are each the system's or a curve (hydroc.lpp.curves).
+The system's: nothing is sent after the connect sequence, so the dock runs
+at what that sets, or at what other software tells it. A curve: every
+FOLLOW_SECONDS the hotter of the CPU and GPU is read, and the fan or pump
+is sent what its curve says, when that changes.
+
 Protocol credit: LibreLPP (https://github.com/Sebastian-Alexis/LibreLPP, MIT,
 Copyright (c) 2024 sra). See vendors/brands/eluktronics/lpp.py.
 """
@@ -29,7 +35,9 @@ Copyright (c) 2024 sra). See vendors/brands/eluktronics/lpp.py.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
+import signal
 import os
 import socket
 import subprocess
@@ -39,12 +47,16 @@ import time
 from vendors.protocols import DockAdapter
 
 from hydroc.core import machine
+from hydroc.core.hardware import reader
+from hydroc.lpp import curves
+from hydroc.lpp.models import DockCurves
 
 SOCKET_PATH = "/run/hydroc/lpp.sock"
 STATE_PATH = "/etc/hydroc/lpp.json"
 
 SCAN_TIMEOUT = 8.0
 KEEPALIVE_SECONDS = 30.0
+FOLLOW_SECONDS = 2.0                         # how often a curve reads the temperature
 RECONNECT_BACKOFF = (2, 5, 10, 20, 30, 60)   # seconds, then repeats the last
 
 
@@ -66,8 +78,13 @@ class DockLink:
         self.client = None
         self.connected = False
         self.address: str | None = None
+        # What the dock was last sent, the connect sequence's included.
         self.fan: int = proto.default_fan
         self.pump: str = proto.default_pump
+        self.curves = DockCurves()               # both the system's
+        self.follower = curves.Follower()
+        self.temp_c: float | None = None         # the hotter of CPU and GPU, last read
+        self.temp_error: str | None = None
         self.last_error: str | None = None
         self.last_notification: str | None = None
         self.notifications: list[dict] = []      # ring buffer, newest last
@@ -85,22 +102,21 @@ class DockLink:
         addr = saved.get("address")
         if isinstance(addr, str) and addr:
             self.address = addr
-        if isinstance(saved.get("fan"), int):
-            lo, hi = self.proto.fan_range
-            self.fan = max(lo, min(hi, saved["fan"]))
-        pump = saved.get("pump")
-        if pump in self.proto.pump_modes:
-            self.pump = pump
-        elif isinstance(pump, int) and self.proto.pump_mode_of(pump):   # a raw code from an older file
-            self.pump = self.proto.pump_mode_of(pump)
+        # A file from before the curves holds a fixed fan and pump: each is
+        # read as a flat curve, so the dock runs as it did.
+        self.curves, problems = curves.from_state(
+            saved, self.proto.fan_range, self.proto.pump_modes, self.proto.pump_mode_of,
+            self.proto.pump_off)
+        for p in problems:
+            log(f"{STATE_PATH}: {p}; left to the system")
 
     def _save_state(self) -> None:
         try:
             os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
             tmp = STATE_PATH + ".tmp"
             with open(tmp, "w") as fh:
-                json.dump({"fan": self.fan, "pump": self.pump,
-                           "address": self.address}, fh, indent=2)
+                json.dump({"address": self.address, **curves.to_state(self.curves)},
+                          fh, indent=2)
                 fh.write("\n")
             os.replace(tmp, STATE_PATH)        # never leave a half-written file
         except OSError as e:
@@ -366,31 +382,98 @@ class DockLink:
         for frame in self.proto.init_frames():   # no trailer this time
             await self.send(frame)
             await asyncio.sleep(0.1)
+        self.fan, self.pump = self.proto.default_fan, self.proto.default_pump
 
     async def reapply(self) -> None:
-        """Push saved intent back onto a dock that just came up blank."""
-        await self.send(self.proto.fan_frame(self.fan))
-        await asyncio.sleep(0.1)
-        await self.send(self.proto.pump_frame(self.pump))
-        log(f"re-applied fan {self.fan}%, pump {self.pump}")
+        """Put the curves back onto a dock that just came up blank: what
+        each says now, sent whatever was sent before."""
+        self.follower = curves.Follower()
+        if self.curves.fan is None and self.curves.pump is None:
+            log(f"fan and pump the system's: left at {self.fan}%, {self.pump}")
+            return
+        await self.follow(force=True)
 
-    # -- operations --------------------------------------------------------
+    # -- the curves ----------------------------------------------------------
 
-    async def set_fan(self, speed: int) -> bool:
-        frame = self.proto.fan_frame(speed)           # raises ValueError if out of range
-        ok = await self.send(frame)
-        if ok:
-            self.fan = int(speed)
-            self._save_state()
-        return ok
+    def read_temp(self) -> float | None:
+        """The hotter of the CPU and GPU, or None (and why, in temp_error)."""
+        try:
+            src = reader("sensors")
+            if src is None:
+                raise OSError("this machine's temperatures can't be read")
+            t = curves.hottest(src.sensors())
+            if t is None:
+                raise OSError("neither the CPU's nor the GPU's temperature reads")
+        except Exception as e:                   # noqa: BLE001 -- never the loop
+            if str(e) != self.temp_error:
+                log(f"temperature: {e}; the dock stays as it is")
+            self.temp_error = str(e)
+            return None
+        self.temp_error = None
+        self.temp_c = t
+        return t
 
-    async def set_pump(self, mode: str) -> bool:
-        frame = self.proto.pump_frame(mode)
-        ok = await self.send(frame)
-        if ok:
-            self.pump = mode
-            self._save_state()
-        return ok
+    async def follow(self, force: bool = False) -> None:
+        """Send the fan and the pump what their curves say now, those that
+        are curves; only what changed, unless `force`."""
+        if not self.connected or (self.curves.fan is None and self.curves.pump is None):
+            return
+        t = self.read_temp()
+        if t is None:
+            await self.pump_on_if_off("the temperature can't be read")
+            return
+        fan, pump = self.follower.targets(self.curves, t)
+        if fan is not None and (force or fan != self.fan):
+            if await self.send(self.proto.fan_frame(fan)):
+                log(f"{t:.0f} °C: fan {self.fan}% -> {fan}%")
+                self.fan = fan
+            await asyncio.sleep(0.1)
+        if pump is not None and (force or pump != self.pump):
+            if await self.send(self.proto.pump_frame(pump)):
+                log(f"{t:.0f} °C: pump {self.pump} -> {pump}")
+                self.pump = pump
+
+    async def pump_on_if_off(self, why: str) -> None:
+        """A pump a curve stopped is started again (the dock's default) when
+        nothing will be watching the temperature: it can't be read, or this
+        is stopping. The curve takes over again once it can be followed."""
+        off = self.proto.pump_off
+        if off is None or self.pump != off or not self.connected:
+            return
+        if await self.send(self.proto.pump_frame(self.proto.default_pump)):
+            log(f"{why}: pump {off} -> {self.proto.default_pump}, not left {off} unwatched")
+            self.pump = self.proto.default_pump
+            self.follower.ref.pop(curves.PUMP, None)
+
+    async def set_curves(self, req: dict) -> None:
+        """Each of "fan" and "pump" in `req`: its curve, or None for the
+        system's. CurveError, and nothing changed, if either is refused.
+
+        One handed to the system is sent the dock's default once (what the
+        connect sequence sets), so it runs as it would have on its own."""
+        changes = {}
+        if "fan" in req:
+            raw = req["fan"]
+            changes["fan"] = None if raw is None else curves.check_fan(raw, self.proto.fan_range)
+        if "pump" in req:
+            raw = req["pump"]
+            changes["pump"] = None if raw is None else curves.check_pump(raw, self.proto.pump_modes, self.proto.pump_off)
+        if not changes:
+            raise curves.CurveError("nothing to set: give a fan or pump curve, or null")
+        was = self.curves
+        self.curves = dataclasses.replace(self.curves, **changes)
+        self._save_state()
+        for which in changes:
+            self.follower.ref.pop(which, None)
+        if not self.connected:
+            return
+        if "fan" in changes and changes["fan"] is None and was.fan is not None:
+            if await self.send(self.proto.fan_frame(self.proto.default_fan)):
+                self.fan = self.proto.default_fan
+        if "pump" in changes and changes["pump"] is None and was.pump is not None:
+            if await self.send(self.proto.pump_frame(self.proto.default_pump)):
+                self.pump = self.proto.default_pump
+        await self.follow(force=True)
 
     def status(self) -> dict:
         return {
@@ -399,6 +482,21 @@ class DockLink:
             "fan": self.fan,
             "pump": self.pump,
             "pump_modes": list(self.proto.pump_modes),
+            "pump_volts": dict(self.proto.pump_volts),
+            "pump_off": self.proto.pump_off,
+            "fan_range": list(self.proto.fan_range),
+            # Each the system's (None) or its curve.
+            "fan_curve": curves.as_dict(self.curves.fan),
+            "pump_curve": curves.as_dict(self.curves.pump),
+            "defaults": {"fan": self.proto.default_fan, "pump": self.proto.default_pump,
+                         "fan_curve": curves.as_dict(curves.default_fan()),
+                         "pump_curve": curves.as_dict(curves.default_pump(self.proto.pump_modes, self.proto.pump_off))},
+            "limits": {"temp_min_c": curves.TEMP_MIN_C, "temp_max_c": curves.TEMP_MAX_C,
+                       "max_points": curves.MAX_POINTS,
+                       "hysteresis_max_c": curves.HYSTERESIS_MAX_C,
+                       "pump_off_max_c": curves.PUMP_OFF_MAX_C},
+            "temp_c": self.temp_c,
+            "temp_error": self.temp_error,
             "uptime": round(time.time() - self.connected_since, 1)
                       if self.connected_since else None,
             "last_error": self.last_error,
@@ -446,21 +544,14 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
         ok = await dock.connect()
         return {"ok": ok, **dock.status()}
 
-    if op == "set":
-        if not dock.connected:
-            return {"ok": False, "error": dock.last_error or "dock not connected",
-                    **dock.status()}
-        results = {}
+    if op == "curves":
+        # Saved whether the dock is connected or not: it's intent, put in
+        # force on the next connect.
         try:
-            if req.get("fan") is not None:
-                results["fan"] = await dock.set_fan(int(req["fan"]))
-            if req.get("pump") is not None:
-                results["pump"] = await dock.set_pump(str(req["pump"]))
-        except ValueError as e:
+            await dock.set_curves(req)
+        except curves.CurveError as e:
             return {"ok": False, "error": str(e), **dock.status()}
-        if not results:
-            return {"ok": False, "error": "nothing to set", **dock.status()}
-        return {"ok": all(results.values()), "sent": results, **dock.status()}
+        return {"ok": True, **dock.status()}
 
     return {"ok": False, "error": f"unknown op {op!r}"}
 
@@ -485,6 +576,16 @@ async def keepalive(dock: DockLink) -> None:
         log(f"{dock.last_error} -- retrying in {wait}s")
         delay_idx += 1
         await asyncio.sleep(wait)
+
+
+async def follow(dock: DockLink) -> None:
+    """Keep the dock on its curves as the temperature moves."""
+    while True:
+        await asyncio.sleep(FOLLOW_SECONDS)
+        try:
+            await dock.follow()
+        except Exception as e:                   # noqa: BLE001 -- never the loop
+            log(f"following the curves: {e}")
 
 
 async def serve() -> int:
@@ -538,12 +639,20 @@ async def serve() -> int:
     os.chmod(SOCKET_PATH, 0o660)
     log(f"listening on {SOCKET_PATH}")
 
-    task = asyncio.create_task(keepalive(dock))
+    tasks = [asyncio.create_task(keepalive(dock)), asyncio.create_task(follow(dock))]
+    # systemd stops this with SIGTERM: cancel, so the finally below runs and
+    # a stopped pump isn't left stopped with nothing watching.
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     try:
         async with server:
             await server.serve_forever()
     finally:
-        task.cancel()
+        for task in tasks:
+            task.cancel()
+        try:
+            await dock.pump_on_if_off("stopping")
+        except Exception:                    # noqa: BLE001
+            pass
         if dock.client is not None:
             try:
                 await dock.client.disconnect()
@@ -561,7 +670,7 @@ def main() -> int:
         return 1
     try:
         return asyncio.run(serve())
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         log("stopped")
         return 0
 
