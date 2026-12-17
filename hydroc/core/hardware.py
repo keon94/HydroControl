@@ -26,11 +26,13 @@ import os
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import asdict
 
 from hydroc.core import machine
 from hydroc.core.models import Change, Group
 from hydroc.gpu import mode as gpumode
 from hydroc.performance import fans
+from hydroc.performance.cpuload import CpuLoad
 from hydroc.performance.fanstate import FanState
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
@@ -292,6 +294,7 @@ class Hardware:
         self._energy = None          # (microjoules, monotonic seconds)
         self._coulomb = None         # running charge integral, see _coulomb_step
         self.fan_state = FanState()  # whether the fan curves can be read now
+        self._cpu = CpuLoad()        # load needs the reading before
 
     # -- availability ------------------------------------------------------
 
@@ -350,6 +353,7 @@ class Hardware:
     def telemetry(self) -> dict:
         out: dict = {}
         out["package_w"] = self.package_watts()
+        out.update(asdict(self._cpu.read()))
         src = reader("sensors")
         if src is not None:
             try:

@@ -29,3 +29,11 @@ class Preset:
     def name(self) -> str:
         """What it's called wherever it's shown: the icon, then the label."""
         return f"{self.icon} {self.label}" if self.icon else self.label
+
+
+@dataclass(frozen=True)
+class CpuReading:
+    """The CPU's load and clock over the last sample: load in % of all
+    cores busy, clock the average across cores in MHz. None where unread."""
+    cpu_load_pct: float | None
+    cpu_mhz: int | None

@@ -7,7 +7,7 @@ privileges, this small server runs as root, binds to loopback only, and exposes
 a narrow JSON surface:
 
     GET  /api/status      what is available (driver, hwmon, EC)
-    GET  /api/telemetry   live readings, ~1 Hz
+    GET  /api/telemetry   live readings, ~1 Hz; ?gpu=1 adds the GPU's (never wakes it)
     GET  /api/state       actual hardware state + drift vs saved profile
     GET  /api/power       CPU and GPU power: limits, and whether they're the system's
     GET  /api/fan         fan curves: limits, named profiles, and the curves in force
@@ -56,7 +56,8 @@ from hydroc.cli import (PROFILE_PATHS,
                   diagnose, load_profile, save_profile)
 from hydroc.core.hardware import Hardware
 from hydroc.core import found, machine, version
-from hydroc.gpu import mode as gpumode
+from hydroc.gpu import device as gpu_device, mode as gpumode
+from hydroc.gpu.readings import GpuReadings
 from hydroc.performance import fanprofiles, power, presets
 from hydroc.lighting import rgb
 from hydroc.performance import modes as nativemode
@@ -528,7 +529,11 @@ _battery_light = batterylight.BatteryLighting(
 
 
 _power_saver = powersaver.PowerSaver()
-_DGPU = powersaver.find_dgpu()
+_DGPU = gpu_device.find_dgpu()
+# The GPU's figures, apart from the rest: only read while a page asks for
+# them (?gpu=1), so an open window with no GPU graph never queries it.
+_gpu_reader = GpuReadings(_DGPU)
+_gpu_telemetry = Sampled(lambda: dataclasses.asdict(_gpu_reader.read()))
 
 
 def _on_battery(ext: bool | None) -> bool | None:
@@ -697,7 +702,7 @@ class RtxWatch:
 
     def read(self) -> str | None:
         import time
-        state = powersaver.rtx_state(_DGPU)
+        state = gpu_device.rtx_state(_DGPU)
         if state == "active":
             self.awake_since = self.awake_since or time.time()
         else:
@@ -755,7 +760,7 @@ def power_saver_status() -> dict:
                        if _rtx.awake_since else None)}
     if rtx_state == "active":
         # A /proc walk, so only when there is something to explain.
-        rtx["holders"] = powersaver.dgpu_holders(_DGPU)
+        rtx["holders"] = gpu_device.dgpu_holders(_DGPU)
     hz = powersaver.panel_refresh()
     return {"mode": powersaver.mode_of(profile), "modes": list(powersaver.MODES),
             "on_battery": on_battery,
@@ -990,7 +995,8 @@ class Handler(BaseHTTPRequestHandler):
             # changes and the cooling, so an open window sees a button
             # press, the curves read or written, or the dock connecting
             # within a second rather than at its next full refresh.
-            return self._json({**(_telemetry.get() or {}),
+            gpu = _gpu_telemetry.get() if "gpu=1" in self.path.partition("?")[2] else {}
+            return self._json({**(_telemetry.get() or {}), **gpu,
                                "preset_seq": _preset_seq[0],
                                "fan_seq": _hw.fan_state.seq,
                                "cooling": cooling_now(),

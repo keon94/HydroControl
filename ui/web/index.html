@@ -352,6 +352,11 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 /* What's being read or written: still, not pulsing (see test_ui_motion). */
 .busy{color:var(--color-accent)}
 .chart{width:100%;height:280px;display:block;overflow:visible}
+/* The Overview's graphs: one column, two where the window has room for both. */
+.graphwrap{container-type:inline-size;margin-top:var(--space-4)}
+.graphs{display:grid;gap:12px;grid-template-columns:1fr}
+.graphs .chart{height:170px}
+@container (min-width:760px){.graphs{grid-template-columns:1fr 1fr}}
 .curvechart{width:100%;aspect-ratio:520/210;height:auto;display:block;
   overflow:visible;touch-action:none}
 /* The viewBox is fixed so a drag maps to temperature and duty, which scales the
@@ -829,7 +834,7 @@ function closeApp(){
     '<p>HydroControl isn\'t running. You can close this tab.</p>';
 }
 async function poll(){
-  const t=await api('/api/telemetry');
+  const t=await api('/api/telemetry'+(wantGpu()?'?gpu=1':''));
   if(t){
     S.tel=t;S.status.offline=false;
     // The gate shut (the service restarted on unverified firmware) or opened.
@@ -848,8 +853,9 @@ async function poll(){
       if(S.coolSeen!==undefined&&t.cooling!==S.coolSeen)refreshState();
       S.coolSeen=t.cooling;}
     const push=(k,v)=>{if(v===null||v===undefined)return;
-      const a=S.hist[k];a.push(v);if(a.length>60)a.shift();};
+      const a=S.hist[k]||(S.hist[k]=[]);a.push(v);if(a.length>60)a.shift();};
     push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
+    GRAPHS.forEach(g=>push(g.key,t[g.key]));
   }else{S.status.offline=true;}
   renderTitlebar();renderHealth();
   paintTelemetry();
@@ -1073,6 +1079,32 @@ function loadViz(){
 function saveViz(v){try{localStorage.setItem(VIZ_KEY,v);}catch(e){}}
 S.viz=loadViz();
 
+// The Overview's graphs, one per live figure, each on or off (kept in this
+// browser). `max`: a fixed top; `floor`: the least the scale tops out at.
+// A GPU figure is read only while one of its graphs is on, and never wakes
+// the GPU (hydroc.gpu.readings).
+const GRAPHS=[
+ {id:'pkg',key:'package_w',name:'CPU package power',unit:'W',floor:20},
+ {id:'cpu_mhz',key:'cpu_mhz',name:'CPU frequency',unit:'MHz',floor:1000},
+ {id:'cpu_load',key:'cpu_load_pct',name:'CPU load',unit:'%',max:100},
+ {id:'cpu_temp',key:'cpu_temp_c',name:'CPU temperature',unit:'°C',max:100},
+ {id:'gpu_power',key:'gpu_power_w',name:'GPU power',unit:'W',floor:20,gpu:true},
+ {id:'gpu_core',key:'gpu_core_mhz',name:'GPU core frequency',unit:'MHz',floor:1000,gpu:true},
+ {id:'gpu_mem',key:'gpu_mem_mhz',name:'GPU memory frequency',unit:'MHz',floor:1000,gpu:true},
+ {id:'gpu_load',key:'gpu_load_pct',name:'GPU core load',unit:'%',max:100,gpu:true}];
+const GRAPH_BY_ID=Object.fromEntries(GRAPHS.map(g=>[g.id,g]));
+const GRAPHS_KEY='hydroc.graphs',GRAPHS_DEFAULT=['pkg','cpu_load','cpu_temp','gpu_power'];
+function loadGraphs(){
+  try{const v=JSON.parse(localStorage.getItem(GRAPHS_KEY));
+    if(Array.isArray(v))return v.filter(id=>GRAPH_BY_ID[id]);}catch(e){}
+  return GRAPHS_DEFAULT.slice();
+}
+function saveGraphs(v){try{localStorage.setItem(GRAPHS_KEY,JSON.stringify(v));}catch(e){}}
+S.graphs=loadGraphs();
+// Whether the next telemetry asks for the GPU's figures.
+const wantGpu=()=>S.section==='overview'&&S.graphs.some(id=>GRAPH_BY_ID[id].gpu);
+const gpuAsleep=()=>S.tel.gpu_state!==undefined&&S.tel.gpu_state!=='active';
+
 // Battery is not a temperature: it keeps the accent colour in every style.
 const READINGS=[
  {id:'cpu_temp_c',label:'CPU package',unit:'°C',max:100,temp:true},
@@ -1191,14 +1223,7 @@ function renderVizSwitch(){
 
 function vOverview(){
   return `<div class="grid g3">${READINGS.map(readingCard).join('')}</div>
-  <div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">CPU package power</div>
-      <span class="kv"><span data-t="package_w">—</span> W
-        <span class="lbl" style="margin-left:12px">PL1 ${num(S.state.cpu_pl1)}
-        · PL2 ${num(S.state.cpu_pl2)} · PL4 ${num(S.state.cpu_pl4)} W</span></span></div>
-    <div class="lbl" style="margin-top:-2px">PL4 governs sub-second peaks, so it is not plotted.</div>
-    <svg class="chart" id="pwrchart"></svg>
-  </div>
+  ${graphsCard()}
   <div class="grid g2" style="margin-top:var(--space-4)">
     <div class="card"><div class="kick">Cooling</div>
       <div class="row"><span class="lbl">Fan 1 · CPU</span><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
@@ -1213,6 +1238,24 @@ function vOverview(){
       <div class="row"><span class="lbl">AC connected</span><span class="kv" data-t="ac_online">—</span></div>
     </div>
   </div>`;
+}
+
+// The graphs to show, and their tiles: one column, two where there's room.
+function graphsCard(){
+  const on=GRAPHS.filter(g=>S.graphs.includes(g.id));
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Graphs</div><span class="lbl">the last minute</span></div>
+    <div class="seg wrap" id="graphpick" style="align-self:flex-start;margin-top:var(--space-3)">${GRAPHS.map(g=>
+      `<button data-v="${g.id}" aria-pressed="${S.graphs.includes(g.id)}">${esc(g.name)}</button>`).join('')}</div>
+    ${on.some(g=>g.gpu)?`<div class="lbl" style="margin-top:var(--space-2)">The GPU's figures are read
+      only while it's awake: asking would wake it. Reading them every second can keep it from
+      going back to sleep, so turn its graphs off on battery.</div>`:''}
+  </div>
+  <div class="graphwrap"><div class="graphs">${on.map(g=>`<div class="card">
+    <div class="row"><div class="kick">${esc(g.name)}</div>
+      <span class="kv"><span data-gv="${g.id}">—</span>${g.id==='pkg'&&S.state.cpu_pl1!=null?`<span class="lbl" style="margin-left:12px">PL1
+        ${num(S.state.cpu_pl1)} · PL2 ${num(S.state.cpu_pl2)} W</span>`:''}</span></div>
+    <svg class="chart" data-graph="${g.id}"></svg></div>`).join('')}</div></div>`;
 }
 
 // ── Fans ────────────────────────────────────────────────────────────────────
@@ -2606,30 +2649,40 @@ function logBind(){
 function tempColorC(c){
   return c>88?'var(--danger)':c>78?'var(--warn)':'var(--meter)';
 }
-function paintChart(){
-  const el=$('#pwrchart'); if(!el) return;
-  const h=S.hist.pkg;
-  // Match the viewBox to the element's real pixel width so the coordinate
-  // system is 1:1. With a fixed viewBox and width:100% the SVG scales
-  // non-uniformly, which stretches text glyphs and dash patterns horizontally.
-  const H=el.clientHeight||280,PAD=12;
-  const W=Math.max(120,Math.round(el.clientWidth||el.getBoundingClientRect().width||300));
-  el.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  if(S.viz==='radial'){el.innerHTML=polarChart(h,W,H);return;}
-  const lim=S.state.cpu_pl1||0;
-  // PL2 only earns a line when it actually differs from PL1 -- when they match
-  // (the default) a second line is noise. PL4 is deliberately not drawn: it
-  // governs sub-second peaks, and at 1 Hz every sample is already a one-second
-  // average, so the trace can never reach it. A line it cannot touch would read
-  // as headroom rather than as a different timescale.
-  const lim2=(S.state.cpu_pl2&&S.state.cpu_pl2!==lim)?S.state.cpu_pl2:0;
-  const peak=Math.max(lim*1.25||0,lim2*1.15||0,...h,20);
-  const y=v=>H-PAD-(v/peak)*(H-PAD*2);
+// The CPU's power limits, as lines on its package power. PL2 only when it
+// differs from PL1 (the default is equal, and a second line is noise). PL4
+// governs sub-second peaks and every sample is a one-second average, so the
+// trace can never reach it: it isn't drawn.
+function graphLimits(g){
+  if(g.id!=='pkg')return [];
+  const lim=S.state.cpu_pl1||0,lim2=(S.state.cpu_pl2&&S.state.cpu_pl2!==lim)?S.state.cpu_pl2:0;
+  return [lim2&&{v:lim2,cls:'limit2',col:'--color-info',label:`PL2 ${lim2} W`,head:1.15},
+          lim&&{v:lim,cls:'limit',col:'--color-warn',label:`PL1 ${lim} W`,head:1.25}].filter(Boolean);
+}
+const graphText=(g,v)=>v===null||v===undefined?'—':`${Math.round(v*10)/10} ${g.unit}`;
+// Every graph's tile, each tick. The viewBox follows the element's real
+// width, so text and dashes aren't stretched.
+function paintGraphs(){
+  document.querySelectorAll('svg.chart[data-graph]').forEach(el=>{
+    const g=GRAPH_BY_ID[el.dataset.graph];if(!g)return;
+    const asleep=g.gpu&&gpuAsleep(), lbl=document.querySelector(`[data-gv="${g.id}"]`);
+    if(lbl)lbl.textContent=asleep?'asleep':graphText(g,S.tel[g.key]);
+    const H=el.clientHeight||170,W=Math.max(120,Math.round(el.clientWidth||300));
+    el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    if(asleep){el.innerHTML=`<text class="chartlbl" x="${W/2}" y="${H/2}" text-anchor="middle">The GPU
+      is asleep: not read, so as not to wake it</text>`;return;}
+    const h=S.hist[g.key]||[],lines=graphLimits(g);
+    const peak=g.max||Math.max(g.floor||1,...lines.map(l=>l.v*l.head),...h.map(v=>v*1.1));
+    el.innerHTML=S.viz==='radial'?polarChart(h,W,H,peak,lines):lineChart(h,W,H,{peak,lines,unit:g.unit});
+  });
+}
+function lineChart(h,W,H,{peak,lines,unit}){
+  const PAD=12,y=v=>H-PAD-(v/peak)*(H-PAD*2);
   const x=i=>h.length<2?0:(i/(h.length-1))*W;
   let g='';
   [0.5,1].forEach(f=>{const yy=y(peak*f).toFixed(1);
     g+=`<line class="grid" x1="0" y1="${yy}" x2="${W}" y2="${yy}"></line>`
-      +`<text class="chartlbl" x="2" y="${(+yy-3).toFixed(1)}">${Math.round(peak*f)}W</text>`;});
+      +`<text class="chartlbl" x="2" y="${(+yy-3).toFixed(1)}">${Math.round(peak*f)}${unit}</text>`;});
   let body='';
   if(h.length>1&&S.viz==='bars'){
     // One bar per one-second sample in 60 fixed slots, filling from the
@@ -2649,36 +2702,31 @@ function paintChart(){
         +`<polyline class="line" points="${pts}"></polyline>`
         +`<circle class="end" cx="${W}" cy="${y(h[h.length-1]).toFixed(1)}" r="2.6"></circle>`;
   }
-  const lim2Line=lim2?`<line class="limit2" x1="0" y1="${y(lim2).toFixed(1)}" x2="${W}" y2="${y(lim2).toFixed(1)}"></line>
-     <text class="chartlbl" text-anchor="end" x="${W-4}" y="${(y(lim2)-4).toFixed(1)}"
-       style="fill:var(--color-info)">PL2 ${lim2} W</text>`:'';
-  const limLine=lim?`<line class="limit" x1="0" y1="${y(lim).toFixed(1)}" x2="${W}" y2="${y(lim).toFixed(1)}"></line>
-     <text class="chartlbl" text-anchor="end" x="${W-4}" y="${(y(lim)-4).toFixed(1)}"
-       style="fill:var(--color-warn)">PL1 ${lim} W</text>`:'';
-  el.innerHTML=g+body+lim2Line+limLine;
+  const marks=lines.map(l=>`<line class="${l.cls}" x1="0" y1="${y(l.v).toFixed(1)}" x2="${W}" y2="${y(l.v).toFixed(1)}"></line>
+     <text class="chartlbl" text-anchor="end" x="${W-4}" y="${(y(l.v)-4).toFixed(1)}"
+       style="fill:var(${l.col})">${l.label}</text>`).join('');
+  return g+body+marks;
 }
 // Radial style: a polar histogram of the last minute -- one spoke per second,
-// length proportional to power, inside a filled radar outline, with PL1 (and
-// PL2 when it differs) as dashed rings. Same scale as the linear charts.
-function polarChart(h,W,H){
-  const lim=S.state.cpu_pl1||0, lim2=(S.state.cpu_pl2&&S.state.cpu_pl2!==lim)?S.state.cpu_pl2:0;
-  const peak=Math.max(lim*1.25||0,lim2*1.15||0,...h,20);
+// length proportional to the figure, inside a filled radar outline, with the
+// graph's limit lines (PL1, PL2) as dashed rings. Same scale as the linear charts.
+function polarChart(h,W,H,peak,lines){
   const cx=W/2, cy=H/2, Rmax=H/2-7, inner=11, n=Math.max(h.length,1);
   const rOf=v=>inner+clamp01(v/peak)*(Rmax-inner);
   const pt=(i,v)=>{const a=((i/n)*360-90)*Math.PI/180,rr=rOf(v);return [cx+rr*Math.cos(a),cy+rr*Math.sin(a)];};
   const rings=[0.25,0.5,0.75,1].map(f=>`<circle cx="${cx}" cy="${cy}" r="${rOf(peak*f).toFixed(1)}"
     fill="none" stroke="var(--surface-2)" stroke-width="1"/>`).join('');
-  const ring=(v,col,dash)=>v?`<circle cx="${cx}" cy="${cy}" r="${rOf(v).toFixed(1)}" fill="none"
-    stroke="var(${col})" stroke-width="1" stroke-dasharray="${dash}" opacity=".7"/>`:'';
+  const ring=l=>`<circle cx="${cx}" cy="${cy}" r="${rOf(l.v).toFixed(1)}" fill="none"
+    stroke="var(${l.col})" stroke-width="1" stroke-dasharray="${l.cls==='limit'?'3 3':'2 4'}" opacity=".7"/>`;
   const spokes=h.map((v,i)=>{const [x0,y0]=pt(i,0),[x1,y1]=pt(i,v),last=i===h.length-1;
     return `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}"
       stroke="var(${last?'--accent-bright':'--accent'})" stroke-width="${last?2.1:1}" stroke-linecap="round"
       opacity="${(0.28+clamp01(v/peak)*0.72).toFixed(2)}"/>`;}).join('');
   const poly=h.length>2?`<polygon points="${h.map((v,i)=>pt(i,v).map(c=>c.toFixed(1)).join(',')).join(' ')}"
     fill="var(--accent)" opacity=".15"/>`:'';
-  const key=(lim?`<text class="chartlbl" text-anchor="end" x="${W-4}" y="16" style="fill:var(--warn)">PL1 ${lim} W</text>`:'')
-    +(lim2?`<text class="chartlbl" text-anchor="end" x="${W-4}" y="32" style="fill:var(--info)">PL2 ${lim2} W</text>`:'');
-  return rings+ring(lim2,'--info','2 4')+ring(lim,'--warn','3 3')+poly+spokes+key;
+  const key=lines.map((l,i)=>`<text class="chartlbl" text-anchor="end" x="${W-4}" y="${16+16*i}"
+    style="fill:var(${l.col})">${l.label}</text>`).join('');
+  return rings+lines.map(ring).join('')+poly+spokes+key;
 }
 function paintTelemetry(){
   paintReadings();
@@ -2686,7 +2734,7 @@ function paintTelemetry(){
     const v=S.tel[b.dataset.bar];
     b.style.width=(v===null||v===undefined?0:Math.max(0,Math.min(100,v/255*100)))+'%';
   });
-  paintChart();
+  paintGraphs();
   // Volts per cell against the two limits. 3.00 V is a conventional Li-ion
   // cutoff and 4.450 the pack's rating, so the track spans what the cells
   // could do and the fill shows what the firmware allows.
@@ -2749,6 +2797,10 @@ function bind(){
   $('#nav').onclick=e=>{const b=e.target.closest('[data-sec]');if(b){S.section=b.dataset.sec;render();}};
   $('#vizSwitch').onclick=e=>{const b=e.target.closest('[data-viz]');
     if(!b||b.dataset.viz===S.viz)return;S.viz=b.dataset.viz;saveViz(S.viz);render();};
+  const gp=$('#graphpick');
+  if(gp)gp.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;const id=b.dataset.v;
+    S.graphs=S.graphs.includes(id)?S.graphs.filter(x=>x!==id):[...S.graphs,id];
+    saveGraphs(S.graphs);render();paintGraphs();};
   const re=$('#reapply');if(re)re.onclick=()=>applySettings(S.profile,false);
   const dm=$('#dismiss');if(dm)dm.onclick=()=>{S.applyResult=null;render();};
 
@@ -3127,6 +3179,7 @@ document.addEventListener('click',e=>{
 window.addEventListener('keydown',e=>{
   if(S.ddOpen&&e.key==='Escape'){S.ddOpen=null;S.ddSub=null;render();}});
 window.addEventListener('resize',sizeCurves);
+window.addEventListener('resize',()=>paintGraphs());
 // The nav needs no live data, so it does not wait for the first EC read.
 // Escape would dismiss the gate's question without an answer.
 document.getElementById('gate').addEventListener('cancel',e=>e.preventDefault());

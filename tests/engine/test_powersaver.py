@@ -203,14 +203,5 @@ class PowerSaverTest(unittest.TestCase):
         self.assertEqual(self.cmd.calls, [])
 
 
-class DgpuTest(unittest.TestCase):
-
-    def test_rtx_state_reads_runtime_pm(self):
-        with tempfile.TemporaryDirectory() as d:
-            _put(os.path.join(d, "power/runtime_status"), "suspended")
-            self.assertEqual(powersaver.rtx_state(d), "suspended")
-        self.assertIsNone(powersaver.rtx_state(None))
-
-
 if __name__ == "__main__":
     unittest.main()

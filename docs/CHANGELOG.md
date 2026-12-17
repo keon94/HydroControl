@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Graphs on the Overview, each on or off
+
+- The Overview draws the last minute of any of: CPU package power, CPU
+  frequency, CPU load, CPU temperature, GPU power, GPU core frequency, GPU
+  memory frequency and GPU core load. Pick them above the graphs; the
+  choice is kept. Tiles sit two across where the window has room, one
+  where it doesn't, in whichever chart style is chosen.
+- The CPU's figures come from the kernel (/proc/stat, cpufreq). The GPU's
+  come from nvidia-smi, and only while its runtime power management has it
+  awake: asking a sleeping GPU would wake it. They're read only while one
+  of its graphs is on the Overview.
+
 ### The presets on AC and battery are on the System page
 
 - The menus naming a preset for AC and one for battery moved from the
