@@ -21,6 +21,9 @@ they're missing.
   the daemon; one that isn't what the route takes is a 400 saying what was
   wrong, rather than a 500 or a silent default.
 - The routes and the replies the app sees are unchanged.
+- Every request is refused unless its Host is the daemon's own, readings
+  and the page included: before, only POSTs and the log stream were, so a
+  page on a name rebound to 127.0.0.1 could read the machine's status.
 
 ### CPU frequency sliders: a change is kept in the app's window
 

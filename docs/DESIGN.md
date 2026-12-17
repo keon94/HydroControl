@@ -524,7 +524,10 @@ and a request all change the machine the same way. Every route runs through
 one route class (`routing.py`): the guard first (`guard.py`: Host and Origin,
 the token, the firmware gate), so no route can be added without it; a body
 not what the route takes is a 400 saying what was wrong, and a route that
-fails is a 500 naming the error, with its traceback in the journal. `main.py`
+fails is a 500 naming the error, with its traceback in the journal. Ahead of
+routing, every request, the page and the readings included, passes the Host
+check (`HostCheck`), so a page on a name rebound to 127.0.0.1 can read
+nothing either. `main.py`
 binds the port before anything else starts, so a second copy changes nothing.
 
 **Its log, in the app.** Beside the journal's handler, `hydroc/support/logs.py`

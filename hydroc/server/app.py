@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from hydroc.server.daemon import Daemon
+from hydroc.server.guard import HostCheck
 from hydroc.server.routes import ROUTERS
 
 
@@ -42,5 +43,6 @@ def create_app(daemon: Daemon) -> FastAPI:
     for router in ROUTERS:
         app.include_router(router)
     app.add_middleware(NoStore)
+    app.add_middleware(HostCheck)          # outermost: before anything is read
     app.mount("/", StaticFiles(directory=daemon.ui_dir, html=True), name="ui")
     return app

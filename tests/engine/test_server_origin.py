@@ -96,6 +96,28 @@ class OriginTest(unittest.TestCase):
         self.assertIn("Host", body.get("error", ""))
         m.assert_not_called()
 
+    def test_a_rebinding_host_reads_nothing_either(self):
+        """A page on a name rebound to 127.0.0.1 is same-origin to itself, so
+        the browser lets it read what it fetches: the readings and the page
+        are refused it too, not only the POSTs."""
+        for path in ("/api/status", "/api/state", "/", "/index.html"):
+            with self.subTest(path):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+                self.addCleanup(conn.close)
+                conn.request("GET", path, headers={"Host": f"attacker.example:{self.port}"})
+                r = conn.getresponse()
+                body = json.loads(r.read())
+                self.assertEqual(r.status, 403)
+                self.assertIn("Host", body["error"])
+
+    def test_the_page_and_readings_are_served_to_its_own_host(self):
+        for host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}"):
+            with self.subTest(host):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+                self.addCleanup(conn.close)
+                conn.request("GET", "/api/health", headers={"Host": host})
+                self.assertEqual(conn.getresponse().status, 200)
+
     def test_the_check_follows_the_port_actually_bound(self):
         """Deriving it from the PORT constant refuses every request on any
         other port, which is every test and any alternate binding."""
