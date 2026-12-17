@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### GPU power among the figures
+
+- **GPU · Power**, the card's draw in W (nvidia-smi's, as the Overview
+  graph has it), beside the CPU's in the Statistics pane, the tray's
+  tooltip and Show stats. Like the GPU's other figures it's read only
+  when picked, and shows "asleep" while the card sleeps.
+
 ### The command line on Typer
 
 - `python3 -m hydroc.cli` is now a package, `hydroc/cli/`, built on

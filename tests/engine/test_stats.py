@@ -54,6 +54,13 @@ class EachFigure(unittest.TestCase):
         self.assertEqual(shown({"gpu_state": "active", "gpu_core_mhz": 2100})["gpu_core"][1],
                          "2100 MHz")
 
+    def test_the_gpu_power_beside_the_cpus(self):
+        got = shown({"gpu_state": "active", "gpu_power_w": 87.4, "package_w": 41.25})
+        self.assertEqual(got["gpu_power"], ("Power", "87.4 W"))
+        self.assertEqual(got["cpu_power"][1], "41.2 W")
+        self.assertEqual(shown({"gpu_state": "suspended"})["gpu_power"][1], "asleep")
+        self.assertEqual(stats.BY_ID["gpu_power"].needs, stats.GPU)
+
     def test_the_cooler_as_last_set_or_not_there(self):
         got = shown({}, dock={"present": True, "fan": 45, "pump": "medium"})
         self.assertEqual((got["dock_fan"][1], got["dock_pump"][1]), ("45 %", "Medium"))

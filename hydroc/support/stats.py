@@ -29,11 +29,11 @@ def _tel(key: str, unit: str, places: int = 0) -> Callable[[Figures], str]:
     return lambda f: _fig(f.tel.get(key), unit, places)
 
 
-def _gpu(key: str, unit: str) -> Callable[[Figures], str]:
+def _gpu(key: str, unit: str, places: int = 0) -> Callable[[Figures], str]:
     """One of the GPU's own figures: none while it sleeps, and says so."""
     def read(f: Figures) -> str:
         v, state = f.tel.get(key), f.tel.get("gpu_state")
-        return "asleep" if v is None and state not in (None, "active") else _fig(v, unit)
+        return "asleep" if v is None and state not in (None, "active") else _fig(v, unit, places)
     return read
 
 
@@ -123,6 +123,7 @@ STATS: tuple[Stat, ...] = (
     Stat("gpu_core", "GPU", "Core", _gpu("gpu_core_mhz", "MHz"), needs=GPU),
     Stat("gpu_mem", "GPU", "Memory", _gpu("gpu_mem_mhz", "MHz"), needs=GPU),
     Stat("gpu_load", "GPU", "Load", _gpu("gpu_load_pct", "%"), needs=GPU),
+    Stat("gpu_power", "GPU", "Power", _gpu("gpu_power_w", "W", 1), needs=GPU),
     Stat("gpu_temp", "GPU", "Temp", _tel("gpu_temp_c", "°C")),
     Stat("fan_cpu", "Fans", "CPU", _duty("pwm1")),
     Stat("fan_gpu", "Fans", "GPU", _duty("pwm2")),
