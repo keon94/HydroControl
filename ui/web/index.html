@@ -595,7 +595,7 @@ function lum(hex){const n=parseInt(hex.slice(1),16);
 
 // ── app state ──
 const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
-  kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
+  kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',kbStatic:'#37D6D6',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
   chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppDraft:{fan:null,pump:null},
   effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
   presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null,fanCool:null,fanDraft:null,
@@ -2353,14 +2353,13 @@ function vBatt(){
     </div>
   </div>`;
 }
+const KB_TABS=[['static','Static'],['effect','Effect'],['perkey','Per-key'],['off','Off']];
 function vLight(){
-  const eff=S.kbTab==='effect';
   return `<div class="card">
     <div class="row"><div class="kick">Keyboard RGB</div><span class="tag">ITE 8291 · 048d:600b</span></div>
-    <div class="seg" id="kbtab" style="align-self:flex-start">
-      <button data-v="effect" aria-pressed="${eff}">Effect</button>
-      <button data-v="perkey" aria-pressed="${!eff}">Per-key</button></div>
-    ${eff?vEffect():vPerKey()}
+    <div class="seg" id="kbtab" style="align-self:flex-start">${KB_TABS.map(([id,name])=>
+      `<button data-v="${id}" aria-pressed="${S.kbTab===id}">${name}</button>`).join('')}</div>
+    ${({static:vStatic,effect:vEffect,perkey:vPerKey,off:vKbOff})[S.kbTab]()}
   </div>
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">Chin bar</div><span class="tag">ITE 8233 · 048d:7001</span></div>
@@ -2423,7 +2422,12 @@ function vPerKey(){
         <button class="btn btn-secondary" id="fillall">Fill all</button>
         <button class="btn btn-secondary" id="clearsel">Clear</button></div>
       <div class="lbl" id="kbmsg"></div>
-      <div class="card" style="padding:var(--space-3)"><div class="row">
+      ${kbSwitches()}
+    </div>
+  </div>`;
+}
+function kbSwitches(){
+  return `<div class="card" style="padding:var(--space-3)"><div class="row">
         <button class="sw" id="kbsave" aria-pressed="${S.kbSave}"><i></i></button>
         <div style="flex:1;line-height:1.25"><div style="font-size:13px">Save to keyboard</div>
           <div class="lbl" style="font-size:11px">Writes 8291 onboard flash — survives power loss</div></div>
@@ -2433,9 +2437,26 @@ function vPerKey(){
         <div style="flex:1;line-height:1.25"><div style="font-size:13px">White balance</div>
           <div class="lbl" style="font-size:11px">Corrects white and orange only for this
             panel; other colours are sent as picked</div></div>
-      </div></div>
-    </div>
-  </div>`;
+      </div></div>`;
+}
+// One colour on every key, any colour (not the effects' palette): the
+// per-key write with every key the same.
+function vStatic(){
+  return `<div style="display:flex;gap:var(--space-6);flex-wrap:wrap;align-items:flex-start">
+    <div style="flex:1;min-width:260px">${picker('kbstatic',S.kbStatic)}</div>
+    <div style="flex:1;min-width:220px;display:flex;flex-direction:column;gap:var(--space-4)">
+      <div><div class="row"><span class="lbl">Brightness</span><span class="kv">${S.kbBri} / 50</span></div>
+        <input type="range" id="kbbri" min="0" max="50" value="${S.kbBri}"></div>
+      <div class="sws"><button class="btn btn-primary" id="applystatic">Apply to keyboard</button></div>
+      <div class="lbl" id="kbmsg"></div>
+      ${kbSwitches()}
+    </div></div>`;
+}
+function vKbOff(){
+  return `<div class="lbl">Every key dark. It stays off on battery and after sleep until you
+    pick another lighting here.</div>
+  <div class="sws" style="margin-top:8px"><button class="btn btn-primary" id="kboff">Turn the keyboard off</button></div>
+  <div class="lbl" id="kbmsg"></div>`;
 }
 function vSys(){
   const pm=S.state.ac_auto_boot?'ac':S.state.usb_powershare_high?'usb':'none';
@@ -3109,6 +3130,18 @@ function bind(){
     msg('#kbmsg',d&&d.ok?`applied ${d.keys} keys${d.saved?' · saved to flash':''}`:
       'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
 
+  const as=$('#applystatic');
+  if(as)as.onclick=async()=>{msg('#kbmsg','applying…');
+    const colors=Object.fromEntries(KEYS.map(k=>[k.id,S.kbStatic]));
+    const d=await api('/api/rgb/perkey',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({colors,brightness:S.kbBri,save:S.kbSave,correct:S.kbCorrect})});
+    if(d&&d.ok)KEYS.forEach(k=>S.kbColors[k.id]=S.kbStatic);
+    msg('#kbmsg',d&&d.ok?`applied ${S.kbStatic} to ${d.keys} keys${d.saved?' · saved to flash':''}`:
+      'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
+  const ko=$('#kboff');
+  if(ko)ko.onclick=async()=>{msg('#kbmsg','turning off…');
+    const d=await api('/api/rgb/off',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    msg('#kbmsg',d&&d.ok?'keyboard off':'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
   document.querySelectorAll('[data-eff]').forEach(b=>b.onclick=()=>{S.eff=b.dataset.eff;render();});
   document.querySelectorAll('[data-effcol]').forEach(b=>b.onclick=()=>{S.effColor=+b.dataset.effcol;render();});
   const ae=$('#applyeff');
@@ -3123,9 +3156,13 @@ function bind(){
   // and only re-render on release, when the keyboard map needs to catch up.
   document.querySelectorAll('[data-picker]').forEach(p=>{
     const id=p.dataset.picker;
+    // Only the per-key map shows the colour elsewhere. A render on a blur
+    // would replace the Apply button under the click that caused it.
+    const redraw=()=>{if(id==='key')render();};
     const read=()=>CHAN.map(([k])=>+p.querySelector(`[data-ch="${k}"]`).value);
     const store=hex=>{
       if(id==='chin')S.chin.color=hex;
+      else if(id==='kbstatic')S.kbStatic=hex;
       else{S.cur=hex;S.sel.forEach(kid=>S.kbColors[kid]=hex);}
     };
     const paint=hex=>{
@@ -3139,7 +3176,7 @@ function bind(){
         p.querySelector(`[data-val="${sl.dataset.ch}"]`).textContent=sl.value;
         const hex=rgb2hex(...read());store(hex);paint(hex);
       };
-      sl.onchange=()=>render();
+      sl.onchange=redraw;
     });
     const hx=p.querySelector('[data-hexin]');
     hx.oninput=()=>{
@@ -3151,7 +3188,7 @@ function bind(){
       CHAN.forEach(([k],i)=>{p.querySelector(`[data-ch="${k}"]`).value=v[i];
         p.querySelector(`[data-val="${k}"]`).textContent=v[i];});
     };
-    hx.onchange=()=>render();
+    hx.onchange=redraw;
   });
   const ac2=$('#applychin');
   if(ac2)ac2.onclick=async()=>{msg('#chinmsg','applying…');

@@ -151,6 +151,15 @@ def apply_effect(name: str, speed: int = 5, brightness: int = 25,
     return out
 
 
+def turn_off() -> dict:
+    """The keyboard dark: its lights off, whatever effect or colours it had."""
+    try:
+        _keyboard().turn_off()
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    return {"ok": True}
+
+
 def keyboard_brightness() -> int | None:
     """Current keyboard brightness, or None if it cannot be read.
 

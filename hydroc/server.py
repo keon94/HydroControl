@@ -1347,6 +1347,12 @@ class Handler(BaseHTTPRequestHandler):
             _remember_kb_brightness(res, payload.get("brightness", 25))
             return self._json(res)
 
+        if route == "/api/rgb/off":
+            # Recorded as level 0, so battery lighting and waking leave it dark.
+            res = rgb.turn_off()
+            _remember_kb_brightness(res, 0)
+            return self._json(res)
+
         if route == "/api/rgb/chinbar":
             mode = payload.get("mode", "static")
             colour = payload.get("color", "#8CBF73")

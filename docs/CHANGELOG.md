@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The keyboard has Static and Off
+
+- **Static**: one colour on every key, any colour (the effects keep to the
+  keyboard's 8-colour palette), at the brightness set, with the same
+  white balance and save-to-keyboard switches as Per-key.
+- **Off**: every key dark. It stays dark on battery and after sleep until
+  another lighting is picked.
+- A colour typed into a hex field and then Apply clicked straight away
+  now applies; the field's change used to redraw the page under the click.
+
 ### Graphs on the Overview, each on or off
 
 - The Overview draws the last minute of any of: CPU package power, CPU
