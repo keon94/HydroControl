@@ -20,6 +20,11 @@ Which profile is in force is worked out from the curves in force, never
 from a remembered name alone: a point dragged is a profile no longer. The
 one last put in force ("fan_profile") only settles which, when two have
 the same curves in that cooling.
+
+Each cooling may have a profile chosen for it ("fan_profile_for": {cooling
+id: name}): the one put in force when the machine goes into that cooling.
+Put in force in a cooling chooses it for that cooling; one can be chosen
+for another cooling without writing anything.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from vendors.models import FanCurves
 
 KEY = "fan_profiles"           # profile: the user's
 LAST_KEY = "fan_profile"       # profile: the one last put in force
+FOR_KEY = "fan_profile_for"    # profile: {cooling id: the one chosen for it}
 NAME_MAX = 40
 
 Curves = dict[str, list[list[int]]]          # {fan: [[up, down, duty], ...]}
@@ -111,16 +117,34 @@ def active(spec: FanCurves, profile: dict, in_force: dict,
     return last if last in alike else alike[0]
 
 
+def chosen(spec: FanCurves, profile: dict, cooling: str) -> str | None:
+    """The profile chosen for `cooling`, while it's still one."""
+    name = (profile.get(FOR_KEY) or {}).get(cooling)
+    return name if any(p["name"] == name for p in profiles(spec, profile)) else None
+
+
+def choose(spec: FanCurves, profile: dict, name: str, cooling: str) -> dict:
+    """`profile` (a copy) with `name` the profile for `cooling`."""
+    if not any(p["name"] == name for p in profiles(spec, profile)):
+        raise CurveError(f"unknown fan profile {name!r}")
+    return {**profile, FOR_KEY: {**(profile.get(FOR_KEY) or {}), cooling: name}}
+
+
 def to_follow(spec: FanCurves, profile: dict, in_force: dict | None, *,
               was: str | None, now: str, coolings: list[str]) -> str | None:
     """The profile to put in force on going from cooling `was` to `now`:
-    the one running, by its curves in `was`, if its curves in `now` differ.
+    the one chosen for `now`, else the one running, by its curves in `was`;
+    either only if its curves in `now` aren't in force already.
     `was` None (at start, the cooling before unknown): a profile running by
     its curves in another cooling, and only if none is by those in `now`.
     None for nothing to do: the fans the system's (`in_force` None), or
-    curves that are no profile's."""
+    curves that are no profile's and no profile chosen."""
     if in_force is None:
         return None
+    want = {f: [list(p) for p in in_force.get(f) or []] for f in spec.fans}
+    pick = chosen(spec, profile, now)
+    if pick is not None:
+        return None if curves_of(spec, profile, pick, now) == want else pick
     if was is None:
         if active(spec, profile, in_force, now) is not None:
             return None
@@ -129,7 +153,6 @@ def to_follow(spec: FanCurves, profile: dict, in_force: dict | None, *,
     name = active(spec, profile, in_force, was)
     if name is None:
         return None
-    want = {f: [list(p) for p in in_force.get(f) or []] for f in spec.fans}
     return None if curves_of(spec, profile, name, now) == want else name
 
 
@@ -145,15 +168,18 @@ def _name(raw, spec: FanCurves) -> str:
 
 
 def save(spec: FanCurves, profile: dict, name, curves, *, cooling: str | None,
-         coolings: list[str]) -> tuple[dict, str]:
+         coolings: list[str], new: bool = False) -> tuple[dict, str]:
     """`profile` (a copy) with `curves` saved as `name`, for `cooling`, or
     for every one of `coolings` if None; and the name as saved. A new
     profile takes them in every cooling; one of the user's keeps its curves
-    in the others."""
+    in the others. `new`: refused if `name` is taken."""
     name = _name(name, spec)
     checked = _curves(curves, spec, name)
     saved = {n: r for n, r in (profile.get(KEY) or {}).items() if isinstance(r, dict)}
     was = next((r for n, r in saved.items() if n.casefold() == name.casefold()), None)
+    if new and was is not None:
+        raise CurveError(f"there's a profile named {name!r} already: pick another name, "
+                         "or leave it empty to save to the one selected")
     blocks = {}
     if was is not None:
         for c in dict.fromkeys([*coolings, *_blocks(was)]):
@@ -175,7 +201,8 @@ def delete(profile: dict, name: str) -> dict:
     if name not in mine:
         raise CurveError("only your own fan profiles can be deleted")
     del mine[name]
-    out = {**profile, KEY: mine}
+    out = {**profile, KEY: mine,
+           FOR_KEY: {c: n for c, n in (profile.get(FOR_KEY) or {}).items() if n != name}}
     if out.get(LAST_KEY) == name:
         out.pop(LAST_KEY)
     return out

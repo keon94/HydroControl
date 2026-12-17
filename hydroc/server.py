@@ -16,6 +16,7 @@ a narrow JSON surface:
     POST /api/presets/{save,rename,delete,activate}    the user's presets; a mode's active one
     POST /api/presets/on-power   {source: "ac"|"battery", id|null}: the preset a change to it applies
     POST /api/fan/profiles/{save,delete}      the user's named fan curves, per cooling
+    POST /api/fan/profiles/choose  {name, cooling}: the profile for a cooling, not written
     POST /api/fan/profiles/apply   {name}: put a fan profile's curves for the cooling in force
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
@@ -317,15 +318,21 @@ def fan_reply(profile: dict) -> dict:
                            busy=_hw.fan_state.phase, cooling=c,
                            coolings=[k.id for k in kinds])
     out["cooling"] = {"now": c, "kinds": [{"id": k.id, "name": k.name} for k in kinds]}
+    spec, _ = power.fan_spec(machine.get())
+    # The profile chosen for each cooling: put in force on going into it.
+    out["chosen"] = {k.id: fanprofiles.chosen(spec, profile, k.id) for k in kinds} if spec else {}
     return out
 
 
 def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
-    """The user's named fan curves: save, delete. Only the profile changes.
+    """The user's named fan curves: save, delete, choose. Only the profile
+    changes.
 
     Saving: the curves for `cooling` (else the cooling in force); a new
-    profile takes them in every cooling. Saved for the cooling in force,
-    it's the one last put in force, so it's named over another alike."""
+    profile (`new`: refused if the name is taken) takes them in every
+    cooling. Saved for the cooling in force, it's the one last put in
+    force, so it's named over another alike. Choosing: `name` is the
+    profile for `cooling`, put in force when the machine goes into it."""
     spec, why = power.fan_spec(machine.get())
     if spec is None:
         return {"ok": False, "error": why or "no fan curves here"}, 400
@@ -338,9 +345,15 @@ def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
             if cooling not in kinds:
                 raise fanprofiles.CurveError(f"{cooling!r} isn't a cooling this machine has")
             profile, name = fanprofiles.save(spec, profile, name, payload.get("curves"),
-                                             cooling=cooling, coolings=kinds)
+                                             cooling=cooling, coolings=kinds,
+                                             new=bool(payload.get("new")))
             if cooling == cooling_now():
                 profile[fanprofiles.LAST_KEY] = name
+        elif op == "choose":
+            cooling = payload.get("cooling")
+            if cooling not in kinds:
+                raise fanprofiles.CurveError(f"{cooling!r} isn't a cooling this machine has")
+            profile = fanprofiles.choose(spec, profile, name, cooling)
         else:
             profile = fanprofiles.delete(profile, name)
     except fanprofiles.CurveError as e:
@@ -381,6 +394,7 @@ def apply_fan_profile(name: str, cooling: str | None = None) -> tuple[dict, int]
         if k not in failed:
             profile[k] = v
     profile[fanprofiles.LAST_KEY] = name
+    profile = fanprofiles.choose(spec, profile, name, cooling)
     _save_quietly(profile)
     return {"ok": not failed, "name": name, "applied_cooling": cooling,
             "changes": [c.__dict__ for c in changes], **fan_reply(profile)}, 200
@@ -1312,7 +1326,8 @@ class Handler(BaseHTTPRequestHandler):
                      "/api/presets/on-power"):
             return self._json(*edit_presets(route.rsplit("/", 1)[1], payload))
 
-        if route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
+        if route in ("/api/fan/profiles/save", "/api/fan/profiles/delete",
+                     "/api/fan/profiles/choose"):
             return self._json(*edit_fan_profiles(route.rsplit("/", 1)[1], payload))
         if route == "/api/fan/profiles/apply":
             return self._json(*apply_fan_profile(str(payload.get("name") or "")))

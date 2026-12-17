@@ -599,7 +599,7 @@ const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
   kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',kbStatic:'#37D6D6',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
   chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppDraft:{fan:null,pump:null},
   effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
-  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null,fanCool:null,fanDraft:null,
+  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanMsg:null,fanSel:null,fanBase:null,fanCool:null,fanDraft:null,
   cooling:'air',coolings:[],coolView:null,onPower:{},ddOpen:null,ddSub:null};
 KEYS.forEach(k=>S.kbColors[k.id]=k.region==='wasd'?'#FFE000':'#8CBF73');
 
@@ -746,7 +746,7 @@ async function applyFans(settings){
 // cooling's when the dock comes or goes.
 async function applyFanProfile(p){
   S.fan.cpu=p.curves.cpu.map(q=>q.slice());S.fan.gpu=p.curves.gpu.map(q=>q.slice());
-  S.fanSel=p.name;S.fanDirty=false;S.fan.system=false;S.fanWriting=true;
+  S.fanSel=S.fanBase=p.name;S.fanDirty=false;S.fanMsg=null;S.fan.system=false;S.fanWriting=true;
   S.applyResult={pending:true};render();
   let d;
   try{d=await api('/api/fan/profiles/apply',{method:'POST',
@@ -763,7 +763,11 @@ function fanCoolName(id){const c=fanCools().find(x=>x.id===id);return c?c.name:i
 function fanCoolView(){return S.fanCool&&fanCools().some(c=>c.id===S.fanCool)?S.fanCool:fanNow();}
 function fanOther(){return fanCoolView()!==fanNow();}
 function fanCurves(){return fanOther()&&S.fanDraft?S.fanDraft:S.fan;}
-function fanMark(){if(fanOther()&&S.fanDraft)S.fanDraft.dirty=true;else S.fanDirty=true;}
+function fanMark(){
+  if(fanOther()&&S.fanDraft){S.fanDraft.dirty=true;return;}
+  // The profile these curves came from, to save the edit back to.
+  if(!S.fanDirty)S.fanBase=S.fan.active_profile||S.fanBase;
+  S.fanDirty=true;S.fanMsg=null;}
 function fanDraftOf(p,c){const s=(p.cooling||{})[c]||p.curves;
   return {name:p.name,builtin:p.builtin,cooling:c,dirty:false,
     cpu:s.cpu.map(q=>q.slice()),gpu:s.gpu.map(q=>q.slice())};}
@@ -1397,7 +1401,7 @@ function vFans(){
   // The one being written, else the one in force while nothing is being
   // edited; else the one loaded.
   const on=S.fanWriting?S.fanSel:S.fanDirty?null:S.fan.active_profile;
-  const sel=profs.find(p=>p.name===(on||S.fanSel))||null;
+  const sel=profs.find(p=>p.name===(on||S.fanBase))||null;
   const busy=fanBusy(), reading=!S.fanWriting&&S.fan.busy==='reading';
   if(manual&&!reading&&!(S.fan.cpu&&S.fan.gpu))
     return fanBoostCard()+`<div class="card"><div class="kick">Fan control</div>
@@ -1432,9 +1436,11 @@ function vFans(){
 function fanProfilesCard({manual,on,sel,busy}){
   const profs=S.fan.profiles||[],other=fanOther(),view=fanCoolView();
   if(!profs.length)return '';
-  const pressed=p=>other?(S.fanDraft&&S.fanDraft.name===p.name):manual&&on===p.name;
-  const mine=other?S.fanDraft&&!S.fanDraft.builtin&&S.fanDraft:sel&&!sel.builtin&&sel;
-  const status=other?`${esc(fanCoolName(view))}: not in force`
+  const chosen=(S.fan.chosen||{})[view];
+  const pressed=p=>other?chosen===p.name:manual&&on===p.name;
+  const base=other?S.fanDraft:sel;            // what Save with no name saves to
+  const mine=base&&!base.builtin&&base;
+  const status=other?`${esc(fanCoolName(view))}: ${chosen?esc(chosen):'none chosen'} · not in force`
     :busy||(manual?(on?esc(on):S.fanDirty?'edited':'your own curve'):'system');
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">Fan profiles</div>
@@ -1445,21 +1451,26 @@ function fanProfilesCard({manual,on,sel,busy}){
     <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">${profs.map(p=>
       `<button data-v="${esc(p.name)}" aria-pressed="${pressed(p)}">${esc(p.builtin?cap1(p.name):p.name)}</button>`).join('')}</div>
     <div class="lbl" style="margin-top:var(--space-2)">${other
-      ?`Each of your profiles has its own curves for ${esc(fanCoolName(view))}. Pick one to see them,
-        drag a point to change them, then save: they go in force when this cooling does.`
+      ?`Pick the profile for ${esc(fanCoolName(view))}: it goes in force, with its curves for
+        ${esc(fanCoolName(view))}, when the machine does. Nothing is written now. Drag a point to
+        change its curves there, then save.`
       :`Picking one puts its curves for ${esc(fanCoolName(view))} in force${manual?'':
         ', taking the fans from the system'}. Drag any point below to change it, then apply it or
         save it under a name.`}
-      ${fanCools().length>1?' The curves in force follow the dock: when it comes or goes, the profile running moves to its curves for the new cooling.':''}
+      ${fanCools().length>1?' When the dock comes or goes, the profile chosen for the new cooling goes in force, with its curves there; none chosen, the one running moves to its curves there.':''}
       Presets never change the fans.</div>
     ${manual||other?`<div class="row" style="margin-top:var(--space-3);gap:8px">
       <input type="text" class="tempin" id="fanname" data-keep maxlength="40" autocomplete="off"
-        spellcheck="false" style="width:auto;flex:1" placeholder="Save these curves as…"
+        spellcheck="false" style="width:auto;flex:1" placeholder="New profile name (optional)"
         value="${esc(S.fanName)}">
-      <button class="btn btn-secondary" id="fansave">Save</button>
+      <button class="btn" id="fansave"${busy&&!other?' disabled':''}>Save</button>
       ${mine?`<button class="btn btn-secondary" id="fandelete">Delete “${esc(mine.name)}”</button>`:''}
-    </div>`:''}
-    <div class="lbl" id="fanmsg"></div>
+    </div>
+    <div class="lbl">${!base?'Save with a name keeps these curves as a new profile.'
+      :base.builtin?`${esc(cap1(base.name))} is the machine's own and can't change: name an edit to save it as a new profile.`
+      :`Save keeps the curves in “${esc(base.name)}”${other?'':' and puts them in force'}; a name saves them as a new profile instead.`}</div>`:''}
+    <div class="lbl" id="fanmsg"${S.fanMsg&&S.fanMsg.bad?' style="color:var(--color-danger)"'
+      :S.fanMsg?' style="color:var(--color-accent)"':''}>${esc((S.fanMsg||{}).text||'')}</div>
   </div>`;
 }
 function fanChartCards(){
@@ -1485,9 +1496,8 @@ function fanDraftCards(){
     profile to see its curves for ${esc(fanCoolName(fanCoolView()))}.</div></div>`;
   return fanChartCards()+`
   <div class="card" style="margin-top:var(--space-4)">
-    ${d.builtin?'':`<button class="btn" id="fandraftsave"${d.dirty?'':' disabled'}>Save for ${esc(fanCoolName(d.cooling))}</button>`}
-    <span class="lbl" style="margin-left:12px">${d.builtin?`${esc(cap1(d.name))} is the machine's own, the same in every cooling: save a copy under a name to change it`
-      :d.dirty?'unsaved changes':'no changes'}</span>
+    <span class="lbl">${esc(fanCoolName(d.cooling))} curves of ${esc(d.builtin?cap1(d.name):d.name)}: ${
+      d.dirty?'unsaved changes':'no changes'}</span>
   </div>`;
 }
 
@@ -1523,48 +1533,67 @@ function bindFans(){
       if(!cpu||!gpu){S.applyResult={failed:[{setting:'fan curves',error:'no curve to start from'}]};render();return;}
       Object.assign(S.fan,{system:false,cpu,gpu});
       applyFans({fan_curve_system:false,fan_curve_cpu:cpu,fan_curve_gpu:gpu});
-    }else{S.fan.system=true;applyFans({fan_curve_system:true});}
+    }else{S.fan.system=true;S.fanBase=null;applyFans({fan_curve_system:true});}
     S.fanDirty=false;};
-  const fmsg=(t,bad)=>{const el=$('#fanmsg');if(el){el.textContent=t;
+  // Kept in S: the page redraws when the fans' state moves, within a second.
+  const fmsg=(t,bad)=>{S.fanMsg={text:t,bad:!!bad};const el=$('#fanmsg');if(el){el.textContent=t;
     el.style.color=bad?'var(--color-danger)':'var(--color-accent)';}};
   const fpost=(route,body)=>api(route,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const byName=n=>(S.fan.profiles||[]).find(x=>x.name===n);
   const cool=$('#fancool');
   if(cool)cool.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
-    S.fanCool=b.dataset.v;const p=byName(S.fan.active_profile||S.fanSel);
+    S.fanCool=b.dataset.v;
+    const p=byName((S.fan.chosen||{})[fanCoolView()]||S.fan.active_profile||S.fanBase);
     S.fanDraft=fanOther()&&p?fanDraftOf(p,fanCoolView()):null;render();};
   const prof=$('#fanprof');
   if(prof)prof.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
     const p=byName(b.dataset.v);if(!p)return;
-    if(fanOther()){S.fanDraft=fanDraftOf(p,fanCoolView());render();}
+    if(fanOther())chooseFor(p,fanCoolView());
     else applyFanProfile(p);};
-  // Saved for the cooling shown; the server marks it the one in force only
-  // when that's the cooling in force.
-  const save=async name=>{
-    const c=fanCurves(),view=fanCoolView();
-    const d=await fpost('/api/fan/profiles/save',{name,cooling:view,curves:{cpu:c.cpu,gpu:c.gpu}});
+  const chooseFor=async(p,view)=>{
+    S.fanDraft=fanDraftOf(p,view);render();
+    const d=await fpost('/api/fan/profiles/choose',{name:p.name,cooling:view});
+    if(!(d&&d.ok)){fmsg('failed: '+((d&&d.error)||'no response'),true);return;}
+    S.fan.chosen=d.chosen;render();
+    fmsg(`${p.builtin?cap1(p.name):p.name} for ${fanCoolName(view)}`);};
+  // Saved for the cooling shown. Named: a new profile. Unnamed: the one
+  // selected; in the cooling in force it then goes in force, in another
+  // it's the one chosen for that cooling.
+  const save=async(name,isNew)=>{
+    const c=fanCurves(),view=fanCoolView(),other=fanOther();
+    const d=await fpost('/api/fan/profiles/save',
+      {name,new:isNew,cooling:view,curves:{cpu:c.cpu,gpu:c.gpu}});
     if(!(d&&d.ok)){fmsg('failed: '+((d&&d.error)||'no response'),true);return;}
     S.fan.profiles=d.profiles;S.fanName='';
-    if(fanOther())S.fanDraft=fanDraftOf(byName(d.name),view);else S.fanSel=d.name;
-    render();
-    fmsg(`saved ${d.name} for ${fanCoolName(view)}`+(!fanOther()&&S.fanDirty?' — apply it to put it in force':''));};
+    const p=byName(d.name);
+    if(other)await chooseFor(p,view);
+    else{S.fanBase=d.name;await applyFanProfile(p);}
+    fmsg(`saved ${d.name} for ${fanCoolName(view)}`+(other?'':', in force'));};
+  // No name: the profile selected, unless it's the machine's own.
+  const saveClicked=()=>{
+    const typed=(S.fanName||'').trim(),other=fanOther();
+    if(typed)return save(typed,true);
+    const p=other?S.fanDraft&&byName(S.fanDraft.name):byName(S.fanBase||S.fan.active_profile);
+    if(!p)return fmsg('pick a profile to save to, or name a new one',true);
+    const edited=other?!!S.fanDraft.dirty:S.fanDirty||S.fan.active_profile!==p.name;
+    if(!edited)return fmsg('no changes to save');
+    if(p.builtin)return fmsg(`${cap1(p.name)} is the machine's own and can't change: `+
+      'give the edit a name to save it as a new profile',true);
+    save(p.name,false);};
   const fname=$('#fanname');
   if(fname){
     fname.oninput=()=>{S.fanName=fname.value;};
-    const named=()=>{const n=fname.value.trim();if(n)save(n);else fmsg('give it a name',true);};
-    fname.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();named();}};
-    $('#fansave').onclick=named;
+    fname.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();saveClicked();}};
+    $('#fansave').onclick=saveClicked;
   }
-  const dsave=$('#fandraftsave');
-  if(dsave)dsave.onclick=()=>save(S.fanDraft.name);
   const fdel=$('#fandelete');
   if(fdel)fdel.onclick=async()=>{
-    const name=fanOther()?S.fanDraft&&S.fanDraft.name:(S.fanDirty?null:S.fan.active_profile)||S.fanSel;
+    const name=fanOther()?S.fanDraft&&S.fanDraft.name:(S.fanDirty?null:S.fan.active_profile)||S.fanBase;
     if(!name)return;
     if(fdel.dataset.sure!=='1'){fdel.dataset.sure='1';fdel.textContent=`Delete ${name}?`;return;}
     const d=await fpost('/api/fan/profiles/delete',{name});
-    if(d&&d.ok){S.fan.profiles=d.profiles;S.fanSel=null;S.fanDraft=null;render();
+    if(d&&d.ok){S.fan.profiles=d.profiles;S.fanSel=S.fanBase=null;S.fanDraft=null;render();
       fmsg(`deleted ${name} — the curves in force stay until you change them`);}
     else fmsg('failed: '+((d&&d.error)||'no response'),true);};
   const ap=$('#fanapply');

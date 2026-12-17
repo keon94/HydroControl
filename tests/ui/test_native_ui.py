@@ -111,6 +111,21 @@ class UIExposesNativeModesTest(unittest.TestCase):
         lpp = self.src[self.src.index("function vLpp(){"):]
         self.assertIn("inert", lpp[:lpp.index("\n}\n")])
 
+    def test_save_is_to_the_profile_selected_unless_named(self):
+        # The profile the curves came from is remembered through an edit...
+        self.assertIn("if(!S.fanDirty)S.fanBase=S.fan.active_profile||S.fanBase;", self.src)
+        # Save with no name saves to it; a name makes a new profile.
+        self.assertIn("if(typed)return save(typed,true);", self.src)
+        self.assertIn("save(p.name,false);", self.src)
+        # The machine's own can't take an edit.
+        self.assertIn("is the machine's own and can't change", self.src)
+        # ...and what saving says outlives the redraw a fan reading makes.
+        self.assertIn("S.fanMsg={text:t,bad:!!bad}", self.src)
+
+    def test_a_profile_is_chosen_for_another_cooling(self):
+        self.assertIn("'/api/fan/profiles/choose'", self.src)
+        self.assertIn("other?chosen===p.name", self.src)
+
     def test_air_and_water_settings_can_be_viewed(self):
         self.assertIn('id="coolseg"', self.src)
         self.assertIn("variants", self.src)

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Saving a fan profile, and one for each cooling
+
+- **Save** saves to the profile selected: edit one of yours, in force or
+  not, and Save keeps the edit in it. It used to take typing the same
+  name again, since the page forgot which profile the curves came from
+  as soon as a point moved. A name is optional: typed, Save makes a new
+  profile, and refuses a name already taken. Quiet and Cool are the
+  machine's own: an edit to them saves only under a new name.
+- Each cooling has its own profile. On Air, open the Water view and pick
+  one: it goes in force when the dock comes, with its Water curves, and
+  nothing is written until then. The same the other way round. Before,
+  the profile running on one cooling was the one used on the other.
+- The Fans page's messages ("saved …", "failed: …") stay up. The page
+  redraws whenever the fans' state moves, which wiped them within a
+  fraction of a second.
+
 ### The charging modes say where they stop
 
 - The Battery page's charging modes read **Stationary · 60 %**,

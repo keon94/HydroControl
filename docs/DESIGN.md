@@ -582,10 +582,17 @@ name. The engine's own `EC` object writes nothing. See
      machine's own curves are the same in every cooling. A new profile takes
      its curves in every cooling, and saving it again changes the cooling
      being edited. Which profile is in force is told by its curves in the
-     cooling in force, with the last one put in force settling a tie. When
-     the cooling changes, the fans move first (`server.follow_fans`): the
+     cooling in force, with the last one put in force settling a tie. Each
+     cooling may have a profile chosen for it (`fan_profile_for`): putting
+     one in force chooses it for that cooling, and one can be chosen for
+     another cooling without writing anything. When the cooling changes,
+     the fans move first (`server.follow_fans`): the profile chosen for the
+     new cooling goes in force with its curves there; none chosen, the
      profile running gets its curves for the new cooling. Curves that match
-     no profile, and fans left to the system, stay as they are. The preset
+     no profile, and fans left to the system, stay as they are. Saving
+     without a name saves to the profile selected, and the machine's own
+     can't take an edit; saving under a name makes a new profile and
+     refuses one taken. The preset
      follows next; a preset keeps its mode, so the curves just written
      aren't written again.
 4. **One owner per device.** Two processes writing the chin bar produced the

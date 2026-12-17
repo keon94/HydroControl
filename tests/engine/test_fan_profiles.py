@@ -11,7 +11,8 @@ The rules under test:
   changes them in one cooling only;
 - the profile in force is the one whose curves in the cooling in force are
   in force, and none while the fans are the system's;
-- the cooling changing moves the profile running to its curves there.
+- the cooling changing puts in force the profile chosen for the new
+  cooling, else moves the profile running to its curves there.
 """
 
 import unittest
@@ -155,6 +156,57 @@ class Follow(unittest.TestCase):
         self.assertIsNone(self.follow(prof, two(CURVE_L), "air"))   # quiet, the same
         prof[fp.LAST_KEY] = "Mine"
         self.assertEqual(self.follow(prof, two(CURVE_L), "air"), "Mine")
+
+
+class Chosen(unittest.TestCase):
+    """A profile chosen for each cooling, put in force on going into it."""
+
+    def follow(self, prof, in_force, was="water", now="air"):
+        return fp.to_follow(SPEC, prof, in_force, was=was, now=now, coolings=BOTH)
+
+    def with_calm(self) -> dict:
+        prof = hush_calm()
+        prof[fp.KEY]["Calm"] = {"cooling": {"air": two(HUSH[:3] + [[90, 85, 100]]),
+                                            "water": two(HUSH)}}
+        return prof
+
+    def test_the_one_chosen_for_the_cooling_goes_in_force(self):
+        prof = fp.choose(SPEC, self.with_calm(), "Calm", "air")
+        # Hush runs on water; on air, Calm.
+        self.assertEqual(self.follow(prof, two(CALM)), "Calm")
+
+    def test_nothing_when_its_curves_are_in_force_already(self):
+        prof = fp.choose(SPEC, self.with_calm(), "Hush", "air")
+        self.assertIsNone(self.follow(prof, two(HUSH)))
+
+    def test_even_curves_of_no_profile_give_way_to_it(self):
+        prof = fp.choose(SPEC, self.with_calm(), "quiet", "air")
+        self.assertEqual(self.follow(prof, two(HUSH[:2] + [[70, 65, 61], [85, 80, 100]])),
+                         "quiet")
+
+    def test_the_systems_fans_are_left(self):
+        prof = fp.choose(SPEC, self.with_calm(), "Calm", "air")
+        self.assertIsNone(self.follow(prof, None))
+
+    def test_none_chosen_the_one_running_follows(self):
+        self.assertEqual(self.follow(self.with_calm(), two(CALM)), "Hush")
+
+    def test_only_a_profile_can_be_chosen(self):
+        with self.assertRaises(CurveError):
+            fp.choose(SPEC, hush_calm(), "Nope", "air")
+
+    def test_deleting_one_unchooses_it(self):
+        prof = fp.delete(fp.choose(SPEC, self.with_calm(), "Calm", "air"), "Calm")
+        self.assertEqual(prof[fp.FOR_KEY], {})
+        self.assertIsNone(fp.chosen(SPEC, prof, "air"))
+
+    def test_new_refuses_a_name_taken(self):
+        with self.assertRaises(CurveError):
+            fp.save(SPEC, hush_calm(), "hush", two(CALM), cooling="air",
+                    coolings=BOTH, new=True)
+        prof, name = fp.save(SPEC, hush_calm(), "Hush", two(CALM), cooling="air",
+                             coolings=BOTH)
+        self.assertEqual(fp.curves_of(SPEC, prof, name, "air"), two(CALM))
 
 
 class Status(unittest.TestCase):
