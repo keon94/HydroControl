@@ -20,6 +20,9 @@ from unittest import mock
 
 from hydroc import cli
 from hydroc.core import machine
+from tests.machines.fake_machine import G2_KEY
+from vendors import loader
+from vendors.models import Silicon
 
 G2 = dict(sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
           product_name="HYDROC-16 G2", product_sku="HYDROC-16 G2")
@@ -68,6 +71,10 @@ class Clean(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("HYDROC_ASSUME_SUPPORTED", None)
+        # DMI alone is under test: the CPU and GPU, unread, aren't checked.
+        p = mock.patch.object(loader, "read_hardware", return_value=Silicon())
+        p.start()
+        self.addCleanup(p.stop)
 
 
 class VerdictTest(Clean):
@@ -78,7 +85,7 @@ class VerdictTest(Clean):
     def test_the_g2_as_it_ships(self):
         v = self.verdict(**G2)
         self.assertTrue(v.supported)
-        self.assertEqual(v.variant.key, "eluktronics/hydroc-16/g2")
+        self.assertEqual(v.variant.key, G2_KEY)
 
     def test_the_g1_is_found_and_refused(self):
         v = self.verdict(**G1)

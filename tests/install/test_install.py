@@ -20,6 +20,7 @@ from install.arch import Arch
 from install.fedora import Fedora
 from install.opensuse import OpenSUSE
 from install.platform import NEEDS, Abort, Platform, os_release
+from tests.machines.fake_machine import G2_KEY
 
 _ROOT = REPO_ROOT
 K = "7.3.8-300.fc45.x86_64"
@@ -619,7 +620,7 @@ class RunningDaemonTest(unittest.TestCase):
     def test_has_dock_reads_the_family(self):
         from vendors import loader
         variants = loader.load().variants
-        self.assertTrue(install.has_dock(variants["eluktronics/hydroc-16/g2"]))
+        self.assertTrue(install.has_dock(variants[G2_KEY]))
         self.assertFalse(install.has_dock(None))
 
 

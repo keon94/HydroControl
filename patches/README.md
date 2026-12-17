@@ -9,8 +9,10 @@ be copied from here into the MIT tree.
 chassis/<chassis>/   the hook into the stock driver, and the glue that
                      defines what a brand file may say
 brands/<brand>/      one file per variant, named <family>-<variant>.h from
-                     the variant key (eluktronics/hydroc-16/g2 ->
-                     brands/eluktronics/hydroc-16-g2.h)
+                     the variant key: eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090
+                     -> brands/eluktronics/hydroc-16-g2-amd-ryzen_9955hx3d-nvidia-rtx_5090.h.
+                     The key names an entry's first CPU and GPU models, so
+                     listing more models keeps the file's name.
 ```
 
 A brand file is one `UNIWILL_MACHINE(...)` call: the DMI match and the

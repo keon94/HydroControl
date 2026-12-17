@@ -308,7 +308,7 @@ class RefusalsTest(_Tmp):
             deploy.open_tree(link)          # unresolved: a symlink on the way
 
 
-@unittest.skipUnless(HAVE_GIT and os.path.isdir(os.path.join(_ROOT, ".git")),
+@unittest.skipUnless(HAVE_GIT and os.path.exists(os.path.join(_ROOT, ".git")),
                      "needs this checkout and git")
 class ThisCheckoutTest(unittest.TestCase):
     """Deploying the real tree gives what the window's privileged_root()

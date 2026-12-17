@@ -52,19 +52,30 @@ properties:
     type: string
   variants:
     description: >
-      The models in the family, by key. The key is the third part of the
-      variant key (<brand>/<family>/<key>), which is what a class in
-      vendors/ registers under with @variant.
-    type: object
-    minProperties: 1
-    propertyNames:
-      description: A variant key, lower case.
-      pattern: "^[a-z0-9][a-z0-9-]*$"
-    additionalProperties:
+      The machines in the family: a list, since one model can come with
+      more than one CPU and GPU. An entry names its model, the maker of its
+      CPU and of its discrete GPU, and the CPU and GPU models that share all
+      of its data. No machine may fit two entries: two of one model and
+      makers share no CPU model or no GPU model. The model, the makers and
+      the first CPU and GPU models (the ones the data was measured on) are
+      the third part of the variant key,
+      <brand>/<family>/<model>-<cpu_vendor>-<cpu_models[0]>-<gpu_vendor>-<gpu_models[0]>
+      ("eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090"),
+      which is what a class in vendors/ registers under with @variant.
+    type: array
+    minItems: 1
+    items:
       description: >
         One variant. Shaped by $defs/variant of all three levels, which the
-        loader combines; checked there, not here.
+        loader combines.
       type: object
+      required: [model, cpu_vendor, cpu_models, gpu_vendor, gpu_models]
+      properties:
+        model: { description: Its model., $ref: "#/$defs/identity/properties/model" }
+        cpu_vendor: { description: Who makes its CPU., $ref: "#/$defs/identity/properties/cpu_vendor" }
+        cpu_models: { description: Its CPUs., $ref: "#/$defs/identity/properties/cpu_models" }
+        gpu_vendor: { description: Who makes its discrete GPU., $ref: "#/$defs/identity/properties/gpu_vendor" }
+        gpu_models: { description: Its discrete GPUs., $ref: "#/$defs/identity/properties/gpu_models" }
 
 $defs:
 
@@ -359,18 +370,72 @@ $defs:
         type: string
         minLength: 1
 
+  identity:
+    description: >
+      The fields that name a variant. DMI alone may name an Intel and an
+      AMD build of one model alike, so the running machine's CPU and GPU
+      are matched as well (vendors/silicon.py).
+    type: object
+    additionalProperties: false
+    required: [model, cpu_vendor, cpu_models, gpu_vendor, gpu_models]
+    properties:
+      model:
+        description: The model within the family ("g2"), lower case.
+        type: string
+        pattern: "^[a-z0-9]+$"
+      cpu_vendor:
+        description: Who makes the CPU, matched against the vendor_id in /proc/cpuinfo.
+        enum: [amd, intel]
+      cpu_models:
+        description: >
+          The CPUs that share this entry's data, the one it was measured on
+          first. Each is words joined by "_", lower case ("ryzen_9955hx3d",
+          "ultra_9_275hx"); the machine's CPU fits one when each of its
+          words is a word of the model name in /proc/cpuinfo ("AMD Ryzen 9
+          9955HX3D 16-Core Processor"). List another only once measured to
+          be the same: this entry's data is written to it.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          description: One CPU model.
+          type: string
+          pattern: "^[a-z0-9]+(_[a-z0-9]+)*$"
+      gpu_vendor:
+        description: >
+          Who makes the discrete GPU: a display controller on PCI not made
+          by the CPU's maker. With none of those seen (one hidden by the
+          graphics mode, say), the GPU isn't checked.
+        enum: [amd, intel, nvidia]
+      gpu_models:
+        description: >
+          The discrete GPUs that share this entry's data, the one it was
+          measured on first ("rtx_5090"). The GPU fits one when each of its
+          words is a word of the GPU's name in the system's PCI ID list
+          ("GeForce RTX 5090 Max-Q / Mobile"); with no name there, its
+          maker alone is checked.
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          description: One GPU model.
+          type: string
+          pattern: "^[a-z0-9]+(_[a-z0-9]+)*$"
+
   variant:
     description: The core part of one variant.
     type: object
-    required: [name, cpu, match, ec, bios]
+    required: [model, cpu_vendor, cpu_models, gpu_vendor, gpu_models, name, match, ec, bios]
     properties:
+      model: { description: Its model., $ref: "#/$defs/identity/properties/model" }
+      cpu_vendor: { description: Who makes its CPU., $ref: "#/$defs/identity/properties/cpu_vendor" }
+      cpu_models: { description: Its CPUs., $ref: "#/$defs/identity/properties/cpu_models" }
+      gpu_vendor: { description: Who makes its discrete GPU., $ref: "#/$defs/identity/properties/gpu_vendor" }
+      gpu_models: { description: Its discrete GPUs., $ref: "#/$defs/identity/properties/gpu_models" }
       name:
         description: The model's name, for people ("HYDROC-16 G2").
         type: string
         minLength: 1
-      cpu:
-        description: The CPU vendor. A family can have variants of both.
-        enum: [amd, intel]
       description:
         description: Anything people should know about this variant.
         type: string

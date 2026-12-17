@@ -54,9 +54,12 @@ dock:
 
 variants:
 
-  g1:
+  - model: g1
+    cpu_vendor: intel
+    cpu_models: [i9_14900hx]
+    gpu_vendor: nvidia
+    gpu_models: [rtx_4090]
     name: HYDROC-16 G1
-    cpu: intel                        # i9-14900HX, RTX 4090
     description: >
       Everything here was measured on one G1, which this project no longer
       has. It is kept as a record and refused at run time: nothing is
@@ -273,9 +276,12 @@ variants:
         controller: ite8233
         usb: { vendor: 0x048D, product: 0x7001 }
 
-  g2:
+  - model: g2
+    cpu_vendor: amd
+    cpu_models: [ryzen_9955hx3d]
+    gpu_vendor: nvidia
+    gpu_models: [rtx_5090]
     name: HYDROC-16 G2
-    cpu: amd                          # Ryzen 9 9955HX3D, RTX 5090
     description: >
       Only what has been measured on a G2 is here. Every other register
       stays unwritten until it is measured, whatever the G1 did at the

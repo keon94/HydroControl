@@ -86,7 +86,7 @@ _EC_ERRORS = (ec.ECUnavailable, ec.ECWriteRejected)
 _FAN_ERRORS = (*_EC_ERRORS, FanTableError)
 
 
-@variant("eluktronics/hydroc-16/g2")
+@variant("eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090")
 class G2(MachineProtocol):
     CAPABILITIES = frozenset({"modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power",
                               "fan_curve"})

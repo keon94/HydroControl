@@ -85,8 +85,8 @@ vendors/
   brands/
     eluktronics/
       hydroc16/
-        g2.py               @variant("eluktronics/hydroc-16/g2"); uses
-                            chassis.uniwill and generic.uefi
+        g2.py               @variant("eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090");
+                            uses chassis.uniwill and generic.uefi
       lpp.py                the LPP dock's frames (a DockAdapter), from the
                             family's `dock:`
 
@@ -111,14 +111,24 @@ patches/                    GPL-2.0-or-later: compiled into the kernel driver
       machines.h            what UNIWILL_MACHINE(...) expands to at each
   brands/
     eluktronics/
-      hydroc-16-g2.h        one UNIWILL_MACHINE(...): DMI match and flags
+      hydroc-16-g2-amd-ryzen_9955hx3d-nvidia-rtx_5090.h
+                            one UNIWILL_MACHINE(...): DMI match and flags
 ```
 
 Packages may use each other: a brand's class composes a chassis transport
 and generic helpers. The variant key is `<brand>/<family>/<variant>`,
-built from the YAML; the loader connects each variant to the class
-registered under the same key. A family subpackage (`hydroc16/`) keeps a
-brand's second "G2" from colliding.
+built from the YAML, where `<variant>` is the entry's model, its makers,
+and the first of its CPU and GPU models (the ones its data was measured
+on), joined by `-`:
+`<model>-<cpu_vendor>-<cpu_models[0]>-<gpu_vendor>-<gpu_models[0]>`.
+One model can ship with an Intel or an AMD CPU, or another GPU, and DMI
+may not tell them apart, so the loader also matches the CPU's name in
+/proc/cpuinfo and the GPU's in the PCI ID list (`vendors/silicon.py`).
+CPU and GPU models that share all of an entry's data are listed in it;
+a build whose data differs is an entry of its own. No machine may fit
+two entries. The loader connects each variant to the class registered
+under the same key. A family subpackage (`hydroc16/`) keeps a brand's
+second "G2" from colliding.
 
 Records (dataclasses) live in a `models.py` beside the code that uses them,
 and a table of records beats a table of tuples: `SENSORS` is `Sensor`s, not
@@ -159,11 +169,14 @@ brand: Eluktronics
 family: HYDROC-16
 chassis: uniwill                      # config/chassis/uniwill.yaml
 
-variants:
+variants:                             # a list: one entry per build
 
-  g1:
+  - model: g1
+    cpu_vendor: intel
+    cpu_models: [i9_14900hx]          # words of the CPU's name, joined by _
+    gpu_vendor: nvidia
+    gpu_models: [rtx_4090]            # words of the GPU's PCI name
     name: HYDROC-16 G1
-    cpu: intel                        # i9-14900HX, RTX 4090
     match:
       dmi:
         sys_vendor: [ELUKTRONICS]
@@ -234,9 +247,14 @@ variants:
           dgpu:    { value: 0x02, label: dGPU only, igpu_on_bus: false, dgpu_on_bus: true }
           dynamic: { value: 0x04, label: Dynamic,   igpu_on_bus: true,  dgpu_on_bus: true }
 
-  g2:
+  - model: g2
+    cpu_vendor: amd
+    cpu_models: [ryzen_9955hx3d]      # the measured one first; others only
+                                      # once measured the same: they get
+                                      # this data written to them
+    gpu_vendor: nvidia
+    gpu_models: [rtx_5090]
     name: HYDROC-16 G2
-    cpu: amd                          # Ryzen 9 9955HX3D, RTX 5090
     match:
       dmi:
         sys_vendor: [Eluktronics Inc.]
@@ -275,6 +293,7 @@ variants:
     #     - versions: ["1.52", -1]    # 1.52 and later
     #       registers:
     #         mode_record: { addr: 0x07E9 }
+
 ```
 
 Notes on the example:
@@ -349,7 +368,7 @@ level defines.
   format. A test walks all three levels and fails on any property, `$defs`
   entry or array `items` without one.
 - Versions must be strings. PyYAML loads an unquoted `versions: [1.50]` as
-  the float `1.5` and `cpu: no` as `False`; the schema rejects both.
+  the float `1.5` and `cpu_vendor: no` as `False`; the schema rejects both.
 - Names are keys, numbers are values. Register and mode names are map keys;
   byte values never are, so a mode's extra readings are a list
   (`reads: [0x10]`), not `{0x10: beast}`. PyYAML turns `0x10` into the
@@ -539,7 +558,7 @@ class MachineProtocol(ABC):
 from vendors.chassis.uniwill import ec
 from vendors.generic import uefi
 
-@variant("eluktronics/hydroc-16/g2")
+@variant("eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090")
 class G2(MachineProtocol):
     CAPABILITIES = frozenset({"modes", "gpu_mode"})
 

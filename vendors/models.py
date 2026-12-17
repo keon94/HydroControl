@@ -113,9 +113,26 @@ class Schemas:
 
 
 @dataclass(frozen=True)
+class Gpu:
+    """One display controller: who made it, and its name in the PCI ID list
+    ("" when the list has none)."""
+    vendor: str
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class Silicon:
+    """The running machine's CPU and GPUs (vendors.silicon.read()), makers
+    by the names config/ uses: "amd", "intel", "nvidia"."""
+    cpu_vendor: str | None = None                # None: not read
+    cpu_name: str = ""                           # /proc/cpuinfo's model name
+    gpus: tuple[Gpu, ...] = ()
+
+
+@dataclass(frozen=True)
 class Variant:
     """One variant as written, with where it came from."""
-    key: str                                     # <brand>/<family>/<variant>
+    key: str                                     # <brand>/<family>/<model>-<cpu>-<gpu>, first models
     path: str                                    # its file, relative to config/
     brand: str
     family: str
@@ -128,6 +145,7 @@ class Variant:
     @property
     def name(self) -> str:
         return self.data["name"]
+
 
     def versions(self, part: str) -> VersionRange:
         """The versions of `part` ("ec" or "bios") its section was measured on."""

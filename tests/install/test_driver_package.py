@@ -19,8 +19,10 @@ from install import install
 from install.platform import Abort
 from tests import REPO_ROOT
 from vendors import loader
+from tests.machines.fake_machine import G1_KEY, G2_KEY
 
-G2 = "eluktronics/hydroc-16/g2"
+G2 = G2_KEY
+G2_FILE = "hydroc-16-g2-amd-ryzen_9955hx3d-nvidia-rtx_5090.h"                # its machine file in patches/
 
 
 def g2_package():
@@ -34,11 +36,12 @@ class Package(unittest.TestCase):
     def test_the_g2s(self):
         p = g2_package()
         self.assertEqual(p.module, "uniwill-laptop")
-        self.assertEqual(p.machine, "patches/brands/eluktronics/hydroc-16-g2.h")
+        self.assertEqual(p.machine, f"patches/brands/eluktronics/{G2_FILE}")
         self.assertEqual(sorted(p.files), [
-            "dkms.conf", "eluktronics-hydroc-16-g2.h", "hook.patch", "machines.h",
+            "dkms.conf", f"eluktronics-{G2_FILE}", "hook.patch", "machines.h",
             "machines.list.h", "prepare.py", "source.json"])
-        self.assertIn(b'#include "eluktronics-hydroc-16-g2.h"', p.files["machines.list.h"])
+        self.assertIn(f'#include "eluktronics-{G2_FILE}"'.encode(),
+                      p.files["machines.list.h"])
         source = json.loads(p.files["source.json"])
         self.assertEqual((source["module"], source["config"], source["ref"]),
                          ("uniwill-laptop", "CONFIG_UNIWILL_LAPTOP", "kernel"))
@@ -51,7 +54,7 @@ class Package(unittest.TestCase):
         config = loader.load()
         v = config.variants[G2]
         with tempfile.TemporaryDirectory() as d:
-            changed = os.path.join(d, "hydroc-16-g2.h")
+            changed = os.path.join(d, G2_FILE)
             with open(v.driver_file) as fh, open(changed, "w") as out:
                 out.write(fh.read() + "\n")
             moved = loader.Variant(v.key, v.path, v.brand, v.family, v.chassis, v.data,
@@ -68,7 +71,7 @@ class Package(unittest.TestCase):
 
     def test_no_machine_file_no_package(self):
         config = loader.load()
-        g1 = config.variants["eluktronics/hydroc-16/g1"]
+        g1 = config.variants[G1_KEY]
         self.assertIsNone(dp.build(g1, config.chassis["uniwill"], "uniwill",
                                    config.patches_dir))
 
@@ -222,7 +225,7 @@ class InstallChoice(unittest.TestCase):
     def test_nothing_built_once_upstream_has_it(self):
         built, out = self.go(g2_package(), stock=True)
         built.assert_not_called()
-        self.assertIn("hydroc-16-g2.h is upstream now", out)
+        self.assertIn(f"{G2_FILE} is upstream now", out)
 
     def test_no_machine_file_relies_on_the_stock_driver(self):
         built, out = self.go(None, stock=False)

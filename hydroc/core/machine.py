@@ -83,7 +83,8 @@ def _driver_by_dmi() -> DriverAdapter | None:
         config = loader.load()
     except loader.ConfigError:
         return None
-    found = loader.dmi_candidates(config, loader.read_dmi(loader.dmi_fields(config)))
+    found = loader.candidates(config, loader.read_dmi(loader.dmi_fields(config)),
+                              loader.read_hardware())
     chassis = {v.chassis for v in found}
     if len(chassis) != 1:
         return None
@@ -115,7 +116,8 @@ def _peripherals_by_dmi() -> Peripherals:
         config = loader.load()
     except loader.ConfigError:
         return Peripherals()
-    found = loader.dmi_candidates(config, loader.read_dmi(loader.dmi_fields(config)))
+    found = loader.candidates(config, loader.read_dmi(loader.dmi_fields(config)),
+                              loader.read_hardware())
     if len(found) != 1 or found[0].refused:
         return Peripherals()
     v = found[0]
@@ -152,7 +154,7 @@ def by_dmi(dmi_dir: str = loader.DMI, config_dir: str = loader.CONFIG_DIR) -> Dm
                           config_error=str(e))
     dmi = loader.read_dmi(sorted(set(loader.dmi_fields(config)) | set(NAME_FIELDS)),
                           dmi_dir)
-    found = loader.dmi_candidates(config, dmi)
+    found = loader.candidates(config, dmi, loader.read_hardware())
     if not found:
         return DmiVerdict(None, "no machine in config/ has these DMI strings", dmi)
     if len(found) > 1:

@@ -10,11 +10,13 @@ import unittest
 from unittest import mock
 
 from tests import REPO_ROOT
-from tests.machines.fake_machine import FakeMachine, G2_DMI
-from tests.machines.test_loader import Fixture, family, refused, variant
+from tests.machines.fake_machine import FakeMachine, G1_KEY, G2_DMI, G2_KEY
+from tests.machines.test_loader import R1, Fixture, family, refused, variant
+
+ACME = f"acme/rocket/{R1}"
 from vendors import loader, protocols
 from vendors.compat import override
-from vendors.models import Mode, Toggle, VariantData
+from vendors.models import Gpu, Mode, Silicon, Toggle, VariantData
 from vendors.chassis.uniwill import ec as uw
 from vendors.protocols import MachineProtocol
 
@@ -146,40 +148,40 @@ class Registry(unittest.TestCase):
                                  protocols._REGISTRY.update(saved)))
 
     def test_a_key_registers_once(self):
-        protocols.variant("acme/rocket/r1")(_cls())
+        protocols.variant(ACME)(_cls())
         with self.assertRaises(ValueError):
-            protocols.variant("acme/rocket/r1")(_cls())
+            protocols.variant(ACME)(_cls())
 
     def test_only_machine_classes(self):
         with self.assertRaises(TypeError):
-            protocols.variant("acme/rocket/r1")(object)
+            protocols.variant(ACME)(object)
 
     def test_the_real_tree_imports_and_matches_config(self):
         self.assertEqual(loader.import_vendors(), [])
         self.assertEqual(loader.class_problems(loader.load()), [])
-        self.assertIn("eluktronics/hydroc-16/g2", protocols.registered())
-        self.assertNotIn("eluktronics/hydroc-16/g1", protocols.registered())
+        self.assertIn(G2_KEY, protocols.registered())
+        self.assertNotIn(G1_KEY, protocols.registered())
 
 
 class ClassChecks(Fixture):
 
     def test_a_variant_not_refused_needs_a_class(self):
         problems = loader.class_problems(self.load(), {})
-        self.assertIn("no class registers @variant('acme/rocket/r1')", problems[0])
+        self.assertIn(f"no class registers @variant({ACME!r})", problems[0])
 
     def test_a_class_needs_a_variant(self):
-        problems = loader.class_problems(self.load(), {"acme/rocket/r1": _cls(),
+        problems = loader.class_problems(self.load(), {ACME: _cls(),
                                                        "acme/rocket/r9": _cls()})
         self.assertEqual(len(problems), 1)
         self.assertIn("names no variant", problems[0])
 
     def test_a_refused_variant_gets_no_class(self):
-        problems = loader.class_problems(self.load(family(refused())), {"acme/rocket/r1": _cls()})
+        problems = loader.class_problems(self.load(family(refused())), {ACME: _cls()})
         self.assertIn("is a refused variant", problems[0])
 
     def test_a_class_is_held_to_its_capabilities(self):
         problems = loader.class_problems(self.load(),
-                                         {"acme/rocket/r1": _cls({"modes"})})
+                                         {ACME: _cls({"modes"})})
         self.assertIn("doesn't implement", problems[0])
 
 
@@ -305,7 +307,7 @@ class Detect(unittest.TestCase):
         d = loader.detect()
         self.assertEqual((d.name, d.error), ("HYDROC-16 G2", None))
         self.assertEqual(d.machine.firmware.status, "base")
-        self.assertEqual(type(d.machine).KEY, "eluktronics/hydroc-16/g2")
+        self.assertEqual(type(d.machine).KEY, G2_KEY)
 
     def test_other_firmware_is_unverified_but_identified(self):
         self.machine(dmi={**G2_DMI, "ec_firmware_release": "1.51"})
@@ -314,7 +316,9 @@ class Detect(unittest.TestCase):
         self.assertIn("EC 1.51", d.machine.firmware.note)
 
     def test_a_g1_is_recognised_and_refused(self):
-        self.machine(regs={0x0740: 0x19},
+        g1 = Silicon(cpu_vendor="intel", cpu_name="13th Gen Intel(R) Core(TM) i9-14900HX",
+                     gpus=(Gpu("nvidia", "AD103M / GN21-X11 [GeForce RTX 4090 Laptop GPU]"),))
+        self.machine(regs={0x0740: 0x19}, hardware=g1,
                      dmi={"sys_vendor": "ELUKTRONICS", "product_sku": "HYDROC-16 G1"})
         d = loader.detect()
         self.assertIsNone(d.machine)
@@ -345,7 +349,7 @@ class Detect(unittest.TestCase):
 
     def test_a_broken_class_is_read_only_with_the_reason(self):
         self.machine()
-        d = loader.detect(classes={"eluktronics/hydroc-16/g2": _cls({"modes"})})
+        d = loader.detect(classes={G2_KEY: _cls({"modes"})})
         self.assertIsNone(d.machine)
         self.assertIn("doesn't implement", d.error)
 
@@ -354,7 +358,7 @@ class Detect(unittest.TestCase):
 
         def boom(self, data):
             raise KeyError("registers")
-        d = loader.detect(classes={"eluktronics/hydroc-16/g2": _cls(__init__=boom)})
+        d = loader.detect(classes={G2_KEY: _cls(__init__=boom)})
         self.assertIsNone(d.machine)
         self.assertIn("could not be built", d.why)
 

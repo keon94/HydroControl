@@ -19,7 +19,7 @@ from unittest import mock
 
 from tests import REPO_ROOT
 from vendors import loader
-from vendors.models import Firmware
+from vendors.models import Firmware, Gpu, Silicon
 
 REAL = os.path.join(REPO_ROOT, "config")
 
@@ -35,9 +35,11 @@ BRAND_SCHEMA = {
     }},
 }
 
+R1 = "r1-amd-ryzen_1-nvidia-rtx_1"         # VARIANT's part of the key
 VARIANT = {
+    "model": "r1", "cpu_vendor": "amd", "cpu_models": ["ryzen_1"],
+    "gpu_vendor": "nvidia", "gpu_models": ["rtx_1"],
     "name": "Rocket 1",
-    "cpu": "amd",
     "match": {"dmi": {"sys_vendor": ["Acme"], "product_name": ["Rocket 1"]},
               "chassis": {"project_id": 0x30}},
     "ec": {
@@ -62,7 +64,7 @@ BIOS_FIELDS = ("cpu_power", "gpu_mode")
 
 def family(variant=None, **top):
     doc = {"brand": "Acme", "family": "Rocket", "chassis": "uniwill",
-           "variants": {"r1": copy.deepcopy(VARIANT if variant is None else variant)}}
+           "variants": [copy.deepcopy(VARIANT if variant is None else variant)]}
     doc.update(top)
     return doc
 
@@ -117,8 +119,8 @@ class Fixture(unittest.TestCase):
 class Valid(Fixture):
     def test_the_fixture_loads(self):
         config = self.load()
-        self.assertEqual(list(config.variants), ["acme/rocket/r1"])
-        v = config.variants["acme/rocket/r1"]
+        self.assertEqual(list(config.variants), [f"acme/rocket/{R1}"])
+        v = config.variants[f"acme/rocket/{R1}"]
         self.assertEqual((v.name, v.chassis, v.path),
                          ("Rocket 1", "uniwill", os.path.join("brands", "acme", "rocket.yaml")))
         self.assertIsNone(v.refused)
@@ -128,7 +130,7 @@ class Valid(Fixture):
 
     def test_a_refused_variant_loads_refused(self):
         config = self.load(family(refused()))
-        self.assertIn("No Rocket 1 is left", config.variants["acme/rocket/r1"].refused)
+        self.assertIn("No Rocket 1 is left", config.variants[f"acme/rocket/{R1}"].refused)
 
 
 class Schema(Fixture):
@@ -202,9 +204,12 @@ brand: Acme
 family: Rocket
 chassis: uniwill
 variants:
-  r1:
+  - model: r1
+    cpu_vendor: {cpu}
+    cpu_models: [ryzen_1]
+    gpu_vendor: nvidia
+    gpu_models: [rtx_1]
     name: Rocket 1
-    cpu: {cpu}
     match:
       dmi: {{ sys_vendor: [Acme] }}
       chassis: {{ project_id: 0x30 }}
@@ -231,7 +236,7 @@ variants:
     def test_a_number_as_a_key(self):
         text = self.rejected(self.text(extra="    reads_as: { 0x10: fast }\n"),
                              says="numbers are values, never keys")
-        self.assertIn("rocket.yaml, line 17: key", text)
+        self.assertIn("rocket.yaml, line 20: key", text)
 
     def test_duplicate_key(self):
         self.rejected(self.text(extra="    name: Rocket 2\n"), says="duplicate key 'name'")
@@ -402,7 +407,7 @@ class Patches(Fixture):
     def test_a_backwards_section(self):
         v = variant()
         v["ec"]["versions"] = ["2.0", "1.0"]
-        self.rejected(family(v), says="variants/r1/ec/versions: '2.0' is above '1.0'")
+        self.rejected(family(v), says=f"variants/{R1}/ec/versions: '2.0' is above '1.0'")
 
     def test_the_patched_section_passes_the_schema(self):
         self.rejected(self.patched({"versions": ["1.02"],
@@ -420,7 +425,7 @@ class Resolve(Fixture):
     BASE = Firmware("1.00", "B1")
 
     def variant(self, **changes):
-        return self.load(family(variant(**changes))).variants["acme/rocket/r1"]
+        return self.load(family(variant(**changes))).variants[f"acme/rocket/{R1}"]
 
     def test_base_firmware(self):
         r = loader.resolve(self.variant(), self.BASE)
@@ -469,7 +474,7 @@ class Resolve(Fixture):
         self.assertIn("EC unreadable", r.note)
 
     def test_a_refused_variant_has_no_data(self):
-        v = self.load(family(refused())).variants["acme/rocket/r1"]
+        v = self.load(family(refused())).variants[f"acme/rocket/{R1}"]
         with self.assertRaises(ValueError):
             loader.resolve(v, self.BASE)
 
@@ -486,9 +491,10 @@ class Identify(Fixture):
     DMI = {"sys_vendor": "Acme", "product_name": "Rocket 1", "product_sku": "whatever"}
 
     def config(self, *extra):
-        variants = {"r1": copy.deepcopy(VARIANT)}
+        """VARIANT, then each of `extra` as models r2, r3..."""
+        variants = [copy.deepcopy(VARIANT)]
         for i, v in enumerate(extra, 2):
-            variants[f"r{i}"] = v
+            variants.append(dict(v, model=f"r{i}"))
         doc = family()
         doc["variants"] = variants
         return self.load(doc)
@@ -500,7 +506,7 @@ class Identify(Fixture):
             calls.append(chassis)
             return {"project_id": 0x30}
         found = loader.identify(self.config(), self.DMI, read)
-        self.assertEqual(found.variant.key, "acme/rocket/r1")
+        self.assertEqual(found.variant.key, f"acme/rocket/{R1}")
         self.assertEqual(calls, ["uniwill"])
 
     def test_dmi_whitespace_is_trimmed(self):
@@ -540,7 +546,7 @@ class Identify(Fixture):
         config = self.config(twin)
         self.assertEqual(loader.identify(config, self.DMI,
                                          lambda c: {"project_id": 0x31}).variant.key,
-                         "acme/rocket/r2")
+                         "acme/rocket/r2-amd-ryzen_1-nvidia-rtx_1")
 
     def test_two_matches_is_none(self):
         twin = copy.deepcopy(VARIANT)
@@ -556,6 +562,78 @@ class Identify(Fixture):
         self.assertIsNotNone(found.variant.refused)
 
 
+INTEL = {"model": "r1", "cpu_vendor": "intel", "cpu_models": ["ultra_9_275hx"],
+         "gpu_vendor": "nvidia", "gpu_models": ["rtx_1"]}
+R1_INTEL = "r1-intel-ultra_9_275hx-nvidia-rtx_1"
+ROCKET_AMD = Silicon(cpu_vendor="amd", cpu_name="AMD Ryzen 1 Pro",
+                     gpus=(Gpu("nvidia", "GeForce RTX 1"),))
+ROCKET_INTEL = Silicon(cpu_vendor="intel", cpu_name="Intel(R) Core(TM) Ultra 9 275HX",
+                       gpus=(Gpu("nvidia", "GeForce RTX 1"),))
+
+
+class Variants(Fixture):
+    """A list, each entry naming the CPU and GPU models that share its data,
+    no machine fitting two."""
+
+    def builds(self, *entries):
+        doc = family()
+        doc["variants"] += [copy.deepcopy(e) for e in entries]
+        return doc
+
+    def intel(self, **changes):
+        """The Intel build of the Rocket 1: VARIANT's data, its own CPU."""
+        return {**copy.deepcopy(VARIANT), **INTEL, **changes}
+
+    def test_an_entry_needs_its_models(self):
+        v = copy.deepcopy(VARIANT)
+        del v["gpu_models"]
+        self.rejected(family(v), says="variants/0: 'gpu_models' is a required property")
+
+    def test_a_list_names_at_least_one(self):
+        self.rejected(family(dict(VARIANT, cpu_models=[])), says="cpu_models")
+
+    def test_one_with_another_cpu_is_another_variant(self):
+        config = self.load(self.builds(self.intel()))
+        self.assertEqual(sorted(config.variants),
+                         [f"acme/rocket/{R1}", f"acme/rocket/{R1_INTEL}"])
+
+    def test_the_key_names_the_first_models(self):
+        doc = family(dict(VARIANT, cpu_models=["ryzen_1", "ryzen_2"],
+                          gpu_models=["rtx_1", "rtx_2"]))
+        self.assertEqual(list(self.load(doc).variants), [f"acme/rocket/{R1}"])
+
+    def test_no_machine_fits_two(self):
+        twin = dict(VARIANT, cpu_models=["ryzen_2", "ryzen_1"], name="Rocket 1 again")
+        self.rejected(self.builds(twin), says=f"and variants/{R1} alike")
+
+    def test_another_gpu_alone_is_no_overlap(self):
+        other = dict(VARIANT, gpu_models=["rtx_2"])
+        self.assertEqual(len(self.load(self.builds(other)).variants), 2)
+
+    def test_every_listed_model_fits(self):
+        doc = family(dict(VARIANT, cpu_models=["ryzen_2", "ryzen_1"]))
+        dmi = {"sys_vendor": "Acme", "product_name": "Rocket 1"}
+        found = loader.identify(self.load(doc), dmi, lambda c: {"project_id": 0x30}, ROCKET_AMD)
+        self.assertEqual(found.variant.key, f"acme/rocket/{R1.replace('ryzen_1', 'ryzen_2')}")
+
+    def test_the_cpu_and_gpu_tell_the_builds_apart(self):
+        config = self.load(self.builds(self.intel()))
+        dmi = {"sys_vendor": "Acme", "product_name": "Rocket 1"}
+        read = lambda c: {"project_id": 0x30}                     # noqa: E731
+        self.assertEqual(loader.identify(config, dmi, read, ROCKET_AMD).variant.key,
+                         f"acme/rocket/{R1}")
+        self.assertEqual(loader.identify(config, dmi, read, ROCKET_INTEL).variant.key,
+                         f"acme/rocket/{R1_INTEL}")
+        self.assertIn("more than one", loader.identify(config, dmi, read).why)
+
+    def test_a_cpu_no_entry_has_is_said(self):
+        other = Silicon(cpu_vendor="intel", cpu_name="Intel(R) Core(TM) i7-1165G7")
+        found = loader.identify(self.load(), {"sys_vendor": "Acme", "product_name": "Rocket 1"},
+                                lambda c: {"project_id": 0x30}, other)
+        self.assertIsNone(found.variant)
+        self.assertIn("i7-1165G7", found.why)
+
+
 class MachineFiles(Fixture):
     """patches/brands/<brand>/<family>-<variant>.h, held to its variant."""
 
@@ -567,7 +645,7 @@ UNIWILL_MACHINE(acme_r1, "Acme Rocket 1",
 \tUNIWILL_FEATURE_CPU_TEMP)
 """
 
-    def machine(self, text=GOOD, name="rocket-r1.h"):
+    def machine(self, text=GOOD, name=f"rocket-{R1}.h"):
         path = os.path.join(self.root, "patches", "brands", "acme", name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
@@ -577,13 +655,13 @@ UNIWILL_MACHINE(acme_r1, "Acme Rocket 1",
     def test_the_file_and_its_flags_attach(self):
         path = self.machine()
         config = self.load()
-        v = config.variants["acme/rocket/r1"]
+        v = config.variants[f"acme/rocket/{R1}"]
         self.assertEqual(v.driver_file, path)
         self.assertEqual(v.driver_flags, {"fn_lock", "cpu_temp"})
         self.assertEqual(config.patches_dir, os.path.join(self.root, "patches"))
 
     def test_without_a_file_the_stock_driver_is_relied_on(self):
-        v = self.load().variants["acme/rocket/r1"]
+        v = self.load().variants[f"acme/rocket/{R1}"]
         self.assertIsNone(v.driver_file)
         self.assertIsNone(v.driver_flags)
 
@@ -716,12 +794,12 @@ class PeripheralConfig(Fixture):
 
     def built(self, **p):
         config = self.load(self.with_(**p))
-        v = config.variants["acme/rocket/r1"]
+        v = config.variants[f"acme/rocket/{R1}"]
         return loader.peripherals(v, config.chassis[v.chassis])
 
     def test_none_declared_is_none_built(self):
         config = self.load()
-        v = config.variants["acme/rocket/r1"]
+        v = config.variants[f"acme/rocket/{R1}"]
         p = loader.peripherals(v, config.chassis[v.chassis])
         self.assertEqual((p.keyboard, p.lightbar, p.dock), (None, None, None))
 
@@ -781,7 +859,7 @@ class DockConfig(Fixture):
 
     def test_it_loads_and_builds_the_brands_adapter(self):
         config = self.load(self.doc(self.DOCK), rel=self.REL)
-        v = config.variants["eluktronics/rocket/r1"]
+        v = config.variants[f"eluktronics/rocket/{R1}"]
         d = loader.peripherals(v, config.chassis[v.chassis]).dock
         self.assertEqual(d.name, "CoolingSystem")
         self.assertEqual(d.pump_modes, ("low", "medium"))

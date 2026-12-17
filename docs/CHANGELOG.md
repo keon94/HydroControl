@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### One model, more than one build
+
+- A family file's `variants:` is a list. Each entry names its model, the
+  makers of its CPU and GPU, and the CPU and GPU models that share its
+  data (`model`, `cpu_vendor`, `cpu_models`, `gpu_vendor`, `gpu_models`),
+  the measured ones first. A build whose data differs, an Intel and an
+  AMD one of a model say, is an entry of its own; no machine may fit two.
+  The key names the first models: the G2's is now
+  `eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090`, and its
+  driver file is named after it.
+- The machine is identified by its CPU and GPU as well as DMI: the CPU's
+  name in /proc/cpuinfo and the discrete GPU's in the PCI ID list must
+  hold the words of one of the entry's models. A discrete GPU the
+  graphics mode has hidden isn't checked.
+- The firmware question (Ignore, Ignore Once, Exit) is keyed by the
+  variant, so a saved Ignore is asked again once.
+
 ### A stopped dock pump may run until 75 °C
 
 - A pump curve may now hold the pump off up to 75 °C (was 60 °C).

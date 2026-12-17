@@ -13,6 +13,13 @@ Before changing anything:
   `0x0786` is the G1's CPU temperature limit and a fan default on the G2.
 - Keep `access: ro` on everything you haven't measured writing. Only `rw`
   registers can be written, and nothing else stops a bad write.
+- `variants:` is a list, one entry per build: its model, the makers of
+  its CPU and GPU, and the CPU and GPU models that share its data
+  (`model`, `cpu_vendor`, `cpu_models`, `gpu_vendor`, `gpu_models`), the
+  measured ones first. No machine may fit two entries. A listed model
+  gets the entry's data written to it, so add one to a list only once
+  you've measured it's the same; if anything differs, give it an entry
+  of its own.
 - Mark a variant `refused: <why>` when its data can't be checked on the
   machine. It's recognised but never written to, which is the G1.
 - A variant's data is in two sections, `ec` and `bios`, by the firmware

@@ -12,7 +12,7 @@ import os
 import unittest
 
 from tests import REPO_ROOT
-from tests.machines.fake_machine import G2_DMI
+from tests.machines.fake_machine import G1_KEY, G2_DMI, G2_KEY
 from vendors import loader
 
 CONFIG = os.path.join(REPO_ROOT, "config")
@@ -29,7 +29,7 @@ class Files(unittest.TestCase):
     def test_everything_loads(self):
         config = _config()
         self.assertEqual(sorted(config.variants),
-                         ["eluktronics/hydroc-16/g1", "eluktronics/hydroc-16/g2"])
+                         [G1_KEY, G2_KEY])
         self.assertEqual(sorted(config.chassis), ["uniwill"])
 
     def test_every_yaml_file_parses_strictly(self):
@@ -49,30 +49,31 @@ class Files(unittest.TestCase):
 
     def test_the_g1_is_refused_and_the_g2_is_not(self):
         v = _config().variants
-        self.assertIn("no G1 left", v["eluktronics/hydroc-16/g1"].refused)
-        self.assertIsNone(v["eluktronics/hydroc-16/g2"].refused)
+        self.assertIn("no G1 left", v[G1_KEY].refused)
+        self.assertIsNone(v[G2_KEY].refused)
 
     def test_the_g2_has_its_machine_file_and_the_g1_none(self):
         v = _config().variants
-        g2 = v["eluktronics/hydroc-16/g2"]
+        g2 = v[G2_KEY]
         self.assertEqual(g2.driver_file, os.path.join(
-            REPO_ROOT, "patches", "brands", "eluktronics", "hydroc-16-g2.h"))
+            REPO_ROOT, "patches", "brands", "eluktronics",
+            "hydroc-16-g2-amd-ryzen_9955hx3d-nvidia-rtx_5090.h"))
         # Evidence-backed only: no cTGP, charge limit, touchpad or powershare.
         self.assertEqual(g2.driver_flags, {
             "fn_lock", "super_key", "battery_charge_modes", "cpu_temp", "gpu_temp",
             "primary_fan", "secondary_fan", "ac_auto_boot"})
-        self.assertIsNone(v["eluktronics/hydroc-16/g1"].driver_file)
+        self.assertIsNone(v[G1_KEY].driver_file)
 
     def test_the_g2_machine_file_binds_this_machine(self):
         from vendors.chassis.uniwill import driver
-        g2 = _config().variants["eluktronics/hydroc-16/g2"]
+        g2 = _config().variants[G2_KEY]
         with open(g2.driver_file) as fh:
             machine = driver.parse(fh.read())
         for m in machine.matches:
             self.assertTrue(m.accepts(G2_DMI[m.field]), m)
 
     def test_the_g2_firmware_is_this_machines(self):
-        g2 = _config().variants["eluktronics/hydroc-16/g2"]
+        g2 = _config().variants[G2_KEY]
         r = loader.resolve(g2, loader.firmware_from_dmi(G2_DMI))
         self.assertEqual((r.ec, r.bios), ("base", "base"))
 
@@ -84,11 +85,11 @@ class Identification(unittest.TestCase):
         return loader.identify(_config(), dmi, lambda chassis: {"project_id": project_id})
 
     def test_a_g2(self):
-        self.assertEqual(self.identify(G2_DMI, 0x1A).variant.key, "eluktronics/hydroc-16/g2")
+        self.assertEqual(self.identify(G2_DMI, 0x1A).variant.key, G2_KEY)
 
     def test_a_g1_is_recognised(self):
         found = self.identify(G1_DMI, 0x19).variant
-        self.assertEqual(found.key, "eluktronics/hydroc-16/g1")
+        self.assertEqual(found.key, G1_KEY)
         self.assertIsNotNone(found.refused)
 
     def test_dmi_and_ec_disagreeing(self):
@@ -154,7 +155,7 @@ class G1Agrees(unittest.TestCase):
     """config/ against the G1's frozen register code (tools/diagnostics/hydroc16_g1/g1)."""
 
     def setUp(self):
-        self.v = loader.flatten(_config().variants["eluktronics/hydroc-16/g1"].data)
+        self.v = loader.flatten(_config().variants[G1_KEY].data)
 
     def test_modes_and_fan_curves(self):
         from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode

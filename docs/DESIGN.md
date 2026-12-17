@@ -521,7 +521,8 @@ in `install/systemd/` included. `hardware.py` and `server.py` still hold every
 feature's code; they split into the subpackages once the retired machines' code is gone.
 
 **Which machine it is.** `hydroc/core/machine.py` asks `vendors/` once
-(`loader.detect()`: DMI and the EC project ID against `config/`) and keeps
+(`loader.detect()`: DMI, the CPU and GPU, and the EC project ID against
+`config/`) and keeps
 the machine's class. The engine asks it for capabilities, never for a model
 or a register; the class writes only the registers its data marks `rw`, by
 name. The engine's own `EC` object writes nothing. See

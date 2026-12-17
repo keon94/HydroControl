@@ -12,8 +12,9 @@ from unittest import mock
 
 from vendors import loader
 from vendors.models import Peripherals
+from tests.machines.fake_machine import G2_KEY
 
-G2 = "eluktronics/hydroc-16/g2"
+G2 = G2_KEY
 
 
 def of(key: str = G2) -> Peripherals:

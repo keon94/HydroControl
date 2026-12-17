@@ -16,9 +16,10 @@ What this module does not do: know what any section past the core means.
 The chassis packages in vendors/chassis/ interpret their own sections: each
 has `check(variant, where)` for its rules past the schema, and
 `read_match(chassis)` for what the hardware says about `match.chassis`.
-`identify()` takes the DMI strings and that reader as arguments, so it can
-be tested without hardware; `detect()` (at the end) wires in the real ones
-and builds the machine's class.
+`identify()` takes the DMI strings, that reader and the CPU and GPUs read
+(vendors/silicon.py) as arguments, so it can be tested without hardware;
+`detect()` (at the end) wires in the real ones and builds the machine's
+class.
 
 The rules past the schema:
 
@@ -26,6 +27,10 @@ The rules past the schema:
   integer 16, which JSON Schema skips without checking, and keeps the last of
   two equal keys without a word.
 - A file sits at the path its brand and family name: brands/<brand>/<family>.
+- Variants are a list. Each entry names its model, CPU and GPU makers,
+  and the CPU and GPU models that share its data (model, cpu_vendor,
+  cpu_models, gpu_vendor, gpu_models). No machine fits two: two entries of
+  one model and makers share no CPU model or no GPU model.
 - A register's fields fit in it and don't overlap; `width` comes with
   `endian`; a table (`length`) has no fields; no two registers share a byte.
 - A value selects or reads as one mode only; `mode_cycle` lists modes.
@@ -52,11 +57,14 @@ import importlib.util
 import os
 import pkgutil
 import re
+from dataclasses import replace
 from typing import Callable, Mapping
 
+from vendors import silicon
 from vendors.models import (PARTS, Config, Detected, Firmware, Identity,
                             KeyboardSpec, PanelProfile, Peripherals, RegisterSet,
-                            Resolved, Schemas, Variant, VariantData, VersionRange)
+                            Resolved, Schemas, Silicon, Variant, VariantData,
+                            VersionRange)
 
 CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           "config")
@@ -286,6 +294,22 @@ def load(config_dir: str = CONFIG_DIR) -> Config:
     return Config(variants=variants, chassis=chassis_files, patches_dir=pdir)
 
 
+def _entry_problems(data: dict, *, where: str, chassis: str, variant_schema,
+                    sections: dict) -> list[str]:
+    """One variant entry, checked in order: its schema, each firmware
+    section's, then the rules past the schema, then its patches. Each step
+    runs only on what the one before passed."""
+    found = _schema_problems(variant_schema, data, where)
+    for part in PARTS if not found else ():
+        found += _schema_problems(sections[part], data[part], f"{where}/{part}")
+        found += _range_problems(data[part]["versions"], f"{where}/{part}/versions")
+    if not found:
+        found = _variant_problems(flatten(data), where, chassis)
+    if not found:
+        found = _patch_problems(data, where, sections, chassis)
+    return found
+
+
 def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> list[Variant]:
     rel = os.path.relpath(path, config_dir)
     doc = load_yaml(path)
@@ -321,29 +345,68 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
         for part in PARTS}
     shared = {k: v for k, v in doc.items() if k != "variants"}
     problems += _dock_problems(brand_dir, shared, rel)
+    entries, found = _entries(doc["variants"], rel)
+    problems += found
     out = []
-    for key, data in doc["variants"].items():
-        where = f"{rel}: variants/{key}"
-        found = _schema_problems(variant_schema, data, where)
-        for part in PARTS if not found else ():
-            found += _schema_problems(sections[part], data[part], f"{where}/{part}")
-            found += _range_problems(data[part]["versions"], f"{where}/{part}/versions")
-        if not found:
-            found = _variant_problems(flatten(data), where, chassis)
-        if not found:
-            found = _patch_problems(data, where, sections, chassis)
+    for name, data in entries:
+        found = _entry_problems(data, where=f"{rel}: variants/{name}", chassis=chassis,
+                                variant_schema=variant_schema, sections=sections)
         if found:
             problems += found
             continue
-        out.append(Variant(key=f"{slug(brand)}/{slug(family)}/{key}", path=rel,
-                           brand=brand, family=family, chassis=chassis, data=data,
-                           family_data=shared))
+        prefix = f"{slug(brand)}/{slug(family)}/"
+        out.append(Variant(key=prefix + name, path=rel, brand=brand, family=family,
+                           chassis=chassis, data=data, family_data=shared))
     if problems:
         raise ConfigError(problems)
     return out
 
 
 # -- the machine files in patches/ ---------------------------------------------
+
+IDENTITY = ("model", "cpu_vendor", "cpu_models", "gpu_vendor", "gpu_models")
+
+
+def variant_name(data: Mapping) -> str | None:
+    """An entry's part of the variant key: its model and makers, and the
+    CPU and GPU models it was measured on (the first of each), joined by
+    "-"; None unless it has them all."""
+    model, cpu_vendor, cpu_models, gpu_vendor, gpu_models = (data.get(k) for k in IDENTITY)
+    parts = [model, cpu_vendor, _first(cpu_models), gpu_vendor, _first(gpu_models)]
+    return "-".join(parts) if all(isinstance(p, str) for p in parts) else None
+
+
+def _first(models) -> str | None:
+    return models[0] if isinstance(models, list) and models else None
+
+
+def _entries(raw: list, rel: str) -> tuple[list[tuple[str, dict]], list[str]]:
+    """The family's variants as (name, data), and the problems: an entry
+    without its identity fields, or one a machine could fit as well as an
+    earlier one (same model and makers, a CPU model and a GPU model in
+    common)."""
+    problems, out = [], []
+    for i, data in enumerate(raw):
+        name = variant_name(data)
+        if name is None:
+            problems.append(f"{rel}: variants/{i}: needs all of {', '.join(IDENTITY)}")
+            continue
+        other = next((n for n, d in out if _overlap(d, data)), None)
+        if other is not None:
+            problems.append(f"{rel}: variants/{name}: a machine could fit it and "
+                            f"variants/{other} alike: same model and makers, and a "
+                            f"CPU model and a GPU model in common")
+        else:
+            out.append((name, data))
+    return out, problems
+
+
+def _overlap(a: Mapping, b: Mapping) -> bool:
+    """Whether one machine could be both entries, by their identity fields."""
+    return (all(a[k] == b[k] for k in ("model", "cpu_vendor", "gpu_vendor"))
+            and bool(set(a["cpu_models"]) & set(b["cpu_models"]))
+            and bool(set(a["gpu_models"]) & set(b["gpu_models"])))
+
 
 def driver_file_name(key: str) -> tuple[str, str]:
     """patches/brands/<brand>/<family>-<variant>.h, as (brand, file name)."""
@@ -356,14 +419,11 @@ def _driver_files(variants: dict[str, Variant], chassis_files: dict,
     """Find each variant's machine file, and have its chassis check it.
 
     A variant without one relies on the stock driver. A file is a problem
-    when it names no variant, its chassis declares no driver, or its
-    chassis package finds fault with it."""
+    when it names no variant, its chassis declares no
+    driver, or its chassis package finds fault with it."""
     problems = []
     out = dict(variants)
-    expected = {}
-    for key, v in variants.items():
-        brand, name = driver_file_name(key)
-        expected[(brand, name)] = key
+    expected = {driver_file_name(key): key for key in variants}
     bdir = os.path.join(pdir, "brands")
     for brand in sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []:
         for name in sorted(os.listdir(os.path.join(bdir, brand))):
@@ -374,27 +434,29 @@ def _driver_files(variants: dict[str, Variant], chassis_files: dict,
                 problems.append(f"{rel}: names no variant in config/ "
                                 f"(patches/brands/<brand>/<family>-<variant>.h)")
                 continue
-            v = variants[key]
-            driver = chassis_files[v.chassis].get("driver")
-            if driver is None:
-                problems.append(f"{rel}: chassis {v.chassis!r} declares no driver")
-                continue
-            pkg = importlib.import_module(f"vendors.chassis.{v.chassis}.driver")
-            try:
-                with open(path, encoding="utf-8") as fh:
-                    machine = pkg.parse(fh.read())
-            except (OSError, UnicodeDecodeError, ValueError) as e:
-                problems.append(f"{rel}: {e}")
-                continue
-            sets = [RegisterSet("", v.data["ec"].get("registers", {}))]
-            for i, patch in enumerate(v.data.get("patches", {}).get("ec", [])):
-                sets.append(RegisterSet(f"patches/ec/{i} applied: ",
-                                        merge(v.data["ec"], patch).get("registers", {})))
-            problems += pkg.problems(machine, driver, flatten(v.data), sets, rel)
-            out[key] = Variant(v.key, v.path, v.brand, v.family, v.chassis, v.data,
-                               driver_file=path, driver_flags=machine.flags,
-                               family_data=v.family_data)
+            out[key], found = _with_driver(variants[key], path, rel, chassis_files)
+            problems += found
     return out, problems
+
+
+def _with_driver(v: Variant, path: str, rel: str,
+                 chassis_files: dict) -> tuple[Variant, list[str]]:
+    """`v` with the machine file at `path`, and what its chassis finds wrong."""
+    driver = chassis_files[v.chassis].get("driver")
+    if driver is None:
+        return v, [f"{rel}: chassis {v.chassis!r} declares no driver"]
+    pkg = importlib.import_module(f"vendors.chassis.{v.chassis}.driver")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            machine = pkg.parse(fh.read())
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        return v, [f"{rel}: {e}"]
+    sets = [RegisterSet("", v.data["ec"].get("registers", {}))]
+    for i, patch in enumerate(v.data.get("patches", {}).get("ec", [])):
+        sets.append(RegisterSet(f"patches/ec/{i} applied: ",
+                                merge(v.data["ec"], patch).get("registers", {})))
+    problems = pkg.problems(machine, driver, flatten(v.data), sets, rel)
+    return replace(v, driver_file=path, driver_flags=machine.flags), problems
 
 
 # -- the rules past the schema -------------------------------------------------
@@ -607,18 +669,29 @@ def dmi_fields(config: Config) -> list[str]:
     return sorted(fields | set(FIRMWARE_FIELDS))
 
 
-def dmi_candidates(config: Config, dmi: Mapping[str, str]) -> list[Variant]:
-    """The variants whose DMI strings all match. DMI alone never identifies
-    a machine (a firmware flash can blank it); this is for what must decide
-    before the chassis can be read, such as the installer."""
+def dmi_matches(config: Config, dmi: Mapping[str, str]) -> list[Variant]:
+    """The variants whose DMI strings all match."""
     return [v for v in config.variants.values()
             if all(dmi.get(f, "").strip() in accepted
                    for f, accepted in v.data["match"]["dmi"].items())]
 
 
+def candidates(config: Config, dmi: Mapping[str, str],
+               hardware: Silicon | None = None) -> list[Variant]:
+    """The variants whose DMI strings all match and whose CPU and GPU fit
+    `hardware` (vendors.silicon.read(); None, not checked). This
+    never identifies a machine alone (a firmware flash can blank DMI); it
+    is for what must decide before the chassis can be read, such as the
+    installer."""
+    found = dmi_matches(config, dmi)
+    return found if hardware is None else [v for v in found if silicon.fits(hardware, v.data)]
+
+
 def identify(config: Config, dmi: Mapping[str, str],
-             read_chassis: Callable[[str], Mapping[str, object] | None]) -> Identity:
-    """Exactly one variant whose DMI strings and chassis readings all match.
+             read_chassis: Callable[[str], Mapping[str, object] | None],
+             hardware: Silicon | None = None) -> Identity:
+    """Exactly one variant whose DMI strings, CPU and GPU, and chassis
+    readings all match. `hardware`: see candidates().
 
     `dmi` maps DMI field names to their contents. `read_chassis(name)` returns
     what that chassis's transport reads for `match.chassis` (on Uniwill,
@@ -626,12 +699,19 @@ def identify(config: Config, dmi: Mapping[str, str],
     chassis with a DMI candidate, once each. A chassis that can't be read
     matches nothing: DMI strings alone can be blanked by a firmware flash.
     """
-    candidates = dmi_candidates(config, dmi)
-    if not candidates:
+    by_dmi = dmi_matches(config, dmi)
+    if not by_dmi:
         return Identity(None, "no variant's DMI strings match this machine")
+    found = candidates(config, dmi, hardware)
+    if not found:
+        gpus = "; ".join(f"{g.vendor} {g.name}".strip() for g in hardware.gpus)
+        return Identity(None, f"DMI says {', '.join(v.name for v in by_dmi)}, but "
+                              f"none of those has this machine's CPU and GPU "
+                              f"(CPU: {hardware.cpu_name or hardware.cpu_vendor or '?'}; "
+                              f"GPUs: {gpus or 'none seen'})")
 
     readings: dict[str, Mapping | None] = {}
-    for v in candidates:
+    for v in found:
         if v.chassis not in readings:
             try:
                 readings[v.chassis] = read_chassis(v.chassis)
@@ -643,8 +723,8 @@ def identify(config: Config, dmi: Mapping[str, str],
         want = v.data["match"].get("chassis", {})
         return got is not None and all(got.get(k) == val for k, val in want.items())
 
-    matched = [v for v in candidates if chassis_ok(v)]
-    names = ", ".join(v.name for v in candidates)
+    matched = [v for v in found if chassis_ok(v)]
+    names = ", ".join(v.name for v in found)
     if len(matched) == 1:
         return Identity(matched[0], f"DMI and {matched[0].chassis} chassis readings")
     if not matched:
@@ -708,6 +788,12 @@ DMI = "/sys/class/dmi/id"
 FIRMWARE_FIELDS = ("ec_firmware_release", "bios_version")
 
 
+def read_hardware(root: str = "/") -> Silicon:
+    """The running machine's CPU and GPUs (vendors/silicon.py), for
+    candidates() and identify()."""
+    return silicon.read(root)
+
+
 def read_dmi(fields, dmi_dir: str = DMI) -> dict[str, str]:
     """The first line of each DMI field; a missing field is left out."""
     out = {}
@@ -759,7 +845,7 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
 
     `classes` replaces the @variant registry (and the import of vendors/
     that fills it), for tests with their own config/. `sys_root` is where
-    the driver adapter finds sys/."""
+    the driver adapter, and the CPU and GPU makers, are read under."""
     from vendors import protocols
     try:
         config = load(config_dir)
@@ -777,7 +863,8 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
                         "\n".join(problems), checked=False)
 
     dmi = read_dmi(dmi_fields(config), dmi_dir)
-    ident = identify(config, dmi, read_chassis or _read_chassis(config))
+    ident = identify(config, dmi, read_chassis or _read_chassis(config),
+                     read_hardware(sys_root))
     v = ident.variant
     if v is None:
         return Detected(None, None, ident.why, checked=ident.checked)

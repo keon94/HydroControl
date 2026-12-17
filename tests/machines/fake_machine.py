@@ -46,7 +46,9 @@ import tempfile
 from unittest import mock
 
 from vendors.compat import override
+from vendors import silicon
 from vendors.generic import ryzen_smu
+from vendors.models import Gpu, Silicon
 
 ACPI_CALL = "/proc/acpi/call"
 DMI = "/sys/class/dmi/id"
@@ -69,6 +71,13 @@ G2_DRIVER = {
     "hwmon/hwmon2/name": "nvme",
 }
 OEM_GUID = "9f33f85c-13ca-4fd1-9c4a-96217722c593"
+
+G2_KEY = "eluktronics/hydroc-16/g2-amd-ryzen_9955hx3d-nvidia-rtx_5090"
+G1_KEY = "eluktronics/hydroc-16/g1-intel-i9_14900hx-nvidia-rtx_4090"
+# What vendors.silicon.read() finds on the G2 measured here.
+G2_SILICON = Silicon(cpu_vendor="amd", cpu_name="AMD Ryzen 9 9955HX3D 16-Core Processor",
+                     gpus=(Gpu("nvidia", "GB203M / GN22 [GeForce RTX 5090 Max-Q / Mobile]"),
+                           Gpu("amd", "Granite Ridge [Radeon 610M]")))
 
 G2_DMI = {
     "sys_vendor": "Eluktronics Inc.",
@@ -143,13 +152,15 @@ class FakeMachine:
     def __init__(self, regs: dict[int, int] | None = None,
                  dmi: dict[str, str] | None = None,
                  gpu_mode: int = 0x00, follows: bool = True, driver: bool = False,
-                 smu: bool = True, smu_codename: int = 23):
+                 smu: bool = True, smu_codename: int = 23,
+                 hardware: Silicon = G2_SILICON):
         self.regs = {0x0740: 0x1A,          # project ID: G2
                      0x0741: 0x01,          # manual control, set by the driver
                      0x0751: 0x30,          # Beast
                      0x07E8: 0x18}
         self.regs.update(regs or {})
         self.dmi = dict(G2_DMI if dmi is None else dmi)
+        self.hardware = hardware
         self.follows = follows
         self.ec_writes: list[tuple[int, int]] = []
         self.uefi_writes: list[str] = []
@@ -350,6 +361,9 @@ class FakeMachine:
                                   lambda smu, *a, _fn=fn: _fn(smu, *a))
             p.start()
             self._patches.append(p)
+        p = mock.patch.object(silicon, "read", lambda root="/": self.hardware)
+        p.start()
+        self._patches.append(p)
         p = mock.patch.object(os, "geteuid", return_value=0)
         p.start()
         self._patches.append(p)
