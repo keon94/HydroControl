@@ -349,6 +349,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   transition:background .3s}
 @keyframes vizPop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .viz-pop{animation:vizPop .3s var(--ease)}
+/* What's being read or written: still, not pulsing (see test_ui_motion). */
+.busy{color:var(--color-accent)}
 .chart{width:100%;height:280px;display:block;overflow:visible}
 .curvechart{width:100%;aspect-ratio:520/210;height:auto;display:block;
   overflow:visible;touch-action:none}
@@ -702,12 +704,26 @@ async function refreshState(){
   // throws here blanks the WHOLE app, not just the fan page. A presets map
   // without 'balanced' used to do exactly that.
   const pw=await api('/api/power');if(pw)S.power=pw;
-  const f=await api('/api/fan');
-  if(f){const fp=f.presets||{},fb=fp[Object.keys(fp)[0]]||{};
-    S.fan=Object.assign(S.fan||{},f,
-      {cpu:(S.fanDirty&&S.fan?S.fan.cpu:f.cpu)||fb.cpu||null,
-       gpu:(S.fanDirty&&S.fan?S.fan.gpu:f.gpu)||fb.gpu||null});}
+  await loadFan();
   if(S.section==='lpp'&&!S.lpp.present)S.section='overview';
+  render();
+}
+// The fan curves. The server never waits on the machine for them: while it
+// reads or writes them it says so (busy), and the curves drawn here stay
+// as they are -- an edit, or the ones this window is writing.
+async function loadFan(){
+  const f=await api('/api/fan');if(!f)return;
+  const fp=f.presets||{},fb=fp[Object.keys(fp)[0]]||{};
+  const mine=S.fan&&(S.fanDirty||S.fanWriting||f.busy==='writing');
+  S.fan=Object.assign(S.fan||{},f,
+    {cpu:(mine?S.fan.cpu:f.cpu)||fb.cpu||null,
+     gpu:(mine?S.fan.gpu:f.gpu)||fb.gpu||null});
+}
+// A fan apply: the profile clicked shows as chosen at once, and a refresh
+// landing mid-write keeps the curves being written on the page.
+async function applyFans(settings){
+  S.fanWriting=true;
+  try{await applySettings(settings);}finally{S.fanWriting=false;}
   render();
 }
 async function poll(){
@@ -718,6 +734,11 @@ async function poll(){
     if(t.preset_seq!==undefined){
       if(S.presetSeq!==undefined&&t.preset_seq!==S.presetSeq)refreshState();
       S.presetSeq=t.preset_seq;}
+    // The fan curves were read or written: only they are fetched again.
+    if(t.fan_seq!==undefined){
+      if(S.fanSeq!==undefined&&t.fan_seq!==S.fanSeq)
+        loadFan().then(()=>{if(S.section==='fans')render();});
+      S.fanSeq=t.fan_seq;}
     // The dock connected or left: the settings in force follow it.
     if(t.cooling!==undefined){
       if(S.coolSeen!==undefined&&t.cooling!==S.coolSeen)refreshState();
@@ -1210,15 +1231,22 @@ function fanBoostCard(){
           : 'Needs one of the machine\'s modes in force.'}</div></div></div>
     <div class="lbl" id="fanboostmsg"></div></div>`;
 }
+// What the fan curves are waiting on, in words, or '' when nothing.
+function fanBusy(){
+  if(S.fanWriting||(S.fan&&S.fan.busy==='writing'))return 'writing to the fans…';
+  return S.fan&&S.fan.busy==='reading'?'reading the curves…':'';
+}
 function vFans(){
   if(!S.fan)return fanBoostCard()+`<div class="card">reading fan state…</div>`;
   if(!S.fan.supported)return fanBoostCard()+`<div class="card"><div class="kick">Fan control</div>
     <div class="lbl">The fans follow the machine's own curves. ${esc(S.fan.why||'')}</div></div>`;
   const manual=!S.fan.system,floor=S.fan.min_duty||25,profs=S.fan.profiles||[];
-  // The one in force, while nothing is being edited; else the one loaded.
-  const on=S.fanDirty?null:S.fan.active_profile;
+  // The one being written, else the one in force while nothing is being
+  // edited; else the one loaded.
+  const on=S.fanWriting?S.fanSel:S.fanDirty?null:S.fan.active_profile;
   const sel=profs.find(p=>p.name===(on||S.fanSel))||null;
-  if(manual&&!(S.fan.cpu&&S.fan.gpu))
+  const busy=fanBusy(), reading=!S.fanWriting&&S.fan.busy==='reading';
+  if(manual&&!reading&&!(S.fan.cpu&&S.fan.gpu))
     return fanBoostCard()+`<div class="card"><div class="kick">Fan control</div>
       <div class="lbl">Custom curves are on but none could be read. Switch to System
       and back.</div></div>`;
@@ -1235,7 +1263,7 @@ function vFans(){
   </div>
   ${profs.length?`<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">Fan profiles</div>
-      <span class="kv">${manual?(on?esc(on):S.fanDirty?'edited':'your own curve'):'system'}</span></div>
+      <span class="kv${busy?' busy':''}">${busy||(manual?(on?esc(on):S.fanDirty?'edited':'your own curve'):'system')}</span></div>
     <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">${profs.map(p=>
       `<button data-v="${esc(p.name)}" aria-pressed="${manual&&on===p.name}">${esc(p.builtin?cap1(p.name):p.name)}</button>`).join('')}</div>
     <div class="lbl" style="margin-top:var(--space-2)">Picking one puts its curves in force${manual?'':
@@ -1250,7 +1278,12 @@ function vFans(){
     </div>`:''}
     <div class="lbl" id="fanmsg"></div>
   </div>`:''}
-  ${manual?`
+  ${manual&&reading?`
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">CPU and GPU fans</div>
+    <div class="lbl busy">Reading the curves in force from the machine. They'll show here in a
+      moment; the rest of the app works meanwhile.</div>
+  </div>`:manual?`
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU fan</div><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
     ${curveChart('cpu')}
@@ -1264,8 +1297,9 @@ function vFans(){
     ${hystField('fan-gpu',fanHyst('gpu'),1,15)}
   </div>
   <div class="card" style="margin-top:var(--space-4)">
-    <button class="btn" id="fanapply"${S.fanDirty?'':' disabled'}>Apply curve</button>
-    <span class="lbl" style="margin-left:12px">${S.fanDirty?'unsaved changes':'no changes'}</span>
+    <button class="btn" id="fanapply"${S.fanDirty&&!busy?'':' disabled'}>Apply curve</button>
+    <span class="lbl${busy?' busy':''}" style="margin-left:12px">${busy?busy+' — this takes a few seconds'
+      :S.fanDirty?'unsaved changes':'no changes'}</span>
   </div>`:''}`;
 }
 
@@ -1299,8 +1333,9 @@ function bindFans(){
       const p=(S.fan.presets||{})[Object.keys(S.fan.presets||{})[0]]||{};
       const cpu=S.fan.cpu||p.cpu,gpu=S.fan.gpu||p.gpu;
       if(!cpu||!gpu){S.applyResult={failed:[{setting:'fan curves',error:'no curve to start from'}]};render();return;}
-      applySettings({fan_curve_system:false,fan_curve_cpu:cpu,fan_curve_gpu:gpu});
-    }else{applySettings({fan_curve_system:true});}
+      Object.assign(S.fan,{system:false,cpu,gpu});
+      applyFans({fan_curve_system:false,fan_curve_cpu:cpu,fan_curve_gpu:gpu});
+    }else{S.fan.system=true;applyFans({fan_curve_system:true});}
     S.fanDirty=false;};
   const fmsg=(t,bad)=>{const el=$('#fanmsg');if(el){el.textContent=t;
     el.style.color=bad?'var(--color-danger)':'var(--color-accent)';}};
@@ -1310,8 +1345,8 @@ function bindFans(){
   if(prof)prof.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
     const p=(S.fan.profiles||[]).find(x=>x.name===b.dataset.v);if(!p)return;
     S.fan.cpu=p.curves.cpu.map(q=>q.slice());S.fan.gpu=p.curves.gpu.map(q=>q.slice());
-    S.fanSel=p.name;S.fanDirty=false;
-    applySettings({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
+    S.fanSel=p.name;S.fanDirty=false;S.fan.system=false;
+    applyFans({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
   const fname=$('#fanname');
   if(fname){
     fname.oninput=()=>{S.fanName=fname.value;};
@@ -1333,8 +1368,8 @@ function bindFans(){
       fmsg(`deleted ${name} — the curves in force stay until you change them`);}
     else fmsg('failed: '+((d&&d.error)||'no response'),true);};
   const ap=$('#fanapply');
-  if(ap)ap.onclick=()=>{S.fanDirty=false;
-    applySettings({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
+  if(ap)ap.onclick=()=>{S.fanDirty=false;S.fanSel=null;
+    applyFans({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
 
   ['cpu','gpu'].forEach(fan=>{
     bindCurve('fan-'+fan,{spec:()=>fanSpec(fan),

@@ -54,13 +54,17 @@ def status(m: MachineProtocol | None, profile: dict) -> dict:
     return out
 
 
-def fan_status(m: MachineProtocol | None, profile: dict, state: dict) -> dict:
+def fan_status(m: MachineProtocol | None, profile: dict, state: dict, *,
+               busy: str | None = None) -> dict:
     """GET /api/fan: the curves' limits and presets, whether they're the
     system's, the curves in force (else the saved ones, to edit), the named
-    profiles (the machine's and the user's) and which of them is in force."""
+    profiles (the machine's and the user's) and which of them is in force.
+    `busy`: the curves are being read or written (FanState.phase), so
+    which profile is in force isn't known yet."""
     g = GROUPS[2]
     spec, why = fan_spec(m)
     out = {"supported": spec is not None, "why": why, "system": is_system(g, profile),
+           "busy": busy,
            "fans": [], "presets": {}, "min_duty": None, "max_temp_c": None,
            "min_points": None, "max_points": None, "note": ""}
     if spec is None:
@@ -73,7 +77,7 @@ def fan_status(m: MachineProtocol | None, profile: dict, state: dict) -> dict:
         key = f"fan_curve_{f}"
         out[f] = state.get(key) or profile.get(key)
     out["profiles"] = fans.profiles(spec, profile)
-    out["active_profile"] = (None if out["system"] else
+    out["active_profile"] = (None if out["system"] or busy else
                              fans.active(spec, profile, {f: out[f] for f in spec.fans}))
     return out
 

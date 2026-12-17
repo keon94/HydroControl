@@ -24,11 +24,14 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 
 from hydroc.core import machine
 from hydroc.core.models import Change, Group
 from hydroc.gpu import mode as gpumode
 from hydroc.performance import fans
+from hydroc.performance.fanstate import FanState
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
 # What a native mode takes over where a machine's custom profile is the
@@ -193,21 +196,26 @@ def driver_bound() -> bool:
 
 def _apply_groups(m: MachineProtocol, desired: dict, actual: dict,
                  previous: dict | None, stale: bool,
-                 dry_run: bool) -> list[Change]:
+                 dry_run: bool, *,
+                 fan_guard: Callable[[], AbstractContextManager] = nullcontext
+                 ) -> list[Change]:
     """Write what fan boost and the GROUPS ask of `m`, after the mode.
     `stale`: the mode was just written, so `actual` may no longer hold.
 
     Fan boost first: on some machines it lives in the mode's own register,
     and writing that can make the firmware put back what the groups below
     set, as a mode change does. For the same reason anything written after
-    a boost change or a release is written whatever `actual` says."""
+    a boost change or a release is written whatever `actual` says.
+    `fan_guard`: what the fan curves' writes and release run inside."""
     out: list[Change] = []
+    fan_keys = (GROUPS[2].switch, *GROUPS[2].keys)
 
     def write(key, fn, *args, was=None):
         ch = Change(key, actual.get(key) if was is None else was, desired.get(key))
         if not dry_run:
             try:
-                fn(*args)
+                with fan_guard() if key in fan_keys else nullcontext():
+                    fn(*args)
             except (MachineError, Unsupported, RuntimeError, OSError,
                     ValueError) as e:
                 ch.ok, ch.error = False, str(e)
@@ -283,6 +291,7 @@ class Hardware:
     def __init__(self):
         self._energy = None          # (microjoules, monotonic seconds)
         self._coulomb = None         # running charge integral, see _coulomb_step
+        self.fan_state = FanState()  # whether the fan curves can be read now
 
     # -- availability ------------------------------------------------------
 
@@ -463,11 +472,12 @@ class Hardware:
             state.update(self._read_groups(m))
         return state
 
-    @staticmethod
-    def _read_groups(m: MachineProtocol) -> dict:
+    def _read_groups(self, m: MachineProtocol) -> dict:
         """Fan boost and what the GROUPS hold now. A value that can't be
         read back (CPU limits on a machine whose SMU won't say) is absent,
-        not None: None means "the firmware's own"."""
+        not None: None means "the firmware's own". So are the fan curves
+        while they're being read or written (self.fan_state): nothing waits
+        on that, and an absent key is neither drift nor in force."""
         out: dict = {}
         if m.supports("fan_boost"):
             try:
@@ -485,7 +495,7 @@ class Hardware:
                 out["gpu_ctgp_offset"] = m.current_gpu_power()
             except _READ_ERRORS:
                 pass
-        if m.supports("fan_curve"):
+        if m.supports("fan_curve") and self.fan_state.readable():
             try:
                 cur = m.current_fan_curves()
                 for fan in m.fan_curves().fans:
@@ -585,7 +595,8 @@ class Hardware:
         #     it (the firmware sets its own limits with the mode), so after
         #     one the user's values are written again whatever was read.
         changes.extend(_apply_groups(m, desired, actual, previous,
-                                     mode_written, dry_run))
+                                     mode_written, dry_run,
+                                     fan_guard=self.fan_state.writing))
 
         # 1. Battery.
         if differs(CHARGE_MODE_KEY) and m.supports("charge_modes"):

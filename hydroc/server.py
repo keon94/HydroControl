@@ -909,11 +909,13 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/logs/stream":
             return self._log_stream()
         if route == "/api/telemetry":
-            # With the count of presets put in force and the cooling, so
-            # an open window sees a button press or the dock connecting
+            # With the count of presets put in force, the fan curves'
+            # changes and the cooling, so an open window sees a button
+            # press, the curves read or written, or the dock connecting
             # within a second rather than at its next full refresh.
             return self._json({**(_telemetry.get() or {}),
                                "preset_seq": _preset_seq[0],
+                               "fan_seq": _hw.fan_state.seq,
                                "cooling": cooling_now()})
         if route == "/api/rgb/status":
             kb_ok, kb_why = rgb.keyboard_available()
@@ -975,7 +977,8 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/fan":
             # The curves' shape and limits are the machine's class's.
             return self._json(power.fan_status(machine.get(), load_profile()[0],
-                                               _hw.read_state()))
+                                               _hw.read_state(),
+                                               busy=_hw.fan_state.phase))
         if route == "/api/power":
             return self._json(power.status(machine.get(), load_profile()[0]))
 
@@ -1428,11 +1431,22 @@ def _subscribe() -> None:
     events.hub.on_start(lambda: follow_cooling(None, cooling_now()))
 
 
+def _watch_fan_curves() -> None:
+    """Read the machine's fan curves on the hub's worker at start and on
+    waking, ahead of the saved settings being put back. No request waits on
+    that read: until it's done the curves are "reading"
+    (hydroc.performance.fanstate)."""
+    m = machine.get()
+    if m is not None and m.supports("fan_curve"):
+        _hw.fan_state.watch(events.hub, m.current_fan_curves)
+
+
 def add_services(services: Services) -> None:
     """Everything this process runs, in the order it starts. What
     subscribes to the events hub comes before it, so it's subscribed
     when the hub first reads."""
     services.add(
+        Simple("fan-curves", _watch_fan_curves),
         ApplyService(events.hub, _apply_saved),
         Simple("tokens", _tokens.start, _tokens.stop),
         Simple("profile-button", _button.start, _button.stop),

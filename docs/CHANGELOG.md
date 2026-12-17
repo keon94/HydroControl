@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The Fans page no longer waits on the machine
+
+- The server reads the fan curves in the background when it starts and
+  after sleep, and keeps them. After that, opening the Fans page costs five
+  EC reads instead of about a hundred. Other pages never wait on the curves.
+- While the curves are being read or written, the Fans page says so, and
+  the rest of the app keeps working. A profile you click shows as chosen at
+  once. Writing the curves still takes a few seconds: that is the measured
+  write protocol, one verified byte at a time.
+
 ### The G2's CPU and GPU fan curves
 
 - **Fans → Custom now works on the G2.** The CPU and GPU fans each follow
