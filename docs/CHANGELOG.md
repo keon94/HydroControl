@@ -29,6 +29,11 @@
   brick: Plasma, refreshing a menu, sets only the properties it is sent,
   and an entry enabled again was sent without `enabled` (true being the
   default). It's always sent now.
+- Set preset then opened no submenu: Plasma makes an entry's submenu only
+  when it first sees the entry's id, and Set preset kept its id from when
+  the service was down and it had nothing under it. A menu whose shape
+  changes now comes under ids never used before, so Plasma makes every
+  entry, and its submenu, afresh.
 
 ### The battery between the EC's reports
 

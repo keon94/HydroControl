@@ -187,6 +187,33 @@ class DBusMenuLayout(unittest.TestCase):
         preset = next(props for _i, props, _k in kids if props.get("label") == "Set preset")
         self.assertIs(preset["enabled"], True)
 
+    def test_a_reshaped_menu_comes_under_ids_never_used(self):
+        """Plasma makes an entry's submenu once, when it first sees its id,
+        and never adds one to an entry it has: Set preset, first shown with
+        the service down (no presets under it), stayed without one. So a
+        menu whose shape changed comes under new ids, and Plasma makes
+        every entry afresh."""
+        from ui.tray.dbusmenu import DBusMenu
+        menu = DBusMenu(mock.Mock(), "/MenuBar")
+        menu.set(view.menu(None, catalog=CATALOG, chosen=[], act=ACT))
+        before = set(menu._items)
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
+        self.assertEqual(before & set(menu._items), {0})
+        kids = [k.unpack() for k in menu.layout(0, 1)[2]]
+        preset = next(props for _i, props, _k in kids if props.get("label") == "Set preset")
+        self.assertEqual(preset["children-display"], "submenu")
+
+    def test_an_id_no_longer_there_has_nothing_under_it(self):
+        """Not the whole menu, which a panel asking for an old submenu
+        would show inside it."""
+        from ui.tray.dbusmenu import DBusMenu
+        menu = DBusMenu(mock.Mock(), "/MenuBar")
+        menu.set(view.menu(None, catalog=CATALOG, chosen=[], act=ACT))
+        gone = max(menu._items)
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
+        revision, (parent, props, kids) = menu._answer("GetLayout", (gone, 1, [])).unpack()
+        self.assertEqual((parent, props, kids), (gone, {}, []))
+
 
 if __name__ == "__main__":
     unittest.main()

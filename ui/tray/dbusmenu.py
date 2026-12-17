@@ -94,13 +94,13 @@ def variant(value) -> GLib.Variant:
     return GLib.Variant("s", str(value))
 
 
-def number(root: MenuItem) -> dict[int, tuple[MenuItem, list[int]]]:
-    """Each entry by its id, depth-first from the root's 0, with its
-    children's ids."""
+def number(root: MenuItem, base: int = 1) -> dict[int, tuple[MenuItem, list[int]]]:
+    """Each entry by its id, with its children's ids: the root 0, the rest
+    depth-first from `base`."""
     out: dict[int, tuple[MenuItem, list[int]]] = {}
 
     def visit(item: MenuItem) -> int:
-        me = len(out)
+        me = base + len(out) - 1 if out else 0
         out[me] = (item, [])
         out[me][1].extend(visit(c) for c in item.children)
         return me
@@ -146,6 +146,7 @@ class DBusMenu:
         self._bus, self._path = bus, path
         self._about_to_show = about_to_show
         self._items = number(MenuItem(children=()))
+        self._base = 1                         # the first id of this numbering
         self._revision = 0
         info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
         self._reg = bus.register_object(path, info, self._call, self._get, None)
@@ -154,8 +155,12 @@ class DBusMenu:
         """Show `root`'s children as the menu, and tell the panel if what it
         shows changed. Only then, and with a rebuild only if its shape did:
         the panel rebuilds the menu each time it's told, and a submenu
-        caught mid-rebuild shows greyed."""
-        items, before = number(root), self._items
+        caught mid-rebuild shows greyed.
+
+        A rebuild numbers the entries from ids never used: Plasma makes an
+        entry's submenu only when it first sees its id, and keeps an entry
+        it has (its kind and submenu as they were) while its id lasts."""
+        items, before = number(root, self._base), self._items
         self._items = items                    # the clicks' callbacks, fresh either way
         now, was = shape(items), shape(before)
         if now == was:
@@ -164,6 +169,8 @@ class DBusMenu:
             self._bus.emit_signal(None, self._path, INTERFACE, "ItemsPropertiesUpdated",
                                   GLib.Variant("(a(ia{sv})a(ias))", changes(was, now)))
             return
+        self._base = max(before) + 1
+        self._items = number(root, self._base)
         self._revision += 1
         self._bus.emit_signal(None, self._path, INTERFACE, "LayoutUpdated",
                               GLib.Variant("(ui)", (self._revision, 0)))
@@ -198,8 +205,9 @@ class DBusMenu:
     def _answer(self, method: str, args: tuple) -> GLib.Variant | None:
         """What each method returns; an unknown id is passed over."""
         if method == "GetLayout":
-            parent = args[0] if args[0] in self._items else 0
-            return GLib.Variant("(u(ia{sv}av))", (self._revision, self.layout(parent, args[1])))
+            gone = (args[0], {}, [])           # renumbered since: nothing under it
+            layout = self.layout(args[0], args[1]) if args[0] in self._items else gone
+            return GLib.Variant("(u(ia{sv}av))", (self._revision, layout))
         if method == "GetGroupProperties":
             ids = args[0] or list(self._items)
             return GLib.Variant("(a(ia{sv}))", ([
