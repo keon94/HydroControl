@@ -609,6 +609,18 @@ changes (`hydroc/security/apitoken.py`). A client that cannot read the token get
 read-only app. `acpi_call` is root-only by nature, which is another reason EC
 access stays in the daemon.
 
+What root runs is root's too. The installer deploys the checkout to
+`/opt/hydrocontrol` (`install/deploy.py`): git's tracked files, copied as root
+0644/0755, no symlinks, staged beside the old copy and swapped in by a rename,
+with a `build.json` stamp since `/opt` has no git to ask. Every unit, the
+launcher and the shell plugins point there. The checkout is read through one
+handle opened from `/` without following a symlink, each file with
+`O_NOFOLLOW`, and a file its owner doesn't own is refused, so the checkout's
+owner can't steer root into copying something else into a world-readable tree;
+git runs as that owner, since a repository's config can name commands. The
+window's Repair goes through pkexec only to a tree that is root's alone
+(`privileged_root()`), which the deployed copy is. From upstream f927ac1.
+
 ---
 
 ## 7. Open questions

@@ -17,6 +17,17 @@ from unittest import mock
 from hydroc.core import version
 
 
+class WhereTest(unittest.TestCase):
+
+    def test_the_stamp_is_read_from_the_top_of_the_tree(self):
+        """Where make-bundle.sh writes it (and the installer's deployed
+        copy). Once hydroc/core/ held this file, two dirnames up was hydroc/,
+        and every bundle reported an unknown build."""
+        self.assertEqual(os.path.dirname(version.STAMP), os.path.realpath(REPO_ROOT))
+        with open(os.path.join(REPO_ROOT, "make-bundle.sh"), encoding="utf-8") as fh:
+            self.assertIn('"$OUT/build.json"', fh.read())
+
+
 class StampTest(unittest.TestCase):
     """A bundle has no git, so the stamp is the only source."""
 

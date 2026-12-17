@@ -99,7 +99,7 @@ class PlatformContractTest(unittest.TestCase):
         """A platform file nobody added to PLATFORMS is never chosen."""
         here = os.path.join(_ROOT, "install")
         common = {"__init__", "__main__", "install", "repair", "platform",
-                  "driver_package", "dkms_prepare", "models"}
+                  "driver_package", "dkms_prepare", "models", "deploy"}
         files = {f[:-3] for f in os.listdir(here) if f.endswith(".py")} - common
         self.assertEqual(files, set(install.PLATFORMS))
 
@@ -376,13 +376,13 @@ class ShellPluginsTest(unittest.TestCase):
         self.dms()
         self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "linked")
         self.assertEqual(os.path.realpath(self.link()),
-                         os.path.realpath(os.path.join(install.PLUGINS, "dms")))
+                         os.path.realpath(os.path.join(install.plugins_dir(), "dms")))
         self.assertTrue(os.path.isfile(os.path.join(self.link(), "plugin.json")))
         self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "present")
 
     def test_the_id_is_the_plugins_own(self):
         import json
-        with open(os.path.join(install.PLUGINS, "dms", "plugin.json")) as fh:
+        with open(os.path.join(install.plugins_dir(), "dms", "plugin.json")) as fh:
             self.assertEqual(json.load(fh)["id"], install.DMS_PLUGIN_ID)
 
     def test_an_older_checkouts_link_is_replaced(self):
@@ -391,7 +391,7 @@ class ShellPluginsTest(unittest.TestCase):
         os.symlink("/old/checkout/dms-plugin/hydrocontrol", self.link())
         self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "linked")
         self.assertEqual(os.path.realpath(self.link()),
-                         os.path.realpath(os.path.join(install.PLUGINS, "dms")))
+                         os.path.realpath(os.path.join(install.plugins_dir(), "dms")))
 
     def test_a_copy_of_the_users_own_is_left_alone(self):
         self.dms()
@@ -411,7 +411,7 @@ class ShellPluginsTest(unittest.TestCase):
             text = fh.read()
         self.assertEqual(text.count("[templates.hydrocontrol]"), 1)
         self.assertIn("[templates.other]\ninput_path = '/x'\n", text)
-        self.assertIn(f"input_path = '{install.PLUGINS}/matugen/hydrocontrol.css'", text)
+        self.assertIn(f"input_path = '{install.plugins_dir()}/matugen/hydrocontrol.css'", text)
         # where the desktop app reads it; matugen wants absolute paths
         self.assertIn(f"output_path = '{self.config}/hydroc/palette.css'", text)
 
@@ -440,6 +440,92 @@ class ShellPluginsTest(unittest.TestCase):
             self.assertIsNone(install.invoking_user())
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertIsNone(install.invoking_user())
+
+
+
+class DeployedCopyTest(unittest.TestCase):
+    """Root runs the copy in /opt (install/deploy.py), never the checkout:
+    a full install deploys first, and every unit, the launcher and the
+    shell plugins point at what it deployed."""
+
+    def setUp(self):
+        p = mock.patch.object(install, "TREE", install.DIR)
+        p.start()
+        self.addCleanup(p.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_the_window_looks_where_it_is_deployed(self):
+        """Read, not imported: the window needs gi, which a test run may lack."""
+        from install import deploy
+        with open(os.path.join(_ROOT, "ui", "app", "desktop.py")) as fh:
+            src = fh.read()
+        self.assertRegex(src, r"(?m)^from install\.deploy import INSTALL_ROOT$")
+        self.assertNotRegex(src, r"(?m)^INSTALL_ROOT\s*=")
+        self.assertEqual(deploy.INSTALL_ROOT, "/opt/hydrocontrol")
+
+    def test_a_full_install_deploys_and_installs_what_it_deployed(self):
+        report = install.deploy.DeployReport(dest="/opt/x", copied=3)
+        with mock.patch.object(install.deploy, "deploy", return_value=report) as d:
+            self.assertEqual(install.deploy_tree(install.DIR, "/opt/x"), "/opt/x")
+        d.assert_called_once_with(install.DIR, "/opt/x")
+        self.assertEqual(install.TREE, "/opt/x")
+        self.assertTrue(install.plugins_dir().startswith("/opt/x/"))
+
+    def test_from_the_copy_itself_nothing_is_copied(self):
+        with mock.patch.object(install.deploy, "deploy") as d:
+            install.deploy_tree(install.DIR, install.DIR)
+        d.assert_not_called()
+        self.assertEqual(install.TREE, install.DIR)
+
+    def test_a_refused_deploy_stops_the_install(self):
+        with mock.patch.object(install.deploy, "deploy",
+                               side_effect=install.deploy.DeployError("no")):
+            with self.assertRaises(Abort):
+                install.deploy_tree(install.DIR, "/opt/x")
+        self.assertEqual(install.TREE, install.DIR, "nothing may point at a failed copy")
+
+    def test_the_units_point_at_the_tree_they_are_rendered_for(self):
+        for name in ("hydroc-server", "hydroc-display"):
+            unit = install.render_unit(name, install.DIR)
+            for key in ("WorkingDirectory", "Environment=PYTHONPATH"):
+                self.assertRegex(unit, rf"(?m)^{key}={re.escape(install.DIR)}$", name)
+            with open(os.path.join(_ROOT, "install", "systemd", f"{name}.service")) as fh:
+                raw = fh.read()
+            for key in ("WorkingDirectory", "Environment=PYTHONPATH"):
+                self.assertRegex(raw, rf"(?m)^{key}=@INSTALL_DIR@$", name)
+
+    def test_the_launcher_doctor_and_menu_entry_use_the_copy(self):
+        src = open(os.path.join(_ROOT, "install", "install.py")).read()
+        self.assertIn("LAUNCHER.format(dir=TREE)", src)
+        self.assertIn('os.path.join(TREE, "ui", "app", "hydrocontrol.desktop")', src)
+        self.assertIn("cwd=TREE", src)
+        self.assertNotIn("format(dir=DIR)", src)
+
+    def test_only_a_full_install_deploys(self):
+        """module and repair run from wherever they are -- Repair runs from
+        the copy -- and check changes nothing."""
+        src = open(os.path.join(_ROOT, "install", "install.py")).read()
+        i = src.index("def main(")
+        body = src[i:]
+        self.assertIn('if args.action == "install":\n            deploy_tree()', body)
+        self.assertLess(body.index("require_root()"), body.index("deploy_tree()"))
+        self.assertLess(body.index("deploy_tree()"), body.index("install_module("))
+        self.assertLess(body.index('if args.action == "check"'), body.index("deploy_tree()"))
+
+    def test_a_drop_in_pointing_elsewhere_is_named(self):
+        d = os.path.join(self.tmp.name, "hydroc-server.service.d")
+        os.makedirs(d)
+        with open(os.path.join(d, "90-hardening.conf"), "w") as fh:
+            fh.write("[Service]\nWorkingDirectory=/opt/hydrocontrol\n"
+                     "Environment=PYTHONPATH=/opt/hydrocontrol\n")
+        with open(os.path.join(d, "50-old.conf"), "w") as fh:
+            fh.write("[Service]\nEnvironment=PYTHONPATH=/home/me/HydroControl\n")
+        with open(os.path.join(d, "10-other.conf"), "w") as fh:
+            fh.write("[Service]\nNice=5\n")
+        self.assertEqual(install.stray_dropins("hydroc-server", self.tmp.name,
+                                               "/opt/hydrocontrol"),
+                         [os.path.join(d, "50-old.conf")])
 
 
 if __name__ == "__main__":

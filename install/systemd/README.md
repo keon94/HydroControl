@@ -28,11 +28,15 @@ matrix, which belongs to the user's session.
 
 ## Install
 
-`sudo make install` renders these (`@INSTALL_DIR@` becomes the checkout):
+`sudo make install` deploys the checkout to `/opt/hydrocontrol` (root-owned;
+`install/deploy.py`) and renders these from there, `@INSTALL_DIR@` becoming
+that copy, never the checkout:
 `hydroc-server` into `/etc/systemd/system`, enabled and restarted;
 `hydroc-display` into `/etc/systemd/user`. It disables and removes the units
 of older installs (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`). Don't copy
-the units by hand: unrendered, they point nowhere.
+the units by hand: unrendered, they point nowhere. A drop-in that sets
+`WorkingDirectory` or `PYTHONPATH` elsewhere overrides the unit, and the
+installer names it.
 
 ## Profile
 

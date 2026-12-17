@@ -5,6 +5,7 @@
 
 install.py   the steps common to every distribution
 repair.py    make repair: fix what doctor finds broken
+deploy.py    the root-owned copy in /opt that the installed system runs
 platform.py  the interface a distribution implements
 arch.py, fedora.py, opensuse.py   the implementations, chosen at run time
 

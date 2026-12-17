@@ -10,6 +10,12 @@ driver lacks (driver_package.py), loads it and acpi_call at boot, the systemd un
 power cycle, the desktop app, and -- where the user's shell has them -- the
 DankMaterialShell plugin and the matugen palette. What a distribution calls things comes
 from its Platform (platform.py), chosen here from /etc/os-release.
+
+Root never runs the checkout. `make install` first copies it to
+/opt/hydrocontrol (deploy.py), owned by root and writable by nobody else, and
+everything it installs runs that copy: whatever can write to a checkout in
+your home could otherwise change what root runs at the next restart. Run it
+again after every `git pull` -- that one command is the update.
 """
 
 from __future__ import annotations
@@ -27,15 +33,19 @@ import sys
 
 from .platform import Abort, Platform, bad, ok, os_release, red, step, warn
 
-# The checkout (or bundle) this package lives in. The units and the launcher
-# point here, and the module sources are copied from here.
+# The checkout (or bundle) this package lives in: what gets deployed, and
+# where the driver's sources are read from (DKMS copies them to /usr/src).
 DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The tree the installed system runs: the deployed copy once deploy_tree()
+# has run (a full install), this one before it (check, module, repair).
+TREE = DIR
 if DIR not in sys.path:
     sys.path.append(DIR)
 
 from hydroc.support import deps, kmod  # noqa: E402
 from hydroc.core import machine  # noqa: E402
 from vendors.models import Variant  # noqa: E402
+from . import deploy  # noqa: E402  (imports hydroc)
 
 # Every platform module install.detect() may choose from.
 PLATFORMS = ("arch", "fedora", "opensuse")
@@ -251,6 +261,32 @@ def require_root() -> None:
         raise Abort("run as root (make install asks for sudo itself)")
 
 
+# ── 2b. the root-owned copy ──────────────────────────────────────────────────
+
+def deploy_tree(src: str = DIR, dest: str = deploy.INSTALL_ROOT) -> str:
+    """Copy `src` to `dest` (deploy.py) and make it what every later step
+    installs. From the copy itself there is nothing to copy: it is used as
+    it is, and an update has to come from a checkout."""
+    global TREE
+    step(f"Deploying to {dest}")
+    if os.path.realpath(src) == os.path.realpath(dest):
+        ok(f"running from the deployed copy in {dest}")
+        warn("  nothing to copy; to update, run make install from your checkout")
+    else:
+        try:
+            r = deploy.deploy(src, dest)
+        except (deploy.DeployError, OSError) as e:
+            raise Abort(f"could not deploy to {dest}: {e}") from None
+        build = ""
+        if r.stamp:
+            build = f", build {r.stamp['commit']}" + (" (dirty)" if r.stamp["dirty"] else "")
+        ok(f"{r.copied} files, root-owned{build} -- root runs this copy, not {src}")
+        for s in r.skipped:
+            warn(f"  skipped {s.path} ({s.why})")
+    TREE = dest
+    return dest
+
+
 # ── 3. kernel module ─────────────────────────────────────────────────────────
 # The stock driver plus this machine's file in patches/, built by DKMS for
 # every kernel (driver_package.py; docs/declarative-vendors.md, "The kernel
@@ -458,9 +494,31 @@ def _load_at_boot() -> None:
 
 # ── 4. systemd units ─────────────────────────────────────────────────────────
 
-def render_unit(name: str) -> str:
-    with open(os.path.join(DIR, "install", "systemd", f"{name}.service")) as fh:
-        return fh.read().replace("@INSTALL_DIR@", DIR)
+def render_unit(name: str, tree: str | None = None) -> str:
+    """A unit from install/systemd/, pointed at `tree` (the deployed copy)."""
+    tree = tree or TREE
+    with open(os.path.join(tree, "install", "systemd", f"{name}.service")) as fh:
+        return fh.read().replace("@INSTALL_DIR@", tree)
+
+
+def stray_dropins(unit: str = "hydroc-server",
+                  systemd: str | None = None, tree: str | None = None) -> list[str]:
+    """Drop-ins that point `unit` at another tree. Before the installer
+    deployed a copy itself, a drop-in repointing the unit was the way to
+    get one; one that agrees is harmless, one that doesn't overrides the
+    unit and puts root back on whatever it names."""
+    tree, systemd = tree or TREE, systemd or SYSTEMD
+    out = []
+    for f in sorted(glob.glob(os.path.join(systemd, f"{unit}.service.d", "*.conf"))):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        if any(re.match(r"\s*(WorkingDirectory=|Environment=.*PYTHONPATH=)", ln)
+               and tree not in ln for ln in lines):
+            out.append(f)
+    return out
 
 
 def has_dock(variant: Variant | None) -> bool:
@@ -497,6 +555,8 @@ def install_units(bleak: bool, dock: bool = False) -> None:
     with open(os.path.join(SYSTEMD, f"{SERVICE}.service"), "w") as fh:
         fh.write(render_unit(SERVICE))
     ok(f"{SERVICE}.service")
+    for f in stray_dropins(SERVICE):
+        warn(f"{f} points {SERVICE} away from {TREE} -- remove it or fix it")
     run(["systemctl", "daemon-reload"])
     run(["systemctl", "enable", f"{SERVICE}.service"])
     # restart, not start: one already running loads the code once and keeps
@@ -529,10 +589,10 @@ def install_desktop(plat: Platform) -> None:
              'gi.require_version("WebKit","6.0")')
     if run(["python3", "-c", probe]).returncode == 0:
         with open("/usr/local/bin/hydrocontrol", "w") as fh:
-            fh.write(LAUNCHER.format(dir=DIR))
+            fh.write(LAUNCHER.format(dir=TREE))
         os.chmod("/usr/local/bin/hydrocontrol", 0o755)
         os.makedirs("/usr/share/applications", exist_ok=True)
-        shutil.copy(os.path.join(DIR, "ui", "app", "hydrocontrol.desktop"),
+        shutil.copy(os.path.join(TREE, "ui", "app", "hydrocontrol.desktop"),
                     "/usr/share/applications/hydrocontrol.desktop")
         os.chmod("/usr/share/applications/hydrocontrol.desktop", 0o644)
         if have("update-desktop-database"):
@@ -557,9 +617,10 @@ def install_desktop(plat: Platform) -> None:
 #
 # Optional, and only for a shell the user already runs: each goes into the
 # config of the user who ran sudo, and is skipped in silence when that shell's
-# config isn't there. Both point into this checkout, like the launcher.
+# config isn't there. Both point into the deployed copy, like the launcher.
 
-PLUGINS = os.path.join(DIR, "ui", "app", "plugins")
+def plugins_dir() -> str:
+    return os.path.join(TREE, "ui", "app", "plugins")
 DMS_PLUGIN_ID = "hydroControl"                   # plugin.json's "id"
 MATUGEN_TABLE = "templates.hydrocontrol"
 
@@ -585,7 +646,7 @@ def link_dms_plugin(config: str, uid: int, gid: int) -> str:
     dms = os.path.join(config, "DankMaterialShell")
     if not os.path.isdir(dms):
         return "absent"
-    target = os.path.join(PLUGINS, "dms")
+    target = os.path.join(plugins_dir(), "dms")
     plugins = os.path.join(dms, "plugins")
     link = os.path.join(plugins, DMS_PLUGIN_ID)
     if os.path.islink(link):
@@ -612,7 +673,7 @@ def register_matugen_template(home: str, uid: int, gid: int) -> str:
     """
     config = os.path.join(home, ".config")
     path = os.path.join(config, "matugen", "config.toml")
-    template = os.path.join(PLUGINS, "matugen", "hydrocontrol.css")
+    template = os.path.join(plugins_dir(), "matugen", "hydrocontrol.css")
     if not os.path.isfile(path):
         if not (have("matugen") or os.path.isdir(os.path.join(config, "DankMaterialShell"))):
             return "absent"
@@ -671,7 +732,7 @@ def doctor() -> int:
     """doctor is the real verdict: it checks what the installer cannot, like
     whether the module actually bound and whether both RGB devices answer."""
     return subprocess.run([sys.executable, "-m", "hydroc.cli", "doctor"],
-                          cwd=DIR).returncode
+                          cwd=TREE).returncode
 
 
 # ── entry ────────────────────────────────────────────────────────────────────
@@ -700,6 +761,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         require_root()
+        if args.action == "install":
+            deploy_tree()
         install_module(rebuild=args.rebuild)
         if args.action == "module":
             step("Module only — done.")
@@ -712,7 +775,7 @@ def main(argv: list[str] | None = None) -> int:
         step("Verifying")
         failed = doctor() != 0
         print(f"\n{'Next:'}\n\n  hydrocontrol            (the app, from your menu)\n"
-              f"  or: cd {DIR} && sudo python3 -m hydroc.server\n"
+              f"  or: cd {TREE} && sudo python3 -m hydroc.server\n"
               "      then open http://127.0.0.1:8781\n")
         if failed:
             warn("install finished, but doctor reported failures -- see above.")

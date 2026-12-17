@@ -31,6 +31,7 @@ import sys
 from vendors.compat import override
 
 from hydroc.security import trust
+from install.deploy import INSTALL_ROOT
 
 # -- WebKit on an NVIDIA-only machine ------------------------------------
 #
@@ -298,10 +299,10 @@ def app_url() -> str:
     return f"{URL}#{'&'.join(frag)}" if frag else URL
 
 
-# Where a root-owned copy is deployed. The launcher runs this window from the
-# checkout, which is fine for the window -- it runs as you -- and not for what
-# pkexec runs as root.
-INSTALL_ROOT = "/opt/hydrocontrol"
+# INSTALL_ROOT: where `make install` deploys the root-owned copy
+# (install/deploy.py). The launcher runs this window from there too; a window
+# started from a checkout runs as you, which is fine for the window and not for
+# what pkexec runs.
 
 
 def privileged_root(here: str | None = None) -> tuple[str | None, str]:
@@ -324,7 +325,7 @@ def privileged_root(here: str | None = None) -> tuple[str | None, str]:
             return root, ""
     return None, (f"Refusing to ask for root: {here} can be changed without root, "
                   f"and no root-owned copy was found at {INSTALL_ROOT}. Run "
-                  f"'make repair' in {here} from a terminal instead.")
+                  f"'make install' in your checkout to deploy one.")
 
 
 def repair_now() -> tuple[bool, str]:

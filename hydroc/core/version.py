@@ -22,7 +22,9 @@ import json
 import os
 import subprocess
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The top of the tree (hydroc/core/version.py, three levels down), where
+# make-bundle.sh and the deployed copy write the stamp.
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STAMP = os.path.join(_ROOT, "build.json")
 
 

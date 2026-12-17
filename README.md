@@ -87,7 +87,7 @@ Boot on, enrol DKMS's signing key once (`make check` prints the command).
 ```bash
 git clone <repo> HydroControl && cd HydroControl
 make check      # verify prerequisites, change nothing
-make install    # build + install (asks for sudo); again after a pull
+make install    # deploy to /opt and install (asks for sudo); again after a pull
 make doctor     # later: check the install and the hardware (asks for sudo)
 make repair     # fix what doctor finds broken
 ```
@@ -95,6 +95,14 @@ make repair     # fix what doctor finds broken
 The logic lives in the `install/` package: `install.py` does what is the same
 everywhere, and one module per distribution (`arch.py`, `fedora.py`,
 `opensuse.py`, implementing `platform.py`) answers what is not.
+
+Root never runs your checkout. `make install` first copies it to
+`/opt/hydrocontrol` -- the files git tracks, owned by root and writable by
+nobody else -- and installs that copy: the service, the launcher and the shell
+plugins all run it. Anything that can write to your home could otherwise change
+what root runs at the next restart. So an update is `git pull && make install`;
+an edit in the checkout does nothing until then. A bundle (`make-bundle.sh`)
+deploys the same way.
 
 When your machine's kernel driver doesn't know the machine yet, the installer
 sets up a DKMS package that, whenever a kernel is installed, fetches the stock
@@ -104,9 +112,9 @@ the driver to load at boot, and installs one systemd service, `hydroc-server`,
 enabled at boot, that re-applies EC settings after every power cycle and resume
 and serves the app.
 
-Running `make install` again (after a `git pull`, say) rebuilds the driver
-only when its package changed, and only for kernels that don't have it yet;
-otherwise it updates the rest and restarts the daemon. `make install
+Running `make install` again (after a `git pull`, say) deploys the new copy,
+rebuilds the driver only when its package changed, and only for kernels that
+don't have it yet, then updates the rest and restarts the daemon. `make install
 REBUILD=1` rebuilds it anyway.
 
 Where your desktop shell has them, it also adds the

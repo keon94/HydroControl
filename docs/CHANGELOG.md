@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Root runs a root-owned copy, in /opt
+
+- **`make install` deploys first.** The checkout's tracked files are copied
+  to `/opt/hydrocontrol`, owned by root, writable by nobody else, and the
+  service, the display unit, the launcher, the menu entry, the shell plugins
+  and doctor all run that copy. Before, root ran the checkout in your home:
+  anything able to write there could change what root ran next. Update with
+  `git pull && sudo make install`. From upstream f927ac1.
+- The copy is staged beside the old one and swapped in by a rename, with a
+  `build.json` so the version shown is the one deployed. Untracked files,
+  symlinks and files you don't own are left out (and listed).
+- The checkout is read through one handle opened without following a
+  symlink, so swapping it mid-deploy changes nothing that is read.
+- **Repair from the app works again**: it runs only from a tree that is
+  root's alone, which the checkout never was.
+- The version shown in a bundle comes from its `build.json` again; it was
+  looked for one directory too deep since the package split.
+- A systemd drop-in pointing `hydroc-server` at another tree is named by
+  the installer.
+
 ### Settings: Show logs
 
 - **Settings** in the nav, with one toggle for now: **Show logs** opens a pane

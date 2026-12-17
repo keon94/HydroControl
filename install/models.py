@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -21,3 +21,20 @@ class Package:
     @staticmethod
     def mode(name: str) -> int:
         return 0o755 if name == "prepare.py" else 0o644
+
+
+@dataclass(frozen=True)
+class Skipped:
+    """A tracked path the deploy left out, and why: a symlink, gone from
+    the working tree, not a regular file."""
+    path: str
+    why: str
+
+
+@dataclass
+class DeployReport:
+    """What a deploy did (install/deploy.py)."""
+    dest: str
+    copied: int = 0
+    skipped: list[Skipped] = field(default_factory=list)
+    stamp: dict | None = None        # build.json as written; None from a bundle
