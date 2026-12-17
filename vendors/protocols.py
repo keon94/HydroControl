@@ -39,7 +39,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, Cooling, CpuPower, FanCurves, FanPoint,
+from vendors.models import (ChargeMode, Cooling, CpuPower, DockStep, FanCurves, FanPoint,
                             FirmwareStatus, GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
                             Toggle, VariantData)
 
@@ -339,6 +339,22 @@ class DockAdapter(ABC):
     def describe(self, frame: bytes) -> str:
         """A frame, for logs."""
         return frame.hex(" ")
+
+    def prime_steps(self) -> tuple[DockStep, ...]:
+        """The fill (priming) routine, which runs coolant through the loop to
+        push air out of it: each frame and how long to hold it. Empty when
+        the dock has none, the default."""
+        return ()
+
+    def prime_end(self) -> bytes:
+        """What ends the fill routine, however it ends: done, cancelled, or
+        the link stopping. Sent before the curves take over again."""
+        return b""
+
+    def flow_of(self, notification: bytes) -> bool | None:
+        """Whether a notification from the dock reports coolant flowing:
+        True, False, or None when it isn't a flow report."""
+        return None
 
 
 class MachineProtocol(_Capabilities):

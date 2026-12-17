@@ -28,6 +28,13 @@ at what that sets, or at what other software tells it. A curve: every
 FOLLOW_SECONDS the hotter of the CPU and GPU is read, and the fan or pump
 is sent what its curve says, when that changes.
 
+The fill routine (DockAdapter.prime_steps), when the dock has one, runs coolant
+through the loop to push air out of it. It runs as a task beside the others,
+and while it does the curves send nothing: when it ends, however it ends, the
+dock leaves fill mode, goes back to what the connect sequence sets, and the
+curves take over again. The dock's flow meter (DockAdapter.flow_of) is read
+from what it sends, and every change goes to the journal.
+
 Protocol credit: LibreLPP (https://github.com/Sebastian-Alexis/LibreLPP, MIT,
 Copyright (c) 2024 sra). See vendors/brands/eluktronics/lpp.py.
 """
@@ -44,6 +51,7 @@ import subprocess
 import threading
 import time
 
+from vendors.models import DockStep
 from vendors.protocols import DockAdapter
 
 from hydroc.core import machine
@@ -93,6 +101,10 @@ class DockLink:
         self.last_notification: str | None = None
         self.notifications: list[dict] = []      # ring buffer, newest last
         self.connected_since: float | None = None
+        self.flow: bool | None = None            # the dock's flow meter, last report
+        self.flow_since: float | None = None
+        self.priming: dict | None = None         # the fill routine, while it runs
+        self._prime_task: asyncio.Task | None = None
         self._load_state()
 
     # -- intent ------------------------------------------------------------
@@ -132,6 +144,7 @@ class DockLink:
         log("disconnected")
         self.connected = False
         self.connected_since = None
+        self.flow = self.flow_since = None
 
     def _on_notify(self, _sender, data: bytearray) -> None:
         """Capture what the dock says, so the channel can be decoded later.
@@ -148,6 +161,13 @@ class DockLink:
         self.notifications.append({"t": round(time.time(), 3),
                                    "hex": frame.hex(" "), "len": len(frame)})
         del self.notifications[:-40]          # keep the last 40
+        flow = self.proto.flow_of(frame)
+        if flow is not None and flow != self.flow:
+            self.flow, self.flow_since = flow, time.time()
+            if self.priming is None:          # the fill routine stops it on purpose
+                log("flow: coolant flowing" if flow else
+                    f"flow: the dock reports NO coolant flow ({frame.hex(' ')}), "
+                    f"pump {self.pump}")
 
     async def send(self, frame: bytes) -> bool:
         """Write one frame. False if the link is down.
@@ -420,7 +440,8 @@ class DockLink:
     async def follow(self, force: bool = False) -> None:
         """Send the fan and the pump what their curves say now, those that
         are curves; only what changed, unless `force`."""
-        if not self.connected or (self.curves.fan is None and self.curves.pump is None):
+        if (not self.connected or self.priming is not None
+                or (self.curves.fan is None and self.curves.pump is None)):
             return
         t = self.read_temp()
         if t is None:
@@ -442,7 +463,7 @@ class DockLink:
         nothing will be watching the temperature: it can't be read, or this
         is stopping. The curve takes over again once it can be followed."""
         off = self.proto.pump_off
-        if off is None or self.pump != off or not self.connected:
+        if off is None or self.pump != off or not self.connected or self.priming is not None:
             return
         if await self.send(self.proto.pump_frame(self.proto.default_pump)):
             log(f"{why}: pump {off} -> {self.proto.default_pump}, not left {off} unwatched")
@@ -469,8 +490,8 @@ class DockLink:
         self._save_state()
         for which in changes:
             self.follower.ref.pop(which, None)
-        if not self.connected:
-            return
+        if not self.connected or self.priming is not None:
+            return                    # in force on the connect, or when the fill ends
         if "fan" in changes and changes["fan"] is None and was.fan is not None:
             if await self.send(self.proto.fan_frame(self.proto.default_fan)):
                 self.fan = self.proto.default_fan
@@ -479,7 +500,65 @@ class DockLink:
                 self.pump = self.proto.default_pump
         await self.follow(force=True)
 
+    # -- the fill routine ------------------------------------------------------
+
+    def start_prime(self) -> str | None:
+        """Start the fill routine, as a task on this loop. None, or why not."""
+        steps = self.proto.prime_steps()
+        if not steps:
+            return "this dock has no fill routine"
+        if not self.connected:
+            return "the dock isn't connected"
+        if self.priming is not None:
+            return "the fill routine is already running"
+        self.priming = {"started": time.time(), "total_s": round(sum(s.hold_s for s in steps), 1)}
+        self._prime_task = asyncio.create_task(self._prime(steps))
+        return None
+
+    async def _prime(self, steps: tuple[DockStep, ...]) -> None:
+        log(f"fill routine: started, {self.priming['total_s']:.0f} s")
+        outcome = "cancelled"
+        try:
+            for step in steps:
+                if not await self.send(step.frame):
+                    outcome = "stopped: the link dropped"
+                    return
+                await asyncio.sleep(step.hold_s)
+            outcome = "done"
+        finally:
+            await self._end_prime()
+            log(f"fill routine: {outcome}")
+
+    async def _end_prime(self) -> None:
+        """Out of fill mode, back to what the connect sequence sets, and the
+        curves in force again."""
+        if self.connected:
+            end = self.proto.prime_end()
+            if end:
+                await self.send(end)
+                await asyncio.sleep(0.1)
+            await self.send(self.proto.pump_frame(self.proto.default_pump))
+            await asyncio.sleep(0.1)
+            await self.send(self.proto.fan_frame(self.proto.default_fan))
+            self.fan, self.pump = self.proto.default_fan, self.proto.default_pump
+        self.priming = None
+        if self.connected:
+            await self.reapply()
+
+    async def cancel_prime(self) -> bool:
+        """Stop the fill routine, if it runs, and wait for it to end."""
+        task = self._prime_task
+        if task is None or task.done():
+            return False
+        task.cancel()
+        await asyncio.wait({task})
+        return True
+
     def status(self) -> dict:
+        priming = None
+        if self.priming is not None:
+            elapsed = min(time.time() - self.priming["started"], self.priming["total_s"])
+            priming = {"elapsed_s": round(elapsed, 1), "total_s": self.priming["total_s"]}
         return {
             "present": self.connected,
             "address": self.address,
@@ -506,6 +585,11 @@ class DockLink:
             "last_error": self.last_error,
             "last_notification": self.last_notification,
             "notifications": self.notifications,
+            # The dock's flow meter: True flowing, False not, None no report yet.
+            "flow": self.flow,
+            "flow_since": self.flow_since,
+            "can_prime": bool(self.proto.prime_steps()),
+            "priming": priming,
             # The transport cannot confirm a write, so these values are what we
             # asked for, not what the dock reports. Say so where the UI can see it.
             "verified": False,
@@ -519,6 +603,7 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
         return {"ok": True, **dock.status()}
 
     if op == "reconnect":
+        await dock.cancel_prime()
         if dock.client is not None:
             try:
                 await dock.client.disconnect()
@@ -536,6 +621,15 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
         except curves.CurveError as e:
             return {"ok": False, "error": str(e), **dock.status()}
         return {"ok": True, **dock.status()}
+
+    if op == "prime":
+        why = dock.start_prime()
+        return {"ok": why is None, **({"error": why} if why else {}), **dock.status()}
+
+    if op == "prime_cancel":
+        stopped = await dock.cancel_prime()
+        return {"ok": stopped, **({} if stopped else {"error": "the fill routine isn't running"}),
+                **dock.status()}
 
     return {"ok": False, "error": f"unknown op {op!r}"}
 
@@ -639,6 +733,10 @@ class DockService(Service):
         finally:
             for task in tasks:
                 task.cancel()
+            try:
+                await dock.cancel_prime()      # out of fill mode, curves back
+            except Exception:                    # noqa: BLE001
+                pass
             # A stopped pump isn't left stopped with nothing watching.
             try:
                 await dock.pump_on_if_off("stopping")

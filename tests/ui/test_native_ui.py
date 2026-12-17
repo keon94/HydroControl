@@ -123,6 +123,16 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertNotIn("/api/lpp/set", self.src)
         self.assertNotIn('id="lppfan"', self.src)        # the fixed slider is gone
 
+    def test_the_dock_has_a_fill_routine_and_shows_its_flow(self):
+        i = self.src.index("function fillCard")
+        body = self.src[i:self.src.index("\n}", i)]
+        self.assertIn("l.can_prime", body)
+        self.assertIn('id="lppfill"', body)
+        self.assertIn('id="lppfillstop"', body)
+        self.assertIn("/api/lpp/prime", self.src)
+        self.assertIn("${fillCard(l)}", self.src)
+        self.assertIn("${flowTag(l)}", self.src)
+
     def test_curves_span_30_to_100_in_whole_degrees(self):
         self.assertIn("TMIN=30,TMAX=100", self.src)
         i = self.src.index("function bindCurve")

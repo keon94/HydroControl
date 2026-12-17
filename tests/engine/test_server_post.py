@@ -64,6 +64,13 @@ class PostRoutesAnswerTest(unittest.TestCase):
         self.assertTrue(body.get("ok"))
         m.assert_called_once_with({"op": "curves", "fan": curve, "pump": None})
 
+    def test_lpp_prime_starts_or_cancels_the_fill_routine(self):
+        with mock.patch.object(server, "lpp_call", return_value={"ok": True}) as m:
+            self.post("/api/lpp/prime", {})
+            self.post("/api/lpp/prime", {"cancel": True})
+        self.assertEqual([c.args[0] for c in m.call_args_list],
+                         [{"op": "prime"}, {"op": "prime_cancel"}])
+
     def test_gpu_set_replies(self):
         with mock.patch.object(server.gpumode, "set_mode",
                                return_value={"ok": True, "message": "written"}) as m:

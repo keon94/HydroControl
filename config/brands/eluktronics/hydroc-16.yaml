@@ -31,8 +31,15 @@ dock:
   # 03 00 00 EF): measured 2026-12-16 by ear, the pump stopped and ran
   # again on the next mode sent (tmp/lpp_pump_off_probe.py). Codes 4-7 and
   # FF, and a 4th byte other than 3C, did nothing audible.
-  # The dock reports the pump's state on RX: FE 31 05 01 EF after it
-  # stopped, FE 31 05 02 EF when it ran again (one of each seen).
+  # The dock's flow meter reports on RX as FE 31 05 <state> EF: 02 is
+  # coolant flowing, anything else is not (01, 03, 04 seen). It read 01
+  # after the pump stopped, 02 when it ran again; on 2026-12-16 it read
+  # 01/03/04 for ~30 s with the pump on low, then the dock shut itself off
+  # (lights flashing: the manual's "Flow State Error"). Documented by
+  # watercooler-manager and Uniwill Control Utility (GPL-3.0, facts only),
+  # as is the pump frame's 4th byte (duty, 60 %) and 5th (voltage: 0 11 V,
+  # 1 12 V, 2 7 V, 3 8 V) -- not measured here, so no `volts:` yet. The
+  # fill routine (vendors/brands/eluktronics/lpp.py) runs at medium's.
   pump_modes:
     - { name: "off", stops: true }   # quoted: bare, YAML reads off as false
     - { name: low,    code: 2 }

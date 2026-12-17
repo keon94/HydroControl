@@ -161,9 +161,23 @@ Frames are 8 bytes, `FE <cmd> … EF`:
 | Command | Frame |
 |---|---|
 | Fan duty | `FE 1B 01 <0–100> 00 00 00 EF` |
-| Pump mode | `FE 1C 01 3C <mode> 00 00 EF` |
-| Init, purpose unknown | `FE 1E 01 00 B8 FF 00 EF` |
+| Pump mode | `FE 1C 01 3C <mode> 00 00 EF` (`3C`: duty, 60 %; mode: the voltage) |
+| Init: the dock's light (R G B `00 B8 FF`, static) | `FE 1E 01 00 B8 FF 00 EF` |
 | Status / keepalive | `FE 33 00 00 00 00 00 EF` |
+| Fill mode on / off | `FE 19 01 04 50 00 00 EF` / `FE 19 00 04 00 00 00 EF` |
+| Flow meter (RX) | `FE 31 05 <state> EF`: `02` flowing, anything else not |
+
+**The fill routine** (the G1 manual's "Liquid Injection Mode"; the G2's
+priming) pushes air out of the loop: fill mode on, fan 50 %, then eight
+cycles of pump stopped 0.5 s, pump at 8 V and **100 %** duty 5.5 s, stopped
+2.5 s, then fill mode off: about 68 s. The dock service runs it as a task; the
+curves send nothing while it does and take over again however it ends. The
+routine, `0x19`, the flow meter and the pump frame's duty and voltage bytes
+(`0` 11 V, `1` 12 V, `2` 7 V, `3` 8 V) are documented by
+[watercooler-manager](https://github.com/tomups/watercooler-manager) and Uniwill
+Control Utility, both GPL-3.0, for the same pump (LCT21001). Only the facts are
+used, none of their code. The voltages are not yet in config/ (`volts:`): not
+measured here.
 
 **The pump codes are not in speed order.** `0` is High, `1` Max, `2` Low, `3` Medium.
 Treating the byte as an ordered scale silently puts the dock in the wrong mode, because
@@ -312,16 +326,21 @@ independent implementation against those facts, not a copy of that code, but the
 knowledge is theirs and this project would not otherwise have had it.
 
 **The RX channel is mixed.** ASCII (`sw` → `"MCU F/W Version: 2.0.0.4"`) is
-interleaved with framed replies (`FE 31 05 02 EF`, opcode `0x31`). The pump-off probe
-reads `FE 31 05 <state> EF` as the pump's state: `01` arrived just after it stopped,
-`02` when it ran again (one of each), and notifications can arrive **fragmented**. Any parser
-must reassemble on `FE`…`EF`. Next: confirm the `0x31` frame against more captured
-notifications, then probe the ASCII console (`?`, `help`) carefully, because it
-drives a pump.
+interleaved with framed replies (`FE 31 05 02 EF`, opcode `0x31`), and notifications
+can arrive **fragmented**. Any parser must reassemble on `FE`…`EF`.
 
-**LPP RGB.** It is unknown whether the dock has addressable lighting at all. The
-only lead is the init frame `FE 1E 01 00 B8 FF 00 EF`, where `00 B8 FF` reads
-like an RGB triple.
+**`0x31` is the flow meter, not the pump's state.** The pump-off probe read `01` just
+after the pump stopped and `02` when it ran again, and took that for on/off. The
+references read the fourth byte as flow: `02` coolant flowing, anything else not. On
+2026-12-16 the dock reported `01`, `03`, `01`, `04` over 30 s with the pump on low
+and nothing sent but fan steps, then shut itself off with its lights flashing: the
+manual's "Flow State Error". The service logs each change of flow to the journal,
+and the UI shows it beside the connection. Still to probe: the ASCII console (`?`,
+`help`), carefully, because it drives a pump.
+
+**LPP RGB.** `0x1E` is the light, per the references: `FE 1E 01 <R> <G> <B> <mode> EF`,
+modes static, breathe, colourful, breathe colour (`00`-`03`). The init frame sets it
+to `00 B8 FF`, static. Nothing here drives it yet.
 
 ---
 

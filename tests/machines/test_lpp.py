@@ -173,5 +173,70 @@ class InitSequenceTest(unittest.TestCase):
         self.assertEqual(d.init_frames()[1][3], d.default_fan)
 
 
+class FillTest(unittest.TestCase):
+    """The maker's fill routine, as two GPL-3.0 tools for the same pump
+    document it: fill mode on, fan 50 %, eight pump pulses, fill mode off."""
+
+    def test_it_starts_by_entering_fill_mode_with_the_fan_at_half(self):
+        steps = dock().prime_steps()
+        self.assertEqual(steps[0].frame, bytes.fromhex("fe19010450" "0000ef"))
+        self.assertEqual(steps[1].frame, dock().fan_frame(50))
+
+    def test_eight_cycles_of_stopped_running_stopped(self):
+        d = dock()
+        cycles = d.prime_steps()[2:]
+        self.assertEqual(len(cycles), 8 * 3)
+        off, run = d.pump_frame("off"), bytes.fromhex("fe1c016403" "0000ef")
+        for i in range(0, len(cycles), 3):
+            self.assertEqual([s.frame for s in cycles[i:i + 3]], [off, run, off])
+            self.assertEqual([s.hold_s for s in cycles[i:i + 3]], [0.5, 5.5, 2.5])
+
+    def test_it_pulses_at_mediums_voltage_and_full_duty(self):
+        run = dock().prime_steps()[3].frame
+        self.assertEqual(run[4], dock().pump_frame("medium")[4])
+        self.assertEqual(run[3], 100)
+
+    def test_it_takes_about_68_seconds(self):
+        self.assertAlmostEqual(sum(s.hold_s for s in dock().prime_steps()), 68.2, places=1)
+
+    def test_the_end_frame_leaves_fill_mode(self):
+        self.assertEqual(dock().prime_end(), bytes.fromhex("fe19000400" "0000ef"))
+
+    def test_describe_names_the_fill_frames(self):
+        d = dock()
+        self.assertEqual(d.describe(d.prime_steps()[0].frame), "fill mode on")
+        self.assertEqual(d.describe(d.prime_end()), "fill mode off")
+        self.assertEqual(d.describe(d.prime_steps()[3].frame), "pump medium at 100%")
+
+    def test_a_table_without_medium_cannot_fill(self):
+        out = lpp.problems({"pump_modes": [{"name": "low", "code": 2}]}, "t")
+        self.assertTrue(any("fill" in p for p in out))
+
+    def test_a_dock_without_a_routine_has_none(self):
+        class Bare(DockAdapter):
+            fan_frame = pump_frame = status_frame = init_frames = lambda *a: b""
+        self.assertEqual(Bare().prime_steps(), ())
+        self.assertIsNone(Bare().flow_of(bytes.fromhex("fe310502ef")))
+
+
+class FlowTest(unittest.TestCase):
+
+    def test_state_02_is_coolant_flowing(self):
+        self.assertIs(dock().flow_of(bytes.fromhex("fe310502ef")), True)
+
+    def test_any_other_state_is_not(self):
+        for state in ("01", "03", "04"):
+            self.assertIs(dock().flow_of(bytes.fromhex(f"fe3105{state}ef")), False)
+
+    def test_the_padded_eight_byte_shape_and_the_query_reply_count(self):
+        self.assertIs(dock().flow_of(bytes.fromhex("fe32050200" "0000ef")), True)
+
+    def test_anything_else_is_not_a_flow_report(self):
+        d = dock()
+        for n in (b"MCU F/W Version: 2.0.0.4", bytes.fromhex("fe330000ef"),
+                  bytes.fromhex("fe3105"), b""):
+            self.assertIsNone(d.flow_of(n))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -681,10 +681,40 @@ async function poll(){
 // a render (which would end a drag).
 async function paintLpp(){
   const l=await api('/api/lpp');if(!l||S.section!=='lpp')return;
+  const was=S.lpp||{};
   S.lpp={...S.lpp,...l};
+  // The fill routine started or ended, or the flow meter changed outside it:
+  // a render, which those rarely do.
+  if(!!was.priming!==!!l.priming||(!l.priming&&was.flow!==l.flow)){render();return;}
   const set=(k,v)=>document.querySelectorAll(`[data-lpp="${k}"]`).forEach(e=>e.textContent=v);
   set('fan',l.fan!=null?l.fan+' %':'—');set('pump',l.pump?pumpName(l.pump):'—');
   const t=lppHot();set('temp',t==null?'—':Math.round(t)+' °C');
+  if(l.priming)set('fill',`${Math.round(l.priming.elapsed_s)} / ${Math.round(l.priming.total_s)} s`);
+}
+// The dock's flow meter, as it last reported: nothing before its first report.
+function flowTag(l){
+  if(!l.present||l.priming||l.flow==null)return '';
+  if(l.flow)return ' · <span class="tag tag-accent">coolant flowing</span>';
+  const stopped=l.pump_off&&l.pump===l.pump_off;
+  return ` · <span class="tag tag-warn">${stopped?'no flow (pump off)':'no coolant flow'}</span>`;
+}
+// The dock's fill routine: the pump pulses to push air out of the loop.
+function fillCard(l){
+  if(!l.can_prime)return '';
+  const p=l.priming, total=Math.round((p&&p.total_s)||68);
+  const dry=l.flow===false&&!(l.pump_off&&l.pump===l.pump_off);
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div><div class="card-title" style="font-size:14px">Fill &amp; bleed air</div>
+      <div class="lbl">Runs the dock's fill routine: the pump pulses at full duty for about ${total} s,
+        the fan at 50 %, to push the air out of the loop. Use it after filling the reservoir or
+        reconnecting the hoses, or when the dock reports no flow. The curves take over again
+        when it ends.</div></div>
+      ${p?'<button class="btn btn-secondary" id="lppfillstop">Cancel</button>'
+         :`<button class="btn" id="lppfill"${l.present?'':' disabled'}>Start filling</button>`}</div>
+    ${p?`<div class="lbl">Filling… <span class="kv" data-lpp="fill">${Math.round(p.elapsed_s)} / ${total} s</span></div>`:''}
+    ${!p&&dry?'<div class="drift">The dock reports no coolant flow. Check the reservoir and the hoses, then fill.</div>':''}
+    <div class="lbl" id="lppmsg-fill"></div>
+  </div>`;
 }
 async function applySettings(settings,persist=true){
   S.applyResult={pending:true};render();
@@ -1830,13 +1860,13 @@ function vLpp(){
   return `<div class="card">
     <div class="row"><div><div class="card-title" style="font-size:14px">LPP cooling dock</div>
       <div class="lbl">External liquid cooler over Bluetooth LE — not the laptop's EC.
-        ${up?`Connected to <span class="kv">${esc(l.address||'?')}</span>${l.uptime?` · up ${Math.round(l.uptime)}s`:''}`
+        ${up?`Connected to <span class="kv">${esc(l.address||'?')}</span>${l.uptime?` · up ${Math.round(l.uptime)}s`:''}${flowTag(l)}`
             :'<span class="tag tag-warn">not connected</span>'}</div></div>
       <button class="btn" id="lppre">Reconnect</button></div>
     ${!up&&l.last_error?`<div class="drift">${esc(l.last_error)}</div>`:''}
     ${l.temp_error&&(l.fan_curve||l.pump_curve)?`<div class="drift">${esc(l.temp_error)}</div>`:''}
   </div>
-  ${lppCard('fan')}${lppCard('pump')}
+  ${lppCard('fan')}${lppCard('pump')}${fillCard(l)}
   <div class="card" style="margin-top:var(--space-4)">
     <div class="lbl">The dock never confirms a write: what's shown is what was <em>sent</em>.
       Curves are kept, and put back each time the dock connects. The temperature is read
@@ -2539,6 +2569,17 @@ function bind(){
     const un=$('#lppundo-'+dev);
     if(un)un.onclick=()=>{S.lppDraft[dev]=null;render();};
   });
+  const fill=async(cancel)=>{
+    msg('#lppmsg-fill',cancel?'stopping…':'starting…');
+    const d=await api('/api/lpp/prime',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(cancel?{cancel:true}:{})});
+    if(d)S.lpp={...S.lpp,...d};
+    render();
+    msg('#lppmsg-fill',d&&d.ok?(cancel?'stopped: the curves are back':'filling')
+      :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
+  };
+  const fs=$('#lppfill');if(fs)fs.onclick=()=>fill(false);
+  const fx=$('#lppfillstop');if(fx)fx.onclick=()=>fill(true);
   const lr=$('#lppre');
   if(lr)lr.onclick=async()=>{msg('#lppmsg','scanning for the dock…');
     const d=await api('/api/lpp/reconnect',{method:'POST'});

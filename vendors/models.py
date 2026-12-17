@@ -258,6 +258,14 @@ class Cooling:
 
 
 @dataclass(frozen=True)
+class DockStep:
+    """One step of a routine a dock runs: send `frame`, then wait `hold_s`
+    seconds before the next."""
+    frame: bytes
+    hold_s: float
+
+
+@dataclass(frozen=True)
 class GpuMode:
     id: str                          # igpu, dgpu or dynamic
     label: str

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Cooling dock: fill & bleed air, and its flow meter
+
+- **Fill & bleed air** on the dock's page runs the dock's fill routine:
+  the pump pulses at full duty for about a minute, the fan at 50 %, to push
+  the air out of the loop. Cancel stops it; either way the dock leaves fill
+  mode and the curves take over again. `POST /api/lpp/prime`.
+- **The dock's flow meter is read.** `FE 31 05 <state> EF` is coolant
+  flow (`02` flowing), not the pump's state as config/ had it. The page
+  shows it, and each change goes to the journal. A dock that reports no
+  flow for long shuts itself off: fill it.
+
 ### One service
 
 - **`hydroc-server` is the one service, enabled at boot.** It applies the

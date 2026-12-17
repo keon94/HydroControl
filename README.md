@@ -507,8 +507,17 @@ BLE connection at every boot, and which one wins is a coin toss.
 
 The dock forgets its settings when it loses power, the same way the EC does, so
 HydroControl saves what you set and re-sends it on every reconnect. Bluetooth
-writes here are unacknowledged, so the values shown are what was *sent* — the
-dock reports nothing back that we know how to read yet.
+writes here are unacknowledged, so the values shown are what was *sent*. What
+the dock does report is its flow meter: the page shows "coolant flowing" or
+"no coolant flow", and each change goes to the journal
+(`journalctl -u hydroc-server | grep flow`).
+
+**Fill & bleed air.** After filling the reservoir or reconnecting the hoses, or
+when the dock reports no flow, press **Start filling** on the dock's page. The
+pump pulses at full duty for about a minute, with the fan at 50 %, to push the
+air out of the loop, then your curves take over again. If the dock keeps
+reporting no flow, check the reservoir and the hoses: it shuts itself off
+(lights flashing) when the flow stays down.
 
 Not finding the dock? It must be powered on and in range. To target it by
 address instead of by name:
@@ -538,7 +547,9 @@ The LPP Bluetooth protocol was established by
 [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP) (MIT, Copyright (c)
 2024 sra). Our implementation is written against those protocol facts rather
 than copied from that code, but the knowledge is theirs — see
-[DESIGN.md](docs/DESIGN.md) §3.5.
+[DESIGN.md](docs/DESIGN.md) §3.5. The fill routine and the flow meter are
+documented by [watercooler-manager](https://github.com/tomups/watercooler-manager)
+and Uniwill Control Utility (both GPL-3.0); only those facts are used, no code.
 
 Hardware details throughout — register addresses, packet layouts, bit
 assignments — are facts about the machine and carry no licence. Where they came

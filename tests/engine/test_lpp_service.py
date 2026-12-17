@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from vendors.models import Cooling, Reading
+from vendors.models import Cooling, DockStep, Reading
 from vendors.protocols import DockAdapter
 
 from hydroc.lpp import service as daemon
@@ -253,6 +253,132 @@ class DispatchTest(Base):
     def test_nothing_to_set(self):
         out = self.go(daemon.dispatch(self.link(), {"op": "curves"}))
         self.assertFalse(out["ok"])
+
+
+class FillDock(StubDock):
+    def prime_steps(self):
+        return (DockStep(b"fill on", 0.1), DockStep(b"pulse", 5.5), DockStep(b"rest", 2.5))
+
+    def prime_end(self):
+        return b"fill off"
+
+    def flow_of(self, n):
+        return {b"flowing": True, b"dry": False}.get(bytes(n))
+
+
+class FillTest(Base):
+    """The fill routine runs as a task; the curves stay quiet while it does,
+    and take over again however it ends."""
+
+    def link(self, saved=None):
+        d = super().link(saved)
+        d.proto = FillDock()
+        return d
+
+    def test_it_runs_then_leaves_fill_mode_and_the_curves_take_over(self):
+        d = self.link({"fan_curve": FAN})
+
+        async def run():
+            self.assertIsNone(d.start_prime())
+            self.assertIsNotNone(d.status()["priming"])
+            await d._prime_task
+        self.go(run())
+        self.assertEqual(d.sent, ["fill on", "pulse", "rest", "fill off",
+                                  "pump medium", "fan 60", "fan 35"])   # 45 °C on the curve
+        self.assertIsNone(d.priming)
+
+    def test_the_system_s_dock_is_left_at_the_connect_defaults(self):
+        d = self.link()
+
+        async def run():
+            d.start_prime()
+            await d._prime_task
+        self.go(run())
+        self.assertEqual(d.sent[-2:], ["pump medium", "fan 60"])
+        self.assertEqual((d.fan, d.pump), (60, "medium"))
+
+    def test_cancelled_it_still_leaves_fill_mode(self):
+        d = self.link()
+        gate, holding = asyncio.Event(), asyncio.Event()
+
+        async def hold(_s):                       # the first hold never ends
+            holding.set()
+            await gate.wait()
+
+        async def run():
+            with mock.patch.object(daemon.asyncio, "sleep", hold):
+                d.start_prime()
+                await holding.wait()              # it sent the first frame
+            self.assertTrue(await d.cancel_prime())
+        self.go(run())
+        self.assertEqual(d.sent[0], "fill on")
+        self.assertIn("fill off", d.sent)
+        self.assertNotIn("pulse", d.sent)
+        self.assertIsNone(d.priming)
+
+    def test_the_curves_send_nothing_while_it_runs(self):
+        d = self.link({"fan_curve": FAN})
+        d.priming = {"started": 0, "total_s": 8.1}
+        self.go(d.follow(force=True))
+        self.go(d.set_curves({"pump": PUMP}))
+        self.assertEqual(d.sent, [])
+        self.assertIsNotNone(d.curves.pump)       # kept, for when it ends
+
+    def test_a_dropped_link_ends_it(self):
+        d = self.link()
+        sent = d.send
+
+        async def drop(frame):
+            await sent(frame)
+            d.connected = False
+            return False
+        d.send = drop
+
+        async def run():
+            d.start_prime()
+            await d._prime_task
+        self.go(run())
+        self.assertEqual(d.sent, ["fill on"])
+        self.assertIsNone(d.priming)
+
+    def test_refused_while_disconnected_running_or_without_a_routine(self):
+        d = self.link()
+        d.connected = False
+        self.assertIn("connected", d.start_prime())
+        d.connected = True
+        d.priming = {"started": 0, "total_s": 1}
+        self.assertIn("already", d.start_prime())
+        plain = super().link()
+        self.assertIn("no fill routine", plain.start_prime())
+        self.assertFalse(plain.status()["can_prime"])
+
+    def test_dispatch_starts_and_cancels(self):
+        d = self.link()
+
+        async def run():
+            out = await daemon.dispatch(d, {"op": "prime"})
+            self.assertTrue(out["ok"], out)
+            self.assertTrue(out["can_prime"])
+            self.assertEqual(out["priming"]["total_s"], 8.1)
+            await d._prime_task
+            out = await daemon.dispatch(d, {"op": "prime_cancel"})
+            self.assertFalse(out["ok"])
+        self.go(run())
+
+    def test_the_flow_meter_is_read_from_what_the_dock_sends(self):
+        d = self.link()
+        msgs = []
+        with mock.patch.object(daemon, "log", msgs.append):
+            d._on_notify(None, bytearray(b"flowing"))
+            d._on_notify(None, bytearray(b"flowing"))
+            d._on_notify(None, bytearray(b"MCU F/W"))
+            self.assertIs(d.status()["flow"], True)
+            d._on_notify(None, bytearray(b"dry"))
+        self.assertIs(d.flow, False)
+        self.assertEqual(len(msgs), 2)            # each change once
+        self.assertIn("NO coolant flow", msgs[1])
+        d._on_disconnect(None)
+        self.assertIsNone(d.flow)
 
 
 class DockServiceTest(Base):
