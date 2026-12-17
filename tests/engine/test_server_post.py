@@ -9,20 +9,19 @@ sat on "writing firmware..." with no error and no timeout. Nothing was written,
 which is the only reason it was harmless.
 
 No unit test on set_mode() could have caught it, because the handler never got
-as far as calling set_mode. So these drive the real Handler over a real socket
+as far as calling set_mode. So these drive the real app over a real socket
 and assert only that a reply arrives.
 """
 
 import json
-import threading
 import unittest
 import urllib.error
 import urllib.request
-from tests.engine.test_gate import open_gate
-from http.server import ThreadingHTTPServer
 from unittest import mock
 
-from hydroc import server
+from hydroc.security import apitoken
+from hydroc.server.routes import performance
+from tests.engine.daemon_stub import make_daemon, serve
 
 TIMEOUT = 5          # generous; the bug hung forever, it does not hang briefly
 
@@ -30,26 +29,21 @@ TIMEOUT = 5          # generous; the bug hung forever, it does not hang briefly
 class PostRoutesAnswerTest(unittest.TestCase):
 
     def setUp(self):
-        open_gate(self)
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        self.srv.daemon_threads = True
-        self.port = self.srv.server_address[1]
-        self.thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
-        self.thread.start()
-        self.addCleanup(self.srv.shutdown)
-        self.addCleanup(self.srv.server_close)
+        self.d = make_daemon()
+        self.port = serve(self, self.d)
 
     def post(self, route, payload):
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}{route}",
             data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json", server.apitoken.HEADER: server._tokens.token},
+            headers={"Content-Type": "application/json",
+                     apitoken.HEADER: self.d.tokens.token},
             method="POST")
         def decode(raw):
             try:
                 return json.loads(raw or b"{}")
             except ValueError:
-                return {}                              # 404 is served as HTML
+                return {}
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 return r.status, decode(r.read())
@@ -60,27 +54,27 @@ class PostRoutesAnswerTest(unittest.TestCase):
         """A null is the system's and must reach the sidecar as one, not be
         dropped as "nothing given"."""
         curve = {"points": [[30, 40]], "hysteresis_c": 3}
-        with mock.patch.object(server, "lpp_call", return_value={"ok": True}) as m:
+        with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:
             status, body = self.post("/api/lpp/curves", {"fan": curve, "pump": None, "x": 1})
         self.assertEqual(status, 200)
         self.assertTrue(body.get("ok"))
         m.assert_called_once_with({"op": "curves", "fan": curve, "pump": None})
 
     def test_lpp_prime_starts_or_cancels_the_fill_routine(self):
-        with mock.patch.object(server, "lpp_call", return_value={"ok": True}) as m:
+        with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:
             self.post("/api/lpp/prime", {})
             self.post("/api/lpp/prime", {"cancel": True})
         self.assertEqual([c.args[0] for c in m.call_args_list],
                          [{"op": "prime"}, {"op": "prime_cancel"}])
 
     def test_lpp_light_goes_to_the_dock_service_as_given(self):
-        with mock.patch.object(server, "lpp_call", return_value={"ok": True}) as m:
+        with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:
             status, _ = self.post("/api/lpp/light", {"effect": "breathe", "color": "#00B8FF", "x": 1})
         self.assertEqual(status, 200)
         m.assert_called_once_with({"op": "light", "effect": "breathe", "color": "#00B8FF"})
 
     def test_gpu_set_replies(self):
-        with mock.patch.object(server.gpumode, "set_mode",
+        with mock.patch.object(performance.gpumode, "set_mode",
                                return_value={"ok": True, "message": "written"}) as m:
             status, body = self.post("/api/gpu/set",
                                      {"mode": "dynamic", "confirm": True})
@@ -90,28 +84,29 @@ class PostRoutesAnswerTest(unittest.TestCase):
 
     def test_gpu_set_passes_the_body_through(self):
         """The payload must survive -- a hang was not the only way to lose it."""
-        with mock.patch.object(server.gpumode, "set_mode",
+        with mock.patch.object(performance.gpumode, "set_mode",
                                return_value={"ok": True}) as m:
             self.post("/api/gpu/set", {"mode": "igpu", "confirm": True})
         m.assert_called_once_with("igpu", confirm=True, acknowledge_risks=False)
 
     def test_gpu_set_without_confirm_is_refused_not_hung(self):
-        with mock.patch.object(server.gpumode, "set_mode",
-                               side_effect=server.gpumode.GpuModeError("needs confirm")):
+        with mock.patch.object(performance.gpumode, "set_mode",
+                               side_effect=performance.gpumode.GpuModeError("needs confirm")):
             status, body = self.post("/api/gpu/set", {"mode": "igpu"})
         self.assertEqual(status, 400)
         self.assertIn("confirm", body.get("error", ""))
 
     def test_firmware_error_is_reported_not_hung(self):
-        with mock.patch.object(server.gpumode, "set_mode",
+        with mock.patch.object(performance.gpumode, "set_mode",
                                side_effect=OSError("EIO")):
             status, body = self.post("/api/gpu/set", {"mode": "igpu", "confirm": True})
         self.assertEqual(status, 500)
         self.assertIn("firmware write failed", body.get("error", ""))
 
     def test_unknown_post_route_replies(self):
+        """No route: the page's mount answers, and it takes only GETs."""
         status, _ = self.post("/api/nonesuch", {})
-        self.assertEqual(status, 404)
+        self.assertEqual(status, 405)
 
 
 if __name__ == "__main__":

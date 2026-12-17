@@ -101,7 +101,7 @@ sometimes" bug.
 ```
 hydroc/            the engine: knows no machine, asks vendors/ for capabilities
   cli.py           doctor / status / apply
-  server.py        loopback HTTP API, and serves ui/web
+  server/          loopback HTTP API (FastAPI), and serves ui/web
   core/            which machine this is, the settings surface (hardware.py)
   performance/     the firmware's own modes, presets, the profile button
   fans/            fan curves: checks, profiles per cooling, the service for them

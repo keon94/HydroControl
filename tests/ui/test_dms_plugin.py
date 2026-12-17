@@ -2,7 +2,7 @@
 """The DMS plugin stays in step with the daemon it is a client of.
 
 It is QML, so nothing here runs it. What can drift silently is the contract:
-a route renamed in server.py, a token header renamed in apitoken.py, or a
+a route renamed in hydroc/server/routes/, a token header renamed in apitoken.py, or a
 manifest pointing at a file that moved. Any of those leaves the flyout loading
 cleanly and doing nothing.
 """
@@ -52,13 +52,15 @@ class DaemonContractTest(unittest.TestCase):
 
     def setUp(self):
         self.qml = _read(_PLUGIN, "HydroWidget.qml")
-        server = _read(_ROOT, "hydroc", "server.py")
-        self.routes = set(re.findall(r'route == "(/api/[^"]+)"', server))
+        from hydroc.server.routes import ROUTERS
+        self.routes = [r for router in ROUTERS for r in router.routes]
 
     def test_every_endpoint_it_calls_exists(self):
         called = set(re.findall(r'"(/api/[a-z/-]+)"', self.qml))
         self.assertTrue(called)
-        self.assertEqual(called - self.routes, set())
+        missing = {p for p in called
+                   if not any(r.path_regex.match(p) for r in self.routes)}
+        self.assertEqual(missing, set())
 
     def test_it_sends_the_header_the_daemon_checks(self):
         self.assertIn(f'"{apitoken.HEADER}"', self.qml)

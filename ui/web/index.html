@@ -676,8 +676,10 @@ const TOKEN=(()=>{
 })();
 async function api(path,opts){
   try{
+    // Every body is JSON, and said to be: the daemon refuses one that isn't.
     if(opts&&opts.method&&opts.method!=='GET')
-      opts={...opts,headers:{...(opts.headers||{}),'X-HydroControl-Token':TOKEN}};
+      opts={...opts,headers:{'Content-Type':'application/json',...(opts.headers||{}),
+                             'X-HydroControl-Token':TOKEN}};
     const r=await fetch(path,opts),j=await r.json();
     if(r.status===403&&j&&j.token===false&&!S.readOnly){S.readOnly=true;render();}
     return j;

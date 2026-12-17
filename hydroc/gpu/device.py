@@ -66,3 +66,28 @@ def rtx_state(dgpu: str | None) -> str | None:
     """'suspended' | 'active' | ... from runtime PM. Reading it never wakes
     the GPU -- unlike nvidia-smi, which is a client and would."""
     return _read(os.path.join(dgpu, "power", "runtime_status")) if dgpu else None
+
+
+class RtxWatch:
+    """How long the discrete GPU has been awake, as far as anyone has
+    looked: read when asked, since runtime PM announces nothing."""
+
+    def __init__(self, dgpu: str | None) -> None:
+        self._dgpu = dgpu
+        self.awake_since: float | None = None
+
+    def status(self) -> dict:
+        """Present or not, its runtime PM state, how long it's been awake,
+        and, while it is, the processes holding it open."""
+        import time
+        state = rtx_state(self._dgpu)
+        if state == "active":
+            self.awake_since = self.awake_since or time.time()
+        else:
+            self.awake_since = None
+        out = {"present": self._dgpu is not None, "state": state,
+               "awake_s": (round(time.time() - self.awake_since)
+                           if self.awake_since else None)}
+        if state == "active":
+            out["holders"] = dgpu_holders(self._dgpu)    # a /proc walk: only then
+        return out

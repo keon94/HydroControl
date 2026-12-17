@@ -31,7 +31,7 @@ PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 # What install.py may find missing. Keys, not package names: each Platform
 # maps them to its own names.
 NEEDS = ("headers", "gcc", "make", "dkms", "patch", "python", "pipx",
-         "gtk4", "webkit", "gobject")
+         "gtk4", "webkit", "gobject", "fastapi", "uvicorn")
 
 ACPI_CALL_GIT = "https://github.com/nix-community/acpi_call.git"
 
@@ -135,7 +135,7 @@ class Platform:
             "python": "python3", "pipx": "pipx", "gtk4": "GTK 4",
             "webkit": "WebKitGTK 6.0", "gobject": "PyGObject",
             "pyyaml": "PyYAML", "jsonschema": "jsonschema (4.18 or later)",
-            "natsort": "natsort",
+            "natsort": "natsort", "fastapi": "FastAPI", "uvicorn": "uvicorn",
         }[need]
 
     def install_command(self, packages: list[str]) -> str | None:

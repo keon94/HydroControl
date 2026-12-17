@@ -23,6 +23,7 @@ class Fedora(Platform):
         "gtk4": "gtk4", "webkit": "webkitgtk6.0", "gobject": "python3-gobject",
         "pyyaml": "python3-pyyaml", "jsonschema": "python3-jsonschema",
         "natsort": "python3-natsort",
+        "fastapi": "python3-fastapi", "uvicorn": "python3-uvicorn",
     }
 
     @override

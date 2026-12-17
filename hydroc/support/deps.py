@@ -40,6 +40,18 @@ _SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 DEPS: dict[str, Dep] = {
+    "server": Dep(
+        label="FastAPI and uvicorn (the daemon's HTTP server)",
+        probe=("import fastapi, uvicorn, sys;"
+               "sys.stdout.write(f'fastapi {fastapi.__version__}, "
+               "uvicorn {uvicorn.__version__}')"),
+        remedy=("The daemon can't start without them. Install them for ROOT,\n"
+                "from the distribution's packages:\n"
+                "  sudo dnf install python3-fastapi python3-uvicorn      (Fedora)\n"
+                "  sudo pacman -S python-fastapi python-uvicorn          (Arch)\n"
+                "  sudo zypper install python3-fastapi python3-uvicorn   (openSUSE)"),
+        optional=False,
+    ),
     "bleak": Dep(
         label="bleak (LPP cooling dock)",
         probe=("import bleak, sys;"

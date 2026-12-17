@@ -26,6 +26,7 @@ class Arch(Platform):
         "gtk4": "gtk4", "webkit": "webkitgtk-6.0", "gobject": "python-gobject",
         "pyyaml": "python-yaml", "jsonschema": "python-jsonschema",
         "natsort": "python-natsort",
+        "fastapi": "python-fastapi", "uvicorn": "python-uvicorn",
     }
 
     @override

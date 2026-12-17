@@ -13,35 +13,34 @@ do not send one, and an attacker who can already run curl here does not need
 the daemon.
 """
 
+import http.client
 import json
-import threading
+import os
+import tempfile
 import unittest
 import urllib.error
 import urllib.request
-from tests.engine.test_gate import open_gate
-from http.server import ThreadingHTTPServer
 from unittest import mock
 
-from hydroc import server
+from hydroc.security import apitoken
+from hydroc.server import guard
+from hydroc.server.consts_server import PORT
+from hydroc.server.routes import performance
+from tests.engine.daemon_stub import make_daemon, serve
 
 
 class OriginTest(unittest.TestCase):
 
     def setUp(self):
-        open_gate(self)
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        self.srv.daemon_threads = True
-        self.port = self.srv.server_address[1]
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.srv.shutdown)
-        self.addCleanup(self.srv.server_close)
+        self.d = make_daemon()
+        self.port = serve(self, self.d)
 
-    def post(self, route, payload, headers=None):
+    def post(self, route, payload, headers=None, data=None):
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}{route}",
-            data=json.dumps(payload).encode(),
+            data=json.dumps(payload).encode() if data is None else data,
             headers={"Content-Type": "application/json",
-                     server.apitoken.HEADER: server._tokens.token, **(headers or {})},
+                     apitoken.HEADER: self.d.tokens.token, **(headers or {})},
             method="POST")
         try:
             with urllib.request.urlopen(req, timeout=5) as r:
@@ -53,7 +52,7 @@ class OriginTest(unittest.TestCase):
                 return e.code, {}
 
     def test_a_foreign_origin_is_refused(self):
-        with mock.patch.object(server.gpumode, "set_mode") as m:
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
             status, body = self.post("/api/gpu/set",
                                      {"mode": "igpu", "confirm": True},
                                      {"Origin": "https://evil.example"})
@@ -64,13 +63,13 @@ class OriginTest(unittest.TestCase):
     def test_the_firmware_write_never_runs_on_a_refused_request(self):
         """The assertion that matters: refusal happens before routing, so no
         handler sees the payload."""
-        with mock.patch.object(server.gpumode, "set_mode") as m:
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
             self.post("/api/gpu/set", {"mode": "igpu", "confirm": True},
                       {"Origin": "http://127.0.0.1:1"})
         m.assert_not_called()
 
     def test_our_own_origin_is_accepted(self):
-        with mock.patch.object(server.gpumode, "set_mode",
+        with mock.patch.object(performance.gpumode, "set_mode",
                                return_value={"ok": True}) as m:
             status, _ = self.post("/api/gpu/set",
                                   {"mode": "igpu", "confirm": True},
@@ -79,7 +78,7 @@ class OriginTest(unittest.TestCase):
         m.assert_called_once()
 
     def test_no_origin_is_accepted_so_curl_keeps_working(self):
-        with mock.patch.object(server.gpumode, "set_mode",
+        with mock.patch.object(performance.gpumode, "set_mode",
                                return_value={"ok": True}) as m:
             status, _ = self.post("/api/gpu/set",
                                   {"mode": "igpu", "confirm": True})
@@ -89,7 +88,7 @@ class OriginTest(unittest.TestCase):
     def test_a_rebinding_host_is_refused(self):
         """A name that resolves to 127.0.0.1 still arrives with its own Host,
         which is what makes this worth checking separately from Origin."""
-        with mock.patch.object(server.gpumode, "set_mode") as m:
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
             status, body = self.post("/api/gpu/set",
                                      {"mode": "igpu", "confirm": True},
                                      {"Host": "attacker.example"})
@@ -98,33 +97,75 @@ class OriginTest(unittest.TestCase):
         m.assert_not_called()
 
     def test_the_check_follows_the_port_actually_bound(self):
-        """Deriving it from the module's PORT constant refuses every request
-        on any other port, which is every test and any alternate binding."""
-        self.assertNotEqual(self.port, server.PORT)
-        hosts, origins = server.Handler._allowed(
-            mock.Mock(server=mock.Mock(server_address=("127.0.0.1", self.port))))
+        """Deriving it from the PORT constant refuses every request on any
+        other port, which is every test and any alternate binding."""
+        self.assertNotEqual(self.port, PORT)
+        hosts, origins = guard.allowed(self.port)
         self.assertIn(f"127.0.0.1:{self.port}", hosts)
         self.assertIn(f"http://127.0.0.1:{self.port}", origins)
+        with mock.patch.object(performance.gpumode, "set_mode",
+                               return_value={"ok": True}):
+            status, _ = self.post("/api/gpu/set", {"mode": "igpu", "confirm": True},
+                                  {"Host": f"127.0.0.1:{self.port}"})
+        self.assertEqual(status, 200)
+
+    def test_a_body_not_said_to_be_json_is_refused(self):
+        """What a page elsewhere can send without asking first: a form or
+        text/plain POST. Refused before the route sees it."""
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
+            status, body = self.post("/api/gpu/set", None,
+                                     {"Content-Type": "text/plain"},
+                                     data=b'{"mode": "igpu", "confirm": true}')
+        self.assertEqual(status, 400)
+        self.assertIs(body.get("ok"), False)
+        m.assert_not_called()
+
+    def test_a_malformed_body_is_a_400_saying_so(self):
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
+            status, body = self.post("/api/gpu/set", None, data=b'{"mode": ')
+        self.assertEqual(status, 400)
+        self.assertIs(body.get("ok"), False)
+        self.assertIn("bad request", body.get("error", ""))
+        m.assert_not_called()
 
 
 class StaticFileContainmentTest(unittest.TestCase):
-    """UI_DIR ends in "web", so a startswith check also accepts a sibling
-    directory named web_anything. No such directory exists, which made this
-    one mkdir from exploitable rather than safe."""
+    """The page is served from ui/web/, and nothing beside it: not a sibling
+    directory whose name starts the same (web_secret, which a startswith
+    check lets through), nor anything up a "..", spelt out or escaped."""
 
-    def test_a_sibling_prefix_directory_is_not_inside_the_ui_dir(self):
-        import os
-        ui = server.UI_DIR
-        sibling = os.path.normpath(os.path.join(ui, "..", os.path.basename(ui) + "_secret", "x.html"))
-        self.assertTrue(sibling.startswith(ui), "precondition: startswith passes")
-        self.assertNotEqual(os.path.commonpath([ui, sibling]), ui,
-                            "commonpath must reject it")
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for rel, text in (("web/index.html", "<p>page</p>"),
+                          ("web_secret/x.html", "secret"), ("secret.txt", "secret")):
+            path = os.path.join(tmp.name, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write(text)
+        self.port = serve(self, make_daemon(ui_dir=os.path.join(tmp.name, "web")))
 
-    def test_the_handler_uses_commonpath(self):
-        import inspect
-        src = inspect.getsource(server.Handler._file)
-        self.assertIn("commonpath", src)
-        self.assertNotIn("path.startswith(UI_DIR)", src)
+    def get(self, path):
+        """GET `path` as written: http.client sends it unnormalised."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request("GET", path)
+        r = conn.getresponse()
+        return r.status, r.read()
+
+    def test_the_page_is_served(self):
+        status, body = self.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b"page", body)
+
+    def test_nothing_outside_the_ui_dir_is(self):
+        for path in ("/../web_secret/x.html", "/../secret.txt",
+                     "/%2e%2e/web_secret/x.html", "/%2e%2e/secret.txt",
+                     "/..%2fsecret.txt"):
+            with self.subTest(path):
+                status, body = self.get(path)
+                self.assertEqual(status, 404)
+                self.assertNotIn(b"secret", body)
 
 
 if __name__ == "__main__":

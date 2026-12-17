@@ -50,18 +50,20 @@ class FloorTest(unittest.TestCase):
         got = self.matrix()
         self.assertEqual(got, sorted(set(got), key=self.key))
 
-    def test_the_three_dependencies_and_no_more(self):
+    def test_the_five_dependencies_and_no_more(self):
         """The daemon runs as root at boot, and every dependency is something
-        that can fail to import there. Three are allowed, to read and check the
-        machine data in config/ (docs/declarative-vendors.md): PyYAML,
-        jsonschema, and natsort to compare firmware versions. A fourth
-        appearing here means someone should ask why."""
-        self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18", "natsort>=8"]', self.toml)
+        that can fail to import there. Five are allowed: to read and check the
+        machine data in config/ (docs/declarative-vendors.md), PyYAML,
+        jsonschema, and natsort to compare firmware versions; and FastAPI and
+        uvicorn, the daemon's HTTP server. A sixth appearing here means
+        someone should ask why."""
+        self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18", "natsort>=8",\n'
+                      '                "fastapi>=0.132", "uvicorn>=0.30"]', self.toml)
         lock = read("uv.lock")
         m = re.search(r'name = "hydrocontrol"\n.*?dependencies = \[(.*?)\]', lock, re.S)
         self.assertIsNotNone(m, "uv.lock has no entry for the project")
-        self.assertEqual(re.findall(r'name = "([^"]+)"', m.group(1)),
-                         ["jsonschema", "natsort", "pyyaml"])
+        self.assertEqual(sorted(set(re.findall(r'name = "([^"]+)"', m.group(1)))),
+                         ["fastapi", "jsonschema", "natsort", "pyyaml", "uvicorn"])
 
     def test_ci_tests_what_the_lock_says(self):
         """uv manages the dependencies; pip appearing means something is

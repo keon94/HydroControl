@@ -89,11 +89,10 @@ class ApplyServiceTest(unittest.TestCase):
 class ServerOrderTest(unittest.TestCase):
 
     def test_apply_starts_before_what_acts_on_the_hardware(self):
-        from hydroc import server
-        from hydroc.core.services import Services
-        s = Services()
-        server.add_services(s)
-        names = list(s.status())
+        from tests.engine.daemon_stub import make_daemon
+        d = make_daemon()
+        d.add_services()
+        names = list(d.services.status())
         self.assertLess(names.index("apply"), names.index("presets"))
         self.assertLess(names.index("apply"), names.index("power"))
 

@@ -6,9 +6,7 @@ the switch back, and carried by a preset per cooling."""
 
 import tempfile
 from dataclasses import replace
-from unittest import mock
 
-from hydroc import server
 from hydroc.core import machine
 from hydroc.core.hardware import Hardware
 from hydroc.performance import power, presets
@@ -116,26 +114,26 @@ class Presets(Base):
 
     def test_applying_puts_it_in_force_and_the_builtin_takes_it_back(self):
         self.profile = {presets.KEY: [mine(cpu_freq_mhz=FREQ)]}
-        out = server.apply_preset("user-cool")
+        out = self.d.presets.apply("user-cool")
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.held(), (1500000, 4000000))
         self.assertEqual(out["applied"], "user-cool")
-        out = server.apply_preset("fast")
+        out = self.d.presets.apply("fast")
         self.assertTrue(out["ok"], out)
         self.assertEqual(self.held(), (1200000, 5000000))
         self.assertIs(self.profile["cpu_freq_system"], True)
 
     def test_a_range_moved_by_hand_is_custom(self):
         self.profile = {presets.KEY: [mine(cpu_freq_mhz=FREQ)]}
-        server.apply_preset("user-cool")
+        self.d.presets.apply("user-cool")
         prof = {**self.profile, "cpu_freq_mhz": {"min": 1500, "max": 3500}}
         state = self.hw.read_state()
         self.assertEqual(presets.match(self.m, prof, state), presets.CUSTOM)
 
     def test_saving_whats_in_force_takes_the_range(self):
         self.profile = {**MINE, "native_mode": "quiet"}
-        with mock.patch.object(server, "cooling_now", return_value="air"):
-            out, code = server.edit_presets("save", {"name": "Held"})
+        self.cooling = lambda: "air"
+        out, code = self.d.presets.edit("save", {"name": "Held"})
         self.assertEqual(code, 200, out)
         saved = self.profile[presets.KEY][0]
         self.assertEqual(saved["cooling"]["air"]["cpu_freq_mhz"], FREQ)

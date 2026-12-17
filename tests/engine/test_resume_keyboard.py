@@ -12,7 +12,8 @@ import unittest
 from unittest import mock
 
 from hydroc.battery import dimming as batterylight
-from hydroc import server
+from hydroc.battery.watcher import PowerWatcher
+from hydroc.core import events
 from hydroc.core.models import Uevent
 
 
@@ -86,14 +87,11 @@ class ResumeTest(unittest.TestCase):
     that appears is a cue to try again, until the window closes."""
 
     def watcher(self, light):
-        for target, attr, new in (
-                (server, "_battery_light", light),
-                (server, "load_profile", lambda: ({}, "/x")),
-                (server.batterylight, "on_external_power", lambda: True)):
-            p = mock.patch.object(target, attr, new)
-            p.start()
-            self.addCleanup(p.stop)
-        w = server.PowerWatcher()
+        p = mock.patch.object(batterylight, "on_external_power", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+        w = PowerWatcher(light=light, saver=mock.Mock(), load=lambda: ({}, "/x"),
+                         save=lambda prof: "/x", hub=events.Hub())
         w.reconcile = lambda force=False: None
         w._after = mock.Mock()
         return w

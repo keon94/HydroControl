@@ -495,7 +495,7 @@ As built:
 
 | Piece | Runs as | What it does |
 |---|---|---|
-| `hydroc-server` (`hydroc/server.py`) | root, systemd, enabled at boot | The one process that touches the hardware: EC, hidraw, libusb, driver sysfs and the dock's BLE link. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781`. Its jobs are services inside it, below. |
+| `hydroc-server` (`hydroc/server/`) | root, systemd, enabled at boot | The one process that touches the hardware: EC, hidraw, libusb, driver sysfs and the dock's BLE link. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781` (FastAPI on uvicorn). Its jobs are services inside it, below. |
 | `hydroc-display` (`hydroc/display/daemon.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
 | desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
 | `hydroc.cli` | either | status · state · telemetry · drift · apply · doctor |
@@ -510,10 +510,22 @@ As built:
 | `tokens` | `hydroc/security/apitoken.py` | The app's API token. |
 | `profile-button` | `hydroc/performance/button.py` | The keyboard's profile key. |
 | `lock-keys` | `hydroc/keyboard/lockkeys.py` | Num and Caps Lock as a desktop session starts. |
-| `presets` | `hydroc/server.py` | Presets that follow the cooling and the power source. |
-| `power` | `hydroc/server.py` | Power Saver and lighting on battery. |
+| `presets` | `hydroc/performance/service.py` | Presets that follow the cooling and the power source. |
+| `power` | `hydroc/battery/watcher.py` | Power Saver and lighting on battery. |
 | `dock` | `hydroc/lpp/service.py` | The LPP dock's BLE link, on its own thread and loop (§3.5). |
 | `events` | `hydroc/core/events.py` | Kernel uevents and logind's wake-ups, for the services above. Last, so their subscriptions are in place when it first reads. |
+
+**The HTTP surface.** `hydroc/server/` is a FastAPI app over one `Daemon`
+(`daemon.py`): the hardware, the saved profile and every service, built once
+by `main.py` and given to each route. The routes are thin, a module per part
+of the machine in `routes/`; what they do is in the services (`FanService`,
+`PresetService`, `PowerWatcher`, the dock's link), so the button, the events
+and a request all change the machine the same way. Every route runs through
+one route class (`routing.py`): the guard first (`guard.py`: Host and Origin,
+the token, the firmware gate), so no route can be added without it; a body
+not what the route takes is a 400 saying what was wrong, and a route that
+fails is a 500 naming the error, with its traceback in the journal. `main.py`
+binds the port before anything else starts, so a second copy changes nothing.
 
 **Its log, in the app.** Beside the journal's handler, `hydroc/support/logs.py`
 keeps the last 5000 lines in memory (`logs.recent`). `GET /api/logs/stream` serves
@@ -533,15 +545,14 @@ worker and share one EC lock.
 
 **Where things live.** `hydroc/` is the engine, one subpackage per thing a
 user can control: `performance` (the machine's modes, presets, the profile
-button), `gpu`, `battery`, `lighting`, `keyboard`, `display`, `lpp`; plus
-`core` (which machine, the settings surface), `security` and `support`.
-`cpu` and `fans` come back with the first machine whose class offers power
-limits or fan curves. `hydroc/cli.py` and `hydroc/server.py` stay at the top: they
+button), `fans` (fan curves and their profiles per cooling), `gpu`, `battery`,
+`lighting`, `keyboard`, `display`, `lpp`; plus `core` (which machine, the
+settings surface), `security` and `support`. `hydroc/cli.py` and `hydroc/server/` stay at the top: they
 serve every feature. `ui/` holds the interfaces — `ui/web` (the page the
 daemon serves) and `ui/app` (the desktop window, `python -m ui.app`, and the
 shell plugins in `ui/app/plugins/`). `install/` installs all of it, the units
-in `install/systemd/` included. `hardware.py` and `server.py` still hold every
-feature's code; they split into the subpackages once the retired machines' code is gone.
+in `install/systemd/` included. `hardware.py` still holds every feature's
+settings; it splits into the subpackages once the retired machines' code is gone.
 
 **Which machine it is.** `hydroc/core/machine.py` asks `vendors/` once
 (`loader.detect()`: DMI, the CPU and GPU, and the EC project ID against
@@ -649,7 +660,8 @@ name. The engine's own `EC` object writes nothing. See
 
 Every EC access, hidraw open and libusb claim needs root, and a GUI must not run
 as root. So the daemon is the only root process the user talks to. GET requests
-are open. Every POST carries a token from `/run/hydroc/token` (mode 0400), owned
+are open. Every POST says its body is JSON (a form a page elsewhere posts is
+not), and carries a token from `/run/hydroc/token` (mode 0400), owned
 by the active seat0 user as logind reports it, and reissued when that user
 changes (`hydroc/security/apitoken.py`). A client that cannot read the token gets a
 read-only app. `acpi_call` is root-only by nature, which is another reason EC

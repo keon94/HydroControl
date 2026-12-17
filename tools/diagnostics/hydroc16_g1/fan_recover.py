@@ -76,7 +76,7 @@ def report(ec: EC) -> None:
 
     # NOT read by default. Reading 0x0464/0x0465/0x046C/0x046D through ECRR is
     # the one thing this script does that nothing else in the project does, and
-    # it correlated with the fans stopping the moment it ran. hydroc.server does
+    # it correlated with the fans stopping the moment it ran. hydroc-server does
     # MORE EC reads per poll cycle, every 10s all day, with no fan trouble --
     # so read volume was never a good explanation. Reading the EC's own fan
     # measurement registers out from under it is a much better one.

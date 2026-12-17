@@ -4,50 +4,35 @@
 The Origin and Host checks stop web pages, but a local process sends no Origin
 at all, and loopback is shared by every account and sandboxed app on the
 machine. Every POST now needs the token the daemon hands to seat0's active
-user (hydroc/security/apitoken.py). These drive the real Handler over a real socket.
+user (hydroc/security/apitoken.py). These drive the daemon's app as a client would.
 """
 
-import json
 import os
 import stat
 import tempfile
 import threading
 import unittest
-import urllib.error
-import urllib.request
-from tests.engine.test_gate import open_gate
-from http.server import ThreadingHTTPServer
 from unittest import mock
 
 from hydroc.security import apitoken
-from hydroc import server
+from hydroc.server.routes import performance
+from hydroc.support.sampled import Sampled
+from tests.engine.daemon_stub import client, make_daemon
 
 
 class TokenRouteTest(unittest.TestCase):
 
     def setUp(self):
-        open_gate(self)
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.srv.server_close)
-        self.addCleanup(self.srv.shutdown)
-        self.port = self.srv.server_address[1]
+        self.d = make_daemon()
+        self.client = client(self.d, token=False)
 
     def post(self, route, payload, token=None):
-        headers = {"Content-Type": "application/json"}
-        if token is not None:
-            headers[apitoken.HEADER] = token
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{route}",
-                                     data=json.dumps(payload).encode(),
-                                     headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=5) as r:
-                return r.status, json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read() or b"{}")
+        headers = {} if token is None else {apitoken.HEADER: token}
+        r = self.client.post(route, json=payload, headers=headers)
+        return r.status_code, r.json()
 
     def test_no_token_is_refused_before_the_route_runs(self):
-        with mock.patch.object(server.gpumode, "set_mode") as m:
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
             code, body = self.post("/api/gpu/set",
                                    {"mode": "igpu", "confirm": True,
                                     "acknowledge_risks": True})
@@ -56,25 +41,24 @@ class TokenRouteTest(unittest.TestCase):
         m.assert_not_called()
 
     def test_a_wrong_token_is_refused(self):
-        with mock.patch.object(server.gpumode, "set_mode") as m:
+        with mock.patch.object(performance.gpumode, "set_mode") as m:
             code, _ = self.post("/api/gpu/set", {"mode": "igpu"}, token="0" * 64)
         self.assertEqual(code, 403)
         m.assert_not_called()
 
     def test_the_right_token_reaches_the_route(self):
-        with mock.patch.object(server.gpumode, "set_mode",
+        with mock.patch.object(performance.gpumode, "set_mode",
                                return_value={"ok": True}) as m:
             code, _ = self.post("/api/gpu/set", {"mode": "igpu"},
-                                token=server._tokens.token)
+                                token=self.d.tokens.token)
         self.assertEqual(code, 200)
         m.assert_called_once()
 
     def test_get_needs_no_token(self):
-        with mock.patch.object(server, "_telemetry") as t:
-            t.get.return_value = {"cpu_temp_c": 50}
-            with urllib.request.urlopen(
-                    f"http://127.0.0.1:{self.port}/api/telemetry", timeout=5) as r:
-                self.assertEqual(json.loads(r.read())["cpu_temp_c"], 50)
+        self.d.telemetry = Sampled(lambda: {"cpu_temp_c": 50})
+        r = self.client.get("/api/telemetry")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["cpu_temp_c"], 50)
 
 
 class TokenKeeperTest(unittest.TestCase):
@@ -215,7 +199,7 @@ class SampledTest(unittest.TestCase):
     def test_clients_share_one_read_per_interval(self):
         now = [100.0]
         reads = []
-        s = server.Sampled(lambda: reads.append(1) or len(reads),
+        s = Sampled(lambda: reads.append(1) or len(reads),
                            max_age=0.9, clock=lambda: now[0])
         self.assertEqual([s.get() for _ in range(5)], [1] * 5)
         now[0] += 0.5
@@ -233,7 +217,7 @@ class SampledTest(unittest.TestCase):
             gate.wait(2)
             return "v"
 
-        s = server.Sampled(slow, max_age=10)
+        s = Sampled(slow, max_age=10)
         out = []
         ts = [threading.Thread(target=lambda: out.append(s.get())) for _ in range(4)]
         for t in ts:

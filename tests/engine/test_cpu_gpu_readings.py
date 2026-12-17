@@ -2,22 +2,17 @@
 """The Overview's live figures: the CPU's load and clock, and the GPU's
 power, clocks and load, read only while it's awake."""
 
-import json
 import os
 import shutil
 import subprocess
 import tempfile
-import threading
 import unittest
-import urllib.request
-from http.server import ThreadingHTTPServer
-from unittest import mock
 
-from hydroc import server
 from hydroc.gpu import device
 from hydroc.gpu.readings import GpuReadings
 from hydroc.performance.cpuload import CpuLoad
-from tests.engine.test_gate import open_gate
+from hydroc.support.sampled import Sampled
+from tests.engine.daemon_stub import client, make_daemon
 
 
 def put(path: str, text: str) -> None:
@@ -103,24 +98,17 @@ class Route(unittest.TestCase):
     """/api/telemetry reads the GPU only when a page asks for it."""
 
     def setUp(self):
-        open_gate(self)
         self.asked = []
-        gpu = server.Sampled(lambda: self.asked.append(1) or {"gpu_state": "active",
-                                                              "gpu_load_pct": 5})
-        for name, new in (("_gpu_telemetry", gpu),
-                          ("_telemetry", server.Sampled(lambda: {"cpu_load_pct": 3.0}))):
-            p = mock.patch.object(server, name, new)
-            p.start()
-            self.addCleanup(p.stop)
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.srv.server_close)
-        self.addCleanup(self.srv.shutdown)
+        d = make_daemon()
+        d.gpu_telemetry = Sampled(lambda: self.asked.append(1) or {"gpu_state": "active",
+                                                                   "gpu_load_pct": 5})
+        d.telemetry = Sampled(lambda: {"cpu_load_pct": 3.0})
+        self.client = client(d, token=False)
 
     def get(self, path: str) -> dict:
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.srv.server_address[1]}{path}",
-                                    timeout=5) as r:
-            return json.loads(r.read())
+        r = self.client.get(path)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
 
     def test_without_asking_the_gpu_is_left_alone(self):
         t = self.get("/api/telemetry")

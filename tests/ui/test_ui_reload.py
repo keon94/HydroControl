@@ -10,9 +10,8 @@ which page it serves, and the page reloads when that isn't itself.
 import os
 import tempfile
 import unittest
-from unittest import mock
 
-from hydroc import server
+from hydroc.server.daemon import UiBuild
 from tests.ui.test_native_ui import ui
 
 
@@ -21,11 +20,7 @@ class UiBuildTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        p = mock.patch.object(server, "UI_DIR", self.dir.name)
-        p.start()
-        self.addCleanup(p.stop)
-        server._ui_seen.clear()
-        self.addCleanup(server._ui_seen.clear)
+        self.build = UiBuild(self.dir.name)
         self.page = os.path.join(self.dir.name, "index.html")
 
     def write(self, text, mtime):
@@ -35,13 +30,13 @@ class UiBuildTest(unittest.TestCase):
 
     def test_it_follows_the_file(self):
         self.write("<p>one</p>", 1_000_000_000)
-        one = server.ui_build()
-        self.assertEqual(server.ui_build(), one)
+        one = self.build.get()
+        self.assertEqual(self.build.get(), one)
         self.write("<p>two</p>", 2_000_000_000)
-        self.assertNotEqual(server.ui_build(), one)
+        self.assertNotEqual(self.build.get(), one)
 
     def test_no_page_no_build(self):
-        self.assertIsNone(server.ui_build())
+        self.assertIsNone(self.build.get())
 
 
 class PageTest(unittest.TestCase):

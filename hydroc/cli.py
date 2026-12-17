@@ -381,7 +381,7 @@ def diagnose(hw) -> list[dict]:
 def server_get(path: str, timeout: float = 3.0) -> dict | None:
     """GET one of the running server's routes; None if it isn't running."""
     import urllib.request
-    from hydroc.server import HOST, PORT
+    from hydroc.server.consts_server import HOST, PORT
     try:
         with urllib.request.urlopen(f"http://{HOST}:{PORT}{path}", timeout=timeout) as r:
             return json.load(r)

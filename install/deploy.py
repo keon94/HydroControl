@@ -60,7 +60,7 @@ _SKIP_SUFFIXES = (".pyc",)
 
 # What marks a tree as HydroControl's, before root copies it anywhere.
 _MARKS = ("Makefile", os.path.join("install", "install.py"),
-          os.path.join("hydroc", "server.py"))
+          os.path.join("hydroc", "server", "main.py"))
 
 
 class DeployError(Exception):

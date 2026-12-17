@@ -11,8 +11,12 @@ import unittest
 import urllib.error
 import urllib.request
 
-from hydroc import server
+from unittest import mock
+
+from hydroc.security import apitoken
+from hydroc.server.routes import logstream
 from hydroc.support import logs
+from tests.engine.daemon_stub import make_daemon, serve, start
 
 
 def record(msg, level=logging.INFO, name="hydroc.test"):
@@ -79,27 +83,29 @@ class StreamTest(unittest.TestCase):
         self.recent = logs.Recent()
         self._was, logs.recent = logs.recent, self.recent
         self.addCleanup(setattr, logs, "recent", self._was)
-        self.srv = server.Server(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.srv.server_close)
-        self.addCleanup(self.srv.shutdown)
+        self.d = make_daemon()
+        self.port = serve(self, self.d)
 
     def open(self, query="", headers=None, token=True):
-        port = self.srv.server_address[1]
         headers = dict(headers or {})
         if token:
-            headers[server.apitoken.HEADER] = server._tokens.token
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/logs/stream{query}",
+            headers[apitoken.HEADER] = self.d.tokens.token
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/logs/stream{query}",
                                      headers=headers)
-        return urllib.request.urlopen(req, timeout=5)
+        resp = urllib.request.urlopen(req, timeout=5)
+        self.addCleanup(resp.close)
+        return resp
 
     @staticmethod
     def events(resp, n):
-        buf = b""
-        while buf.count(b"\n\n") < n:
+        """The first `n` events, keepalive comments aside."""
+        buf, blocks = b"", []
+        while len(blocks) < n:
             buf += resp.read1(4096)
+            blocks = [b for b in buf.decode().split("\n\n")[:-1]
+                      if not b.startswith(":")]
         out = []
-        for block in buf.decode().split("\n\n")[:n]:
+        for block in blocks[:n]:
             fields = dict(line.split(": ", 1) for line in block.splitlines())
             run, _, seq = fields["id"].rpartition("-")
             assert run == logs.RUN
@@ -110,7 +116,7 @@ class StreamTest(unittest.TestCase):
         for i in range(3):
             self.recent.handle(record(f"before {i}"))
         resp = self.open(f"?after={logs.RUN}-1")
-        self.assertEqual(resp.headers["Content-Type"], "text/event-stream")
+        self.assertTrue(resp.headers["Content-Type"].startswith("text/event-stream"))
 
         def later():
             time.sleep(0.2)
@@ -136,8 +142,29 @@ class StreamTest(unittest.TestCase):
                 self.assertEqual(self.events(resp, 1)[0][1]["msg"], "first")
 
 
+    def test_an_idle_stream_is_kept_open_with_comments(self):
+        with mock.patch.object(logstream, "LOG_KEEPALIVE_S", 0.3):
+            resp = self.open()
+        buf = b""
+        while b": keepalive" not in buf:
+            buf += resp.read1(4096)
+
+    def test_an_open_stream_never_holds_up_a_stop(self):
+        """systemctl stop with the log pane open: the stream waits for its
+        next line on the loop, so it ends with the server, rather than
+        holding the stop for up to a keepalive."""
+        d = make_daemon()
+        port, stop = start(d)
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/logs/stream",
+                                     headers={apitoken.HEADER: d.tokens.token})
+        resp = urllib.request.urlopen(req, timeout=5)
+        self.addCleanup(resp.close)
+        began = time.monotonic()
+        stop()
+        self.assertLess(time.monotonic() - began, logstream.LOG_KEEPALIVE_S / 3)
+
     def test_refused_without_the_token(self):
-        for headers in ({}, {server.apitoken.HEADER: "00" * 32}):
+        for headers in ({}, {apitoken.HEADER: "00" * 32}):
             with self.subTest(headers), \
                     self.assertRaises(urllib.error.HTTPError) as caught:
                 self.open(headers=headers, token=False)

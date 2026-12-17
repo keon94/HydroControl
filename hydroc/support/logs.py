@@ -93,11 +93,13 @@ class Recent(logging.Handler):
             except queue.Full:
                 pass
 
-    def subscribe(self, after: int = 0,
-                  backlog: int = LISTENER_BACKLOG) -> tuple[list[LogLine], queue.Queue]:
+    def subscribe(self, after: int = 0, backlog: int = LISTENER_BACKLOG,
+                  listener=None) -> tuple[list[LogLine], queue.Queue]:
         """The lines kept after `after` (a seq), and a queue of every line
-        from then on: taken together, so none is missed or seen twice."""
-        q: queue.Queue = queue.Queue(backlog)
+        from then on: taken together, so none is missed or seen twice.
+        `listener`, anything with a put_nowait() that never blocks and
+        raises queue.Full when full, stands in for the queue."""
+        q = listener if listener is not None else queue.Queue(backlog)
         with self.lock:
             kept = [line for line in self.lines if line.seq > after]
             self._listeners.add(q)

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### The daemon on FastAPI
+
+`hydroc-server` is rewritten on FastAPI and uvicorn: `hydroc/server/`, a
+package, in place of one 1500-line module of module globals and two
+if-chains of routes. It needs `python3-fastapi` and `python3-uvicorn` (on
+Arch `python-fastapi` and `python-uvicorn`); `make install` says so if
+they're missing.
+
+- One `Daemon` holds the hardware, the saved profile and the services; the
+  routes, a module per part of the machine, are thin over them. Presets
+  (`hydroc/performance/service.py`) and Power Saver with battery lighting
+  (`hydroc/battery/watcher.py`) are services of their own, as the fans were.
+- Every route runs behind the same guard (Host and Origin, the app's token,
+  the firmware gate), checked ahead of the route, so none can be added
+  without it.
+- A POST body must say it's JSON, so a page elsewhere can't post a form to
+  the daemon; one that isn't what the route takes is a 400 saying what was
+  wrong, rather than a 500 or a silent default.
+- The routes and the replies the app sees are unchanged.
+
 ### CPU frequency sliders: a change is kept in the app's window
 
 - Dragging the Highest or Lowest frequency slider in the app's window made

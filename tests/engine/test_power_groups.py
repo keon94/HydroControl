@@ -22,7 +22,6 @@ from hydroc.core import hardware, machine
 from hydroc.core.hardware import GROUPS, Hardware
 from hydroc.fans import curves as fans, status as fanstatus
 from hydroc.performance import power
-from tests.engine.test_gate import open_gate
 from tests.engine.stub_machine import CURVE, NoModes, StubPower, detected
 from vendors.models import FanCurves, FanPoint
 from vendors.protocols import CAPABILITY_METHODS, check_class
@@ -351,27 +350,22 @@ class Server(Base):
 
     def setUp(self):
         super().setUp()
-        open_gate(self)
-        self.saved = dict(MINE, fan_boost=True)
-        from hydroc import server
-        self.server = server
-        for name, fn in (("load_profile", lambda *a, **k: (dict(self.saved), "test")),
-                         ("save_profile", self._save)):
-            p = mock.patch.object(server, name, side_effect=fn)
-            p.start()
-            self.addCleanup(p.stop)
-        p = mock.patch.object(server, "_hw", self.hw)
-        p.start()
-        self.addCleanup(p.stop)
+        from tests.engine.daemon_stub import client, make_daemon
+        self.d = make_daemon(hw=self.hw, profile=dict(MINE, fan_boost=True))
+        self.client = client(self.d)
 
-    def _save(self, profile, *a, **k):
-        self.saved = dict(profile)
-        return "test"
+    @property
+    def saved(self) -> dict:
+        return self.d.profiles.profile
+
+    @saved.setter
+    def saved(self, profile: dict) -> None:
+        self.d.profiles.profile = dict(profile)
 
     def test_a_mode_keeps_the_users_limits_and_boost(self):
         self.apply(MINE)
         self.m.log.clear()
-        r = self.server.apply_native("quiet")
+        r = self.d.presets.apply_native("quiet")
         self.assertTrue(r["ok"], r)
         self.assertEqual([e[0] for e in self.m.log],
                          ["mode", "boost", "cpu", "gpu", "curves"])
@@ -379,26 +373,13 @@ class Server(Base):
 
     def test_nothing_rides_along_that_is_the_systems(self):
         self.saved = dict(SYSTEM)
-        self.server.apply_native("quiet")
+        self.d.presets.apply_native("quiet")
         self.assertEqual(self.m.log, [("mode", "quiet")])
 
     def post_apply(self, payload):
-        import json
-        import threading
-        import urllib.request
-        from http.server import ThreadingHTTPServer
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.server.Handler)
-        srv.daemon_threads = True
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{srv.server_address[1]}/api/apply",
-            data=json.dumps(payload).encode(), method="POST",
-            headers={"Content-Type": "application/json",
-                     self.server.apitoken.HEADER: self.server._tokens.token})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return json.loads(r.read())
+        r = self.client.post("/api/apply", json=payload)
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
 
     def test_switching_back_through_the_api_releases(self):
         self.apply(MINE)

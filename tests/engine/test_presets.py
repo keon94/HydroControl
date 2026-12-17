@@ -19,12 +19,15 @@ The rules under test:
 """
 
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-from hydroc import server
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import Hardware
-from hydroc.performance import presets
+from hydroc.performance import presets, service
+from hydroc.server import daemon
+from hydroc.server.daemon import Daemon
+from tests.engine.daemon_stub import Gate
 from tests.engine.stub_machine import CURVE, NoModes, StubMachine, StubPower, detected
 
 CPU = {"sustained": 90, "short": 110}
@@ -420,7 +423,10 @@ class OnPower(Base):
 
 
 class ServerStub(Base):
-    """The server against the stand-in machine and an in-memory profile."""
+    """The daemon against the stand-in machine and an in-memory profile:
+    `self.profile` is what's saved, `self.cooling` the cooling in force
+    and `self.kinds` the coolings the machine has (the dock's, from
+    config/, unless a test names them)."""
 
     def setUp(self):
         super().setUp()
@@ -428,12 +434,10 @@ class ServerStub(Base):
         p.start()
         self.addCleanup(p.stop)
         self.profile: dict = {}
-        for name, kw in (("load_profile", {"side_effect": lambda: (dict(self.profile), None)}),
-                         ("save_profile", {"side_effect": self._save}),
-                         ("_hw", {"new": Hardware()})):
-            p = mock.patch.object(server, name, **kw)
-            p.start()
-            self.addCleanup(p.stop)
+        self.cooling, self.kinds = daemon.cooling_now, daemon.coolings
+        saved = SimpleNamespace(load=lambda: (dict(self.profile), None), save=self._save)
+        self.d = Daemon(hw=Hardware(), profiles=saved, gate=Gate(),
+                        cooling=lambda: self.cooling(), kinds=lambda: self.kinds())
 
     def _save(self, prof):
         self.profile = dict(prof)
@@ -441,11 +445,11 @@ class ServerStub(Base):
 
 
 class Applying(ServerStub):
-    """server.apply_preset."""
+    """PresetService.apply, and the profile button."""
 
     def test_a_users_preset_sets_mode_cpu_and_gpu(self):
         self.profile = {presets.KEY: [mine(cpu_power_w=CPU, gpu_ctgp_offset=10)]}
-        out = server.apply_preset("user-cool")
+        out = self.d.presets.apply("user-cool")
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["applied"], "user-cool")
         self.assertEqual((self.m.mode, self.m.cpu, self.m.gpu), ("quiet", CPU, 10))
@@ -457,7 +461,7 @@ class Applying(ServerStub):
         self.profile = {"cpu_power_system": False, "cpu_power_w": CPU,
                         "gpu_power_system": False, "gpu_ctgp_offset": 10}
         self.m.cpu, self.m.gpu = dict(CPU), 10
-        out = server.apply_preset("fast")
+        out = self.d.presets.apply("fast")
         self.assertTrue(out["ok"], out)
         self.assertIn(("release cpu",), self.m.log)
         self.assertIn(("release gpu",), self.m.log)
@@ -468,7 +472,7 @@ class Applying(ServerStub):
     def test_the_fans_are_left_as_they_are(self):
         self.profile = {"fan_curve_system": False, "fan_curve_cpu": CURVE_L,
                         "fan_curve_gpu": CURVE_L, "fan_boost": True}
-        out = server.apply_preset("quiet")
+        out = self.d.presets.apply("quiet")
         self.assertTrue(out["ok"], out)
         self.assertNotIn(("release curves",), self.m.log)
         self.assertIsNotNone(self.m.curves, "the user's curves weren't put back")
@@ -476,7 +480,7 @@ class Applying(ServerStub):
         self.assertIs(self.profile["fan_curve_system"], False)
 
     def test_an_unknown_preset_writes_nothing(self):
-        out = server.apply_preset("turbo")
+        out = self.d.presets.apply("turbo")
         self.assertFalse(out["ok"])
         self.assertEqual(self.m.log, [])
         self.assertEqual(self.profile, {})
@@ -484,69 +488,69 @@ class Applying(ServerStub):
     def test_the_button_walks_each_modes_active_preset(self):
         self.profile = {presets.KEY: [mine()], presets.ACTIVE_KEY: {"quiet": "user-cool"}}
         self.m.mode = "even"
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual((self.m.mode, self.profile[presets.LAST_KEY]), ("quiet", "user-cool"))
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual((self.m.mode, self.profile[presets.LAST_KEY]), ("fast", "fast"))
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual(self.m.mode, "even")
 
     def test_the_button_skips_what_isnt_active(self):
         self.profile = {presets.KEY: [mine()]}
         self.m.mode = "even"
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual(self.profile[presets.LAST_KEY], "quiet")
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual(self.m.mode, "fast")
 
     def test_applying_one_makes_it_its_modes_active_one(self):
         self.profile = {presets.KEY: [mine()]}
-        server.apply_preset("user-cool")
+        self.d.presets.apply("user-cool")
         self.assertEqual(self.profile[presets.ACTIVE_KEY], {"quiet": "user-cool"})
-        server.apply_preset("quiet")
+        self.d.presets.apply("quiet")
         self.assertNotIn(presets.ACTIVE_KEY, self.profile)
 
     def test_from_custom_the_button_moves_on_from_the_mode_in_force(self):
         self.profile = {presets.KEY: [mine()], presets.LAST_KEY: "user-cool",
                         "gpu_power_system": False, "gpu_ctgp_offset": 7}
         self.m.mode, self.m.gpu = "quiet", 7
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual(self.m.mode, "fast")
         self.assertEqual(self.profile[presets.LAST_KEY], "fast")
 
     def test_from_custom_without_one_it_moves_on_from_the_mode(self):
         self.profile = {"gpu_power_system": False, "gpu_ctgp_offset": 7}
         self.m.mode, self.m.gpu = "even", 7
-        server._on_profile_button()
+        self.d.presets.cycle()
         self.assertEqual(self.m.mode, "quiet")
 
     def test_it_says_so_on_the_desktop(self):
-        with mock.patch.object(server.notify, "notify") as n:
-            server.apply_preset("quiet")
+        with mock.patch.object(service.notify, "notify") as n:
+            self.d.presets.apply("quiet")
         n.assert_called_once_with("Preset Quiet applied")
 
     def test_with_the_presets_icon(self):
-        with mock.patch.object(server.notify, "notify") as n:
-            server.apply_preset("fast")
+        with mock.patch.object(service.notify, "notify") as n:
+            self.d.presets.apply("fast")
         n.assert_called_once_with("Preset ⚡ Fast applied")
 
     def test_and_says_what_didnt_take(self):
         self.m.fail = "the EC said no"
-        with mock.patch.object(server.notify, "notify") as n:
-            out = server.apply_preset("quiet")
+        with mock.patch.object(service.notify, "notify") as n:
+            out = self.d.presets.apply("quiet")
         self.assertFalse(out["ok"])
         summary, body = n.call_args.args
         self.assertIn("Quiet", summary)
         self.assertIn("the EC said no", body)
 
     def test_a_window_learns_of_it_from_telemetry(self):
-        before = server._preset_seq[0]
-        server.apply_preset("quiet")
-        self.assertEqual(server._preset_seq[0], before + 1)
+        before = self.d.presets.seq
+        self.d.presets.apply("quiet")
+        self.assertEqual(self.d.presets.seq, before + 1)
 
 
 class CoolingApplying(ServerStub):
-    """The server, with a dock: what's applied is the cooling's."""
+    """The daemon, with a dock: what's applied is the cooling's."""
 
     def setUp(self):
         super().setUp()
@@ -557,106 +561,103 @@ class CoolingApplying(ServerStub):
         was = self.watch.state
         self.addCleanup(setattr, self.watch, "state", was)
         self.watch.state = "water"
-        p = mock.patch.object(server, "coolings",
-                              lambda: [lpp_events.AIR, self.water])
-        p.start()
-        self.addCleanup(p.stop)
+        self.kinds = lambda: [lpp_events.AIR, self.water]
         self.profile = {presets.KEY: [mine(**WET)]}
 
     def test_applies_the_settings_for_the_cooling_in_force(self):
-        out = server.apply_preset("user-cool")
+        out = self.d.presets.apply("user-cool")
         self.assertTrue(out["ok"], out)
         self.assertEqual((self.m.cpu, self.m.gpu), (CPU, 25))
         self.assertEqual((out["cooling"], out["applied"]), ("water", "user-cool"))
         self.watch.state = "air"
-        server.apply_preset("user-cool")
+        self.d.presets.apply("user-cool")
         self.assertEqual(self.m.gpu, 5)
 
     def test_the_notification_names_the_cooling(self):
-        with mock.patch.object(server.notify, "notify") as n:
-            server.apply_preset("user-cool")
+        with mock.patch.object(service.notify, "notify") as n:
+            self.d.presets.apply("user-cool")
         self.assertEqual(n.call_args[0][0], "Preset Cool (💧 Water) applied")
 
     def test_the_dock_leaving_puts_the_air_settings_in_force(self):
-        server.apply_preset("user-cool")                     # on water
+        self.d.presets.apply("user-cool")                     # on water
         self.watch.state = "air"
-        server.follow_cooling("water", "air")
+        self.d.presets.follow_cooling("water", "air")
         self.assertEqual((self.m.cpu, self.m.gpu), (None, 5))
         self.assertEqual(self.profile[presets.LAST_KEY], "user-cool")
 
     def test_at_start_nothing_moves_if_its_already_right(self):
-        server.apply_preset("user-cool")
+        self.d.presets.apply("user-cool")
         self.m.log.clear()
-        server.follow_cooling(None, "water")
+        self.d.presets.follow_cooling(None, "water")
         self.assertEqual(self.m.log, [])
 
     def test_updating_a_preset_from_whats_running_changes_this_cooling_only(self):
-        server.apply_preset("user-cool")
+        self.d.presets.apply("user-cool")
         self.profile["gpu_ctgp_offset"] = 20
-        body, code = server.edit_presets("save", {"id": "user-cool", "name": "Cool"})
+        body, code = self.d.presets.edit("save", {"id": "user-cool", "name": "Cool"})
         self.assertEqual(code, 200, body)
         blocks = self.profile[presets.KEY][0]["cooling"]
         self.assertEqual(blocks["water"]["gpu_ctgp_offset"], 20)
         self.assertEqual(blocks["air"], {"gpu_ctgp_offset": 5})
 
     def test_a_new_preset_from_whats_running_has_it_in_both(self):
-        server.apply_preset("user-cool")
-        body, code = server.edit_presets("save", {"name": "Copy"})
+        self.d.presets.apply("user-cool")
+        body, code = self.d.presets.edit("save", {"name": "Copy"})
         self.assertEqual(code, 200, body)
         blocks = self.profile[presets.KEY][1]["cooling"]
         self.assertEqual(blocks["air"], blocks["water"])
 
     def test_variants_for_a_cooling_the_machine_lacks_are_refused(self):
-        body, code = server.edit_presets("save", {
+        body, code = self.d.presets.edit("save", {
             "name": "X", "base": "fast", "variants": {"ice": {}}})
         self.assertEqual(code, 400, body)
 
     def test_described_with_both(self):
-        body, _ = server.edit_presets("activate", {"id": "user-cool"})
+        body, _ = self.d.presets.edit("activate", {"id": "user-cool"})
         d = next(p for p in body["presets"] if p["id"] == "user-cool")
         self.assertEqual(set(d["cooling"]), {"air", "water"})
 
 
 class PowerFollowing(ServerStub):
-    """server.follow_power: mains or battery changed."""
+    """PresetService.follow_power: mains or battery changed."""
 
     def setUp(self):
         super().setUp()
         self.profile = {presets.KEY: [mine(cpu_power_w=CPU, gpu_ctgp_offset=10)]}
 
     def test_the_preset_named_for_battery_goes_in_force(self):
-        body, code = server.edit_presets("on-power", {"source": "battery", "id": "user-cool"})
+        body, code = self.d.presets.edit("on-power", {"source": "battery", "id": "user-cool"})
         self.assertEqual((code, body["on_power"]["battery"]), (200, "user-cool"))
-        server.follow_power("ac", "battery")
+        self.d.presets.follow_power("ac", "battery")
         self.assertEqual((self.m.mode, self.m.cpu, self.m.gpu), ("quiet", CPU, 10))
         self.assertEqual(self.profile[presets.LAST_KEY], "user-cool")
 
     def test_none_named_nothing_changes(self):
-        server.edit_presets("on-power", {"source": "battery", "id": "user-cool"})
+        self.d.presets.edit("on-power", {"source": "battery", "id": "user-cool"})
         self.m.log.clear()
-        server.follow_power("battery", "ac")
+        self.d.presets.follow_power("battery", "ac")
         self.assertEqual(self.m.log, [])
 
     def test_at_start_nothing_is_applied(self):
-        server.edit_presets("on-power", {"source": "ac", "id": "fast"})
+        self.d.presets.edit("on-power", {"source": "ac", "id": "fast"})
         self.m.log.clear()
-        server.follow_power(None, "ac")
+        self.d.presets.follow_power(None, "ac")
         self.assertEqual(self.m.log, [])
 
     def test_a_bad_source_is_refused(self):
-        body, code = server.edit_presets("on-power", {"source": "solar", "id": "fast"})
+        body, code = self.d.presets.edit("on-power", {"source": "solar", "id": "fast"})
         self.assertEqual(code, 400, body)
 
 
 class Editing(Applying):
-    """server.edit_presets and edit_fan_profiles: the profile changes,
+    """PresetService.edit and FanService.edit: the profile changes,
     nothing is written to the machine."""
 
     def test_save_takes_whats_in_force(self):
         self.profile = {"native_mode": "fast", "cpu_power_system": False,
                         "cpu_power_w": CPU}
         self.m.mode = "fast"
-        body, code = server.edit_presets("save", {"name": "Mine"})
+        body, code = self.d.presets.edit("save", {"name": "Mine"})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile[presets.KEY],
                          [{"id": "user-mine", "label": "Mine", "base": "fast",
@@ -666,14 +667,14 @@ class Editing(Applying):
         self.assertEqual(self.m.log, [])
 
     def test_save_takes_explicit_settings(self):
-        body, code = server.edit_presets(
+        body, code = self.d.presets.edit(
             "save", {"name": "Mine", "base": "even", "gpu_ctgp_offset": 20})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile[presets.KEY][0]["cooling"]["air"]["gpu_ctgp_offset"], 20)
         self.assertNotIn(presets.LAST_KEY, self.profile)
 
     def test_a_refusal_is_a_400_and_saves_nothing(self):
-        body, code = server.edit_presets("delete", {"id": "fast"})
+        body, code = self.d.presets.edit("delete", {"id": "fast"})
         self.assertEqual(code, 400)
         self.assertIn("own", body["error"])
         self.assertEqual(self.profile, {})
@@ -681,7 +682,7 @@ class Editing(Applying):
     def test_activate_marks_it_without_applying_it(self):
         self.profile = {presets.KEY: [mine()]}
         self.m.mode = "fast"
-        body, code = server.edit_presets("activate", {"id": "user-cool"})
+        body, code = self.d.presets.edit("activate", {"id": "user-cool"})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile[presets.ACTIVE_KEY], {"quiet": "user-cool"})
         self.assertEqual(self.m.log, [])
@@ -689,23 +690,23 @@ class Editing(Applying):
         self.assertTrue(next(d for d in body["presets"] if d["id"] == "user-cool")["active"])
 
     def test_activate_an_unknown_one_is_a_400(self):
-        self.assertEqual(server.edit_presets("activate", {"id": "user-nope"})[1], 400)
+        self.assertEqual(self.d.presets.edit("activate", {"id": "user-nope"})[1], 400)
         self.assertEqual(self.profile, {})
 
     def test_rename_and_delete(self):
         self.profile = {presets.KEY: [mine()]}
-        self.assertEqual(server.edit_presets("rename", {"id": "user-cool",
+        self.assertEqual(self.d.presets.edit("rename", {"id": "user-cool",
                                                         "name": "Chill"})[1], 200)
         self.assertEqual(self.profile[presets.KEY][0]["label"], "Chill")
-        self.assertEqual(server.edit_presets("delete", {"id": "user-cool"})[1], 200)
+        self.assertEqual(self.d.presets.edit("delete", {"id": "user-cool"})[1], 200)
         self.assertEqual(self.profile[presets.KEY], [])
 
     def test_fan_profiles_save_and_delete(self):
         curves = {"cpu": CURVE_L, "gpu": CURVE_L}
-        body, code = server._fans.edit("save", {"name": "Hush", "curves": curves})
+        body, code = self.d.fans.edit("save", {"name": "Hush", "curves": curves})
         self.assertEqual(code, 200, body)
         self.assertEqual([p["name"] for p in body["profiles"]], ["quiet", "Hush"])
-        body, code = server._fans.edit("delete", {"name": "Hush"})
+        body, code = self.d.fans.edit("delete", {"name": "Hush"})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile["fan_profiles"], {})
         self.assertEqual(self.m.log, [])
@@ -716,14 +717,14 @@ class Editing(Applying):
                         {"name": "A", "curves": {"cpu": [[0, 0, 0]], "gpu": CURVE_L}},
                         {"name": "", "curves": {"cpu": CURVE_L, "gpu": CURVE_L}}):
             with self.subTest(payload=payload):
-                self.assertEqual(server._fans.edit("save", payload)[0]["ok"], False)
-                self.assertEqual(server._fans.edit("save", payload)[1], 400)
-        self.assertEqual(server._fans.edit("delete", {"name": "quiet"})[1], 400)
+                self.assertEqual(self.d.fans.edit("save", payload)[0]["ok"], False)
+                self.assertEqual(self.d.fans.edit("save", payload)[1], 400)
+        self.assertEqual(self.d.fans.edit("delete", {"name": "quiet"})[1], 400)
         self.assertEqual(self.profile, {})
 
     def test_no_fan_curves_no_fan_profiles(self):
         machine.pin(detected(StubMachine()))
-        body, code = server._fans.edit("delete", {"name": "x"})
+        body, code = self.d.fans.edit("delete", {"name": "x"})
         self.assertEqual(code, 400)
 
 

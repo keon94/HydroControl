@@ -67,7 +67,7 @@ class _Tmp(unittest.TestCase):
         _write(os.path.join(self.src, "install", "install.py"), "# installer\n")
         _write(os.path.join(self.src, "make-bundle.sh"), "#!/bin/sh\n", 0o775)
         _write(os.path.join(self.src, "hydroc", "__init__.py"), "", 0o664)
-        _write(os.path.join(self.src, "hydroc", "server.py"), "# server\n")
+        _write(os.path.join(self.src, "hydroc", "server", "main.py"), "# server\n")
         _write(os.path.join(self.src, "hydroc", "extra.py"), "# extra\n")
         _write(os.path.join(self.src, "patches", "chassis", "x", "hook.patch"))
 
@@ -95,7 +95,7 @@ class FromACheckoutTest(_Tmp):
         got = sorted(os.path.relpath(os.path.join(d, f), self.dest)
                      for d, _, fs in os.walk(self.dest) for f in fs)
         self.assertEqual(got, ["Makefile", "build.json", "hydroc/__init__.py",
-                               "hydroc/extra.py", "hydroc/server.py",
+                               "hydroc/extra.py", "hydroc/server/main.py",
                                "install/install.py", "make-bundle.sh",
                                "patches/chassis/x/hook.patch"])
         self.assertEqual(r.copied, 7)
@@ -126,10 +126,10 @@ class FromACheckoutTest(_Tmp):
         self.assertEqual(stamp["source"], "deployed")
 
     def test_a_modified_tracked_file_marks_the_stamp_dirty(self):
-        _write(os.path.join(self.src, "hydroc", "server.py"), "# changed\n")
+        _write(os.path.join(self.src, "hydroc", "server", "main.py"), "# changed\n")
         r = self.deploy()
         self.assertTrue(r.stamp["dirty"])
-        with open(os.path.join(self.dest, "hydroc", "server.py")) as fh:
+        with open(os.path.join(self.dest, "hydroc", "server", "main.py")) as fh:
             self.assertEqual(fh.read(), "# changed\n")
 
     def test_a_tracked_symlink_is_skipped_and_reported(self):
@@ -190,7 +190,7 @@ class FromACheckoutTest(_Tmp):
         read and stamped is still the tree opened."""
         elsewhere = os.path.join(self.tmp, "elsewhere")
         shutil.copytree(self.src, elsewhere, symlinks=True)
-        _write(os.path.join(elsewhere, "hydroc", "server.py"), "# someone else's\n")
+        _write(os.path.join(elsewhere, "hydroc", "server", "main.py"), "# someone else's\n")
         real = deploy.manifest
 
         def swap_then_list(fd, owner):
@@ -199,7 +199,7 @@ class FromACheckoutTest(_Tmp):
             return real(fd, owner)
         with mock.patch.object(deploy, "manifest", side_effect=swap_then_list):
             r = self.deploy()
-        with open(os.path.join(self.dest, "hydroc", "server.py")) as fh:
+        with open(os.path.join(self.dest, "hydroc", "server", "main.py")) as fh:
             self.assertEqual(fh.read(), "# server\n")
         self.assertFalse(r.stamp["dirty"])
 
@@ -227,7 +227,7 @@ class FromABundleTest(_Tmp):
         self.assertIsNone(r.stamp)
         with open(os.path.join(self.dest, "build.json")) as fh:
             self.assertEqual(json.load(fh)["commit"], "abc")
-        self.assertTrue(os.path.isfile(os.path.join(self.dest, "hydroc", "server.py")))
+        self.assertTrue(os.path.isfile(os.path.join(self.dest, "hydroc", "server", "main.py")))
         self.assertFalse(os.path.exists(os.path.join(self.dest, "hydroc", "__pycache__")))
         self.assertFalse(os.path.lexists(os.path.join(self.dest, "hydroc", "link.py")))
         self.assertIn(Skipped("hydroc/link.py", "symlink"), r.skipped)
@@ -250,7 +250,7 @@ class RefusalsTest(_Tmp):
             deploy.deploy(self.src, self.src, root=False)
 
     def test_something_that_is_not_hydrocontrol_is_refused(self):
-        for mark in ("Makefile", "install/install.py", "hydroc/server.py"):
+        for mark in ("Makefile", "install/install.py", "hydroc/server/main.py"):
             with self.subTest(mark):
                 os.rename(os.path.join(self.src, mark), os.path.join(self.tmp, "aside"))
                 try:
@@ -298,8 +298,8 @@ class RefusalsTest(_Tmp):
         stage = os.path.join(self.tmp, "stage")
         os.mkdir(stage)
         with self.assertRaises(deploy.DeployError):
-            deploy._copy_one(fd, "hydroc/server.py", stage, os.getuid() + 1, False, set())
-        self.assertFalse(os.path.exists(os.path.join(stage, "hydroc", "server.py")))
+            deploy._copy_one(fd, "hydroc/server/main.py", stage, os.getuid() + 1, False, set())
+        self.assertFalse(os.path.exists(os.path.join(stage, "hydroc", "server", "main.py")))
 
     def test_a_symlink_on_the_way_to_the_checkout_is_refused(self):
         link = os.path.join(self.tmp, "via-link")
@@ -325,7 +325,7 @@ class ThisCheckoutTest(unittest.TestCase):
         names = set(self.listing())
         for need in ("Makefile", "install/install.py", "install/deploy.py",
                      "install/systemd/hydroc-server.service",
-                     "hydroc/server.py", "hydroc/security/trust.py",
+                     "hydroc/server/main.py", "hydroc/security/trust.py",
                      "vendors/loader.py", "ui/web/index.html", "ui/app/desktop.py",
                      "ui/app/hydrocontrol.desktop"):
             self.assertIn(need, names)

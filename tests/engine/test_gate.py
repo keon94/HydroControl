@@ -6,10 +6,7 @@ import json
 import os
 import shutil
 import tempfile
-import threading
 import unittest
-import urllib.error
-import urllib.request
 from types import SimpleNamespace
 from unittest import mock
 
@@ -18,16 +15,6 @@ from hydroc.core.gate import (ASK, EXIT, IGNORE, IGNORE_ONCE, OPEN, UNCHECKED, U
 from vendors.models import Detected, Firmware, FirmwareStatus
 
 KEY = "acme/rocket/r1"
-
-
-def open_gate(case: unittest.TestCase) -> None:
-    """The server's gate, open, for tests of what runs past it."""
-    from hydroc import server
-    gate = FirmwareGate(lambda: detected())
-    gate.start(lambda: None)
-    p = mock.patch.object(server, "_gate", gate)
-    p.start()
-    case.addCleanup(p.stop)
 
 
 def detected(ec="base", bios="base", *, running=Firmware("1.51", "B1"),
@@ -162,30 +149,16 @@ class Server(unittest.TestCase):
     """Held, the server answers the app and refuses every write."""
 
     def setUp(self):
-        from hydroc import server
-        self.server = server
+        from hydroc.server.daemon import Daemon
+        from tests.engine.daemon_stub import MemoryProfile, client
         self.gate = FirmwareGate(lambda: detected(ec="unverified"), path=os.devnull + "/x")
         self.opened = []
         self.gate.start(lambda: self.opened.append(True))
-        p = mock.patch.object(server, "_gate", self.gate)
-        p.start()
-        self.addCleanup(p.stop)
-        self.srv = server.Server(("127.0.0.1", 0), server.Handler)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.addCleanup(self.srv.server_close)
-        self.addCleanup(self.srv.shutdown)
+        self.client = client(Daemon(gate=self.gate, profiles=MemoryProfile()))
 
     def post(self, route, body):
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{self.srv.server_address[1]}{route}",
-            data=json.dumps(body).encode(), method="POST",
-            headers={"Content-Type": "application/json",
-                     self.server.apitoken.HEADER: self.server._tokens.token})
-        try:
-            with urllib.request.urlopen(req) as r:
-                return r.status, json.load(r)
-        except urllib.error.HTTPError as e:
-            return e.code, json.load(e)
+        r = self.client.post(route, json=body)
+        return r.status_code, r.json()
 
     def test_a_write_is_refused_while_held(self):
         with self.assertLogs("hydroc.server", "WARNING"):
@@ -196,6 +169,11 @@ class Server(unittest.TestCase):
         with self.assertLogs("hydroc.gate", "WARNING"):
             code, body = self.post("/api/gate", {"choice": IGNORE_ONCE})
         self.assertEqual((code, body["state"], self.opened), (200, OPEN, [True]))
+
+    def test_the_telemetry_says_its_held(self):
+        """The window learns it's held from what it polls anyway."""
+        r = self.client.get("/api/telemetry")
+        self.assertIs(r.json()["held"], True)
 
 
 if __name__ == "__main__":

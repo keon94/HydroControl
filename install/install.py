@@ -241,6 +241,16 @@ def check_prerequisites(plat: Platform) -> dict:
         if not have("pipx"):
             needs.append("pipx")
 
+    # The daemon's HTTP server: without it there is no daemon.
+    web = deps.check("server")
+    if web["unknown"]:
+        warn(f"{web['label']} -- not checked; re-run as root")
+    elif web["ok"]:
+        ok(f"{web['label']}: {web['detail']}")
+    else:
+        bad(f"{web['label']} not importable by root")
+        needs += ["fastapi", "uvicorn"]
+
     # bleak drives the LPP cooling dock. Optional: most owners have no dock.
     bl = deps.check("bleak")
     if bl["unknown"]:

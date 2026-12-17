@@ -1,11 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""The server's fan profiles with a dock: put in force by their curves for
+"""The daemon's fan profiles with a dock: put in force by their curves for
 the cooling in force, and moved to the new cooling's when the dock comes
-or goes (server.follow_cooling, on the cooling event)."""
+or goes (PresetService.follow_cooling, on the cooling event)."""
 
-from unittest import mock
-
-from hydroc import server
 from hydroc.lpp import events as lpp_events
 from hydroc.fans import profiles as fp
 from hydroc.fans.curves import as_lists
@@ -23,9 +20,7 @@ class FanFollowing(ServerStub):
         was = self.watch.state
         self.addCleanup(setattr, self.watch, "state", was)
         self.watch.state = "air"
-        p = mock.patch.object(server, "coolings", lambda: [lpp_events.AIR, water])
-        p.start()
-        self.addCleanup(p.stop)
+        self.kinds = lambda: [lpp_events.AIR, water]
         self.profile = {fp.KEY: {"Hush": {"cooling": {"air": two(HUSH),
                                                       "water": two(CALM)}}}}
 
@@ -33,7 +28,7 @@ class FanFollowing(ServerStub):
         return {f: as_lists(pts) for f, pts in (self.m.curves or {}).items()}
 
     def test_apply_puts_the_curves_for_the_cooling_in_force(self):
-        body, code = server._fans.apply("Hush")
+        body, code = self.d.fans.apply("Hush")
         self.assertEqual(code, 200, body)
         self.assertTrue(body["ok"], body)
         self.assertEqual(self.curves(), two(HUSH))
@@ -42,24 +37,24 @@ class FanFollowing(ServerStub):
         self.assertEqual((body["active_profile"], body["cooling"]["now"]), ("Hush", "air"))
 
     def test_an_unknown_profile(self):
-        body, code = server._fans.apply("Nope")
+        body, code = self.d.fans.apply("Nope")
         self.assertEqual((code, body["ok"]), (400, False))
 
     def test_the_dock_coming_moves_the_fans_to_its_curves(self):
-        server._fans.apply("Hush")
+        self.d.fans.apply("Hush")
         self.watch.state = "water"
-        server.follow_cooling("air", "water")
+        self.d.presets.follow_cooling("air", "water")
         self.assertEqual(self.curves(), two(CALM))
         self.assertEqual(self.profile["fan_curve_cpu"], CALM)
         self.watch.state = "air"
-        server.follow_cooling("water", "air")
+        self.d.presets.follow_cooling("water", "air")
         self.assertEqual(self.curves(), two(HUSH))
 
     def test_curves_of_no_profile_stay(self):
         mixed = {"cpu": CALM, "gpu": HUSH}
         self.profile.update(fan_curve_system=False, fan_curve_cpu=CALM, fan_curve_gpu=HUSH)
         self.watch.state = "water"
-        server.follow_cooling("air", "water")
+        self.d.presets.follow_cooling("air", "water")
         # The built-in preset following puts the profile's own curves back.
         self.assertIn(self.curves(), ({}, mixed))
         self.assertEqual((self.profile["fan_curve_cpu"], self.profile["fan_curve_gpu"]),
@@ -67,18 +62,18 @@ class FanFollowing(ServerStub):
 
     def test_the_systems_fans_stay(self):
         self.watch.state = "water"
-        server.follow_cooling("air", "water")
+        self.d.presets.follow_cooling("air", "water")
         self.assertIsNone(self.m.curves)
 
     def test_at_start_docked_with_the_air_curves_left(self):
-        server._fans.apply("Hush")
+        self.d.fans.apply("Hush")
         self.watch.state = "water"
-        server.follow_cooling(None, "water")
+        self.d.presets.follow_cooling(None, "water")
         self.assertEqual(self.curves(), two(CALM))
 
     def test_saving_on_the_dock_changes_its_curves_only(self):
         self.watch.state = "water"
-        body, code = server._fans.edit("save", {"name": "Hush", "curves": two(CURVE_L)})
+        body, code = self.d.fans.edit("save", {"name": "Hush", "curves": two(CURVE_L)})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile[fp.KEY]["Hush"]["cooling"],
                          {"air": two(HUSH), "water": two(CURVE_L)})
@@ -86,20 +81,20 @@ class FanFollowing(ServerStub):
         hush = next(p for p in body["profiles"] if p["name"] == "Hush")
         self.assertEqual(hush["curves"], two(CURVE_L))
 
-    def test_renaming_through_the_server(self):
-        body, code = server._fans.edit("rename", {"name": "Hush", "to": "Soft"})
+    def test_renaming_through_the_service(self):
+        body, code = self.d.fans.edit("rename", {"name": "Hush", "to": "Soft"})
         self.assertEqual(code, 200, body)
         self.assertEqual(body["name"], "Soft")
         self.assertIn("Soft", self.profile[fp.KEY])
-        body, code = server._fans.edit("rename", {"name": "Nope", "to": "X"})
+        body, code = self.d.fans.edit("rename", {"name": "Nope", "to": "X"})
         self.assertEqual(code, 400)
 
     def test_saving_for_the_other_cooling(self):
-        body, code = server._fans.edit("save", {"name": "Hush", "cooling": "water",
+        body, code = self.d.fans.edit("save", {"name": "Hush", "cooling": "water",
                                                        "curves": two(CURVE_L)})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile[fp.KEY]["Hush"]["cooling"]["air"], two(HUSH))
         self.assertNotIn(fp.LAST_KEY, self.profile)        # not the cooling in force
-        body, code = server._fans.edit("save", {"name": "Hush", "cooling": "ice",
+        body, code = self.d.fans.edit("save", {"name": "Hush", "cooling": "ice",
                                                        "curves": two(CURVE_L)})
         self.assertEqual(code, 400)

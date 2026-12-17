@@ -5,7 +5,9 @@ while engaged; and battery lighting sees Power Saver's effect."""
 import unittest
 from unittest import mock
 
-from hydroc import server
+from hydroc.battery import dimming
+from hydroc.battery import events as battery_events
+from hydroc.battery.watcher import PowerWatcher
 from hydroc.core import events
 
 
@@ -33,15 +35,12 @@ class SaverTimingTest(unittest.TestCase):
     def watcher(self, saver, profile=None, ext=False):
         self.profile = profile if profile is not None else {"power_saver": "auto"}
         self.ext = ext
-        for target, attr, new in (
-                (server, "_power_saver", saver),
-                (server, "_battery_light", FakeLight()),
-                (server, "load_profile", lambda: (self.profile, "/x")),
-                (server.batterylight, "on_external_power", lambda: self.ext)):
-            p = mock.patch.object(target, attr, new)
-            p.start()
-            self.addCleanup(p.stop)
-        w = server.PowerWatcher()
+        self.load = lambda: (self.profile, "/x")
+        p = mock.patch.object(dimming, "on_external_power", lambda: self.ext)
+        p.start()
+        self.addCleanup(p.stop)
+        w = PowerWatcher(light=FakeLight(), saver=saver, load=lambda: self.load(),
+                         save=lambda prof: "/x", hub=events.Hub())
         self.addCleanup(lambda: w._timer and w._timer.cancel())
         return w
 
@@ -89,8 +88,9 @@ class SaverTimingTest(unittest.TestCase):
 
         def broken():
             raise SystemExit("profile unreadable")
-        with mock.patch.object(server, "load_profile", broken):
-            w.reconcile()
+        self.load = broken
+        w.reconcile()
+        self.load = lambda: (self.profile, "/x")
         self.assertEqual(w.error, "profile unreadable")
         self.assertIsNotNone(w._timer, "a failure with nothing to retry it")
         w._reassert()
@@ -102,10 +102,11 @@ class SubscribesTest(unittest.TestCase):
 
     def test_power_source_and_resume_and_devices(self):
         hub = events.Hub()
-        w = server.PowerWatcher()
-        with mock.patch.object(server.battery_events, "power_source",
-                               server.battery_events.PowerSource("/nonexistent")) as src:
-            w.start(hub)
+        w = PowerWatcher(light=FakeLight(), saver=FakeSaver(), load=lambda: ({}, None),
+                         save=lambda prof: None, hub=hub)
+        with mock.patch.object(battery_events, "power_source",
+                               battery_events.PowerSource("/nonexistent")) as src:
+            w.start()
             self.assertEqual(len(src._subs), 1)
         self.assertEqual(hub._started, [w.reconcile], "no reconcile for the state at start")
         self.assertEqual(hub._woke, [w.on_resume])
@@ -116,15 +117,15 @@ class LightKeyTest(unittest.TestCase):
 
     def test_lighting_is_off_while_power_saver_engaged(self):
         prof = {"power_saver": "auto", "battery_lighting": "keep"}
-        self.assertEqual(server.PowerWatcher.light_key(prof, False), (False, "off"))
+        self.assertEqual(PowerWatcher.light_key(prof, False), (False, "off"))
 
     def test_lighting_follows_its_own_setting_on_ac(self):
         prof = {"power_saver": "auto", "battery_lighting": "dim"}
-        self.assertEqual(server.PowerWatcher.light_key(prof, True), (True, "dim"))
+        self.assertEqual(PowerWatcher.light_key(prof, True), (True, "dim"))
 
     def test_power_saver_off_leaves_lighting_alone(self):
         prof = {"power_saver": "off", "battery_lighting": "dim"}
-        self.assertEqual(server.PowerWatcher.light_key(prof, False), (False, "dim"))
+        self.assertEqual(PowerWatcher.light_key(prof, False), (False, "dim"))
 
 
 if __name__ == "__main__":

@@ -83,10 +83,10 @@ class ServicesTest(unittest.TestCase):
         self.assertIs(s.get("x"), svc)
 
     def test_the_server_names_its_services(self):
-        from hydroc import server
-        s = Services()
-        server.add_services(s)
-        names = list(s.status())
+        from tests.engine.daemon_stub import make_daemon
+        d = make_daemon()
+        d.add_services()
+        names = list(d.services.status())
         self.assertEqual(names[-1], "events")       # subscribers first, the hub last
         self.assertIn("tokens", names)
 
