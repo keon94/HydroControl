@@ -702,10 +702,10 @@ class Editing(Applying):
 
     def test_fan_profiles_save_and_delete(self):
         curves = {"cpu": CURVE_L, "gpu": CURVE_L}
-        body, code = server.edit_fan_profiles("save", {"name": "Hush", "curves": curves})
+        body, code = server._fans.edit("save", {"name": "Hush", "curves": curves})
         self.assertEqual(code, 200, body)
         self.assertEqual([p["name"] for p in body["profiles"]], ["quiet", "Hush"])
-        body, code = server.edit_fan_profiles("delete", {"name": "Hush"})
+        body, code = server._fans.edit("delete", {"name": "Hush"})
         self.assertEqual(code, 200, body)
         self.assertEqual(self.profile["fan_profiles"], {})
         self.assertEqual(self.m.log, [])
@@ -716,14 +716,14 @@ class Editing(Applying):
                         {"name": "A", "curves": {"cpu": [[0, 0, 0]], "gpu": CURVE_L}},
                         {"name": "", "curves": {"cpu": CURVE_L, "gpu": CURVE_L}}):
             with self.subTest(payload=payload):
-                self.assertEqual(server.edit_fan_profiles("save", payload)[0]["ok"], False)
-                self.assertEqual(server.edit_fan_profiles("save", payload)[1], 400)
-        self.assertEqual(server.edit_fan_profiles("delete", {"name": "quiet"})[1], 400)
+                self.assertEqual(server._fans.edit("save", payload)[0]["ok"], False)
+                self.assertEqual(server._fans.edit("save", payload)[1], 400)
+        self.assertEqual(server._fans.edit("delete", {"name": "quiet"})[1], 400)
         self.assertEqual(self.profile, {})
 
     def test_no_fan_curves_no_fan_profiles(self):
         machine.pin(detected(StubMachine()))
-        body, code = server.edit_fan_profiles("delete", {"name": "x"})
+        body, code = server._fans.edit("delete", {"name": "x"})
         self.assertEqual(code, 400)
 
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.performance.fanstate — whether the fan curves can be read right now.
+hydroc.fans.state — whether the fan curves can be read right now.
 
 The curves live in the machine. Reading them the first time can take a
 second or more, and writing them several. A request must not wait on that,

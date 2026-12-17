@@ -748,7 +748,7 @@ async function applyFans(settings){
   render();
 }
 // A fan profile by name: the server puts its curves for the cooling in
-// force (hydroc.performance.fanprofiles), and moves it to the other
+// force (hydroc.fans.profiles), and moves it to the other
 // cooling's when the dock comes or goes.
 async function applyFanProfile(p){
   const c=fanCurvesOf(p,fanNow());

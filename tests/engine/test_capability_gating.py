@@ -13,7 +13,7 @@ from unittest import mock
 
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import Hardware
-from hydroc.performance.fanstate import FanState
+from hydroc.fans.state import FanState
 from tests.engine.stub_machine import NoModes, StubMachine, detected
 
 

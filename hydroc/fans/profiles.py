@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.performance.fanprofiles — named fan curves, one set per cooling.
+hydroc.fans.profiles — named fan curves, one set per cooling.
 
 A fan profile is a curve for every fan, under a name. The machine's own
 come from its class (FanCurves.presets) and are the same in every cooling.
@@ -30,7 +30,7 @@ for another cooling without writing anything.
 from __future__ import annotations
 
 from hydroc.lpp.events import AIR
-from hydroc.performance.fans import CurveError, as_lists, check
+from hydroc.fans.curves import CurveError, as_lists, check
 from vendors.models import FanCurves
 
 KEY = "fan_profiles"           # profile: the user's

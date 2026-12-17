@@ -31,9 +31,9 @@ from dataclasses import asdict
 from hydroc.core import machine
 from hydroc.core.models import Change, Group
 from hydroc.gpu import mode as gpumode
-from hydroc.performance import fans
+from hydroc.fans import curves as fans
 from hydroc.performance.cpuload import CpuLoad
-from hydroc.performance.fanstate import FanState
+from hydroc.fans.state import FanState
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
 # What a native mode takes over where a machine's custom profile is the

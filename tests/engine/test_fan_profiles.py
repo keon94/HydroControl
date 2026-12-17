@@ -17,9 +17,9 @@ The rules under test:
 
 import unittest
 
-from hydroc.performance import fanprofiles as fp
-from hydroc.performance import power
-from hydroc.performance.fans import CurveError
+from hydroc.fans import profiles as fp
+from hydroc.fans import status as fanstatus
+from hydroc.fans.curves import CurveError
 from tests.engine.stub_machine import CURVE, StubPower
 
 CURVE_L = [list(p) for p in CURVE]
@@ -233,16 +233,16 @@ class Status(unittest.TestCase):
         m = StubPower()
         prof = {"fan_curve_system": False, "fan_curve_cpu": CALM, "fan_curve_gpu": CALM,
                 **hush_calm()}
-        out = power.fan_status(m, prof, {}, cooling="water", coolings=BOTH)
+        out = fanstatus.fan_status(m, prof, {}, cooling="water", coolings=BOTH)
         self.assertEqual([p["name"] for p in out["profiles"]], ["quiet", "Hush"])
         self.assertEqual(out["active_profile"], "Hush")
-        self.assertIsNone(power.fan_status(m, prof, {}, cooling="air")["active_profile"])
+        self.assertIsNone(fanstatus.fan_status(m, prof, {}, cooling="air")["active_profile"])
 
     def test_none_in_force_while_the_fans_are_the_systems(self):
         prof = {"fan_curve_cpu": CURVE_L, "fan_curve_gpu": CURVE_L}
-        self.assertIsNone(power.fan_status(StubPower(), prof, {})["active_profile"])
-        self.assertIsNone(power.fan_intent(SPEC, prof))
-        self.assertEqual(power.fan_intent(SPEC, {**prof, "fan_curve_system": False}),
+        self.assertIsNone(fanstatus.fan_status(StubPower(), prof, {})["active_profile"])
+        self.assertIsNone(fanstatus.fan_intent(SPEC, prof))
+        self.assertEqual(fanstatus.fan_intent(SPEC, {**prof, "fan_curve_system": False}),
                          two(CURVE_L))
 
 

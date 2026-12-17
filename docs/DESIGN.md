@@ -604,7 +604,7 @@ name. The engine's own `EC` object writes nothing. See
      to the system is released.
    - Fans are not part of a preset: fan boost and the fan curves are carried
      across a preset change like any mode change.
-   - Fan profiles (`hydroc/performance/fanprofiles.py`, under `fan_profiles`)
+   - Fan profiles (`hydroc/fans/profiles.py`, under `fan_profiles`)
      follow the cooling the way presets do. A user's profile has CPU and GPU
      curves per cooling, stored as `cooling: {air: {...}, water: {...}}`. The
      machine's own curves are the same in every cooling. A new profile takes

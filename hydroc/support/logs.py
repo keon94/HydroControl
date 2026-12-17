@@ -139,3 +139,16 @@ def setup(verbose: bool = False, stream=None) -> logging.Logger:
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
     root.propagate = False
     return root
+
+
+def log_changes(log: logging.Logger, what: str, changes) -> None:
+    """One line per setting an apply touched: what it was, what it is now,
+    and the error if it didn't take. Nothing to change is said too, so a
+    silent log never means "did it even run?"."""
+    if not changes:
+        log.info("%s: nothing to change", what)
+    for c in changes:
+        if c.ok:
+            log.info("%s: %s", what, c)
+        else:
+            log.warning("%s: %s", what, c)

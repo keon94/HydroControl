@@ -18,12 +18,17 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
+from typing import TypeVar
 
 from vendors import loader
 from vendors.models import Detected, Peripherals
-from vendors.protocols import CAPABILITY_METHODS, DriverAdapter, MachineProtocol
+from vendors.protocols import (CAPABILITY_METHODS, DriverAdapter, MachineError,
+                               MachineProtocol, Unsupported)
 
 from hydroc.core.models import DmiVerdict
+
+T = TypeVar("T")
 
 # Until it's identified, ask again this often: a daemon that starts before
 # acpi_call loads can't read the chassis yet, and DMI alone never decides.
@@ -58,6 +63,21 @@ def get() -> MachineProtocol | None:
 def supports(capability: str) -> bool:
     m = get()
     return m is not None and m.supports(capability)
+
+
+_READ_ERRORS = (MachineError, Unsupported, RuntimeError, OSError)
+
+
+def read_capability(m: MachineProtocol | None, cap: str, read: Callable[[], T]
+                    ) -> tuple[T | None, str | None]:
+    """(what `read` returns, None) for a capability `m` has, or (None, why
+    not): it lacks the capability, there's no machine, or the read failed."""
+    if m is None or not m.supports(cap):
+        return None, (m.unavailable(cap) if m is not None else "machine not identified")
+    try:
+        return read(), None
+    except _READ_ERRORS as e:
+        return None, str(e)
 
 
 def driver() -> DriverAdapter | None:

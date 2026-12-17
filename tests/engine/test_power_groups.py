@@ -20,7 +20,8 @@ from unittest import mock
 
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import GROUPS, Hardware
-from hydroc.performance import fans, power
+from hydroc.fans import curves as fans, status as fanstatus
+from hydroc.performance import power
 from tests.engine.test_gate import open_gate
 from tests.engine.stub_machine import CURVE, NoModes, StubPower, detected
 from vendors.models import FanCurves, FanPoint
@@ -317,7 +318,7 @@ class Status(Base):
         self.assertFalse(power.status(None, {})["gpu_power"]["supported"])
 
     def test_fan_status(self):
-        st = power.fan_status(self.m, {"fan_curve_cpu": CURVE_L}, {"fan_curve_cpu": None})
+        st = fanstatus.fan_status(self.m, {"fan_curve_cpu": CURVE_L}, {"fan_curve_cpu": None})
         self.assertTrue(st["supported"] and st["system"])
         self.assertEqual(st["cpu"], CURVE_L)                 # the saved one, to edit
         self.assertEqual(st["presets"]["quiet"]["gpu"], CURVE_L)

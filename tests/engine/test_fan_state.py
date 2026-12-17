@@ -10,8 +10,8 @@ from unittest import mock
 from hydroc.core import hardware, machine
 from hydroc.core.events import Hub
 from hydroc.core.hardware import Hardware
-from hydroc.performance import power
-from hydroc.performance.fanstate import READING, WRITING, FanState
+from hydroc.fans import status as fanstatus
+from hydroc.fans.state import READING, WRITING, FanState
 from tests.engine.stub_machine import CURVE, StubPower, detected
 
 CURVE_L = [list(p) for p in CURVE]
@@ -102,11 +102,11 @@ class Engine(unittest.TestCase):
         self.assertEqual(seen, [None])
 
     def test_fan_status_says_busy_and_names_no_profile(self):
-        st = power.fan_status(self.m, MINE, {}, busy=READING)
+        st = fanstatus.fan_status(self.m, MINE, {}, busy=READING)
         self.assertEqual(st["busy"], READING)
         self.assertIsNone(st["active_profile"])
         self.assertEqual(st["cpu"], CURVE_L)               # the saved one, to edit
-        self.assertIsNone(power.fan_status(self.m, MINE, {})["busy"])
+        self.assertIsNone(fanstatus.fan_status(self.m, MINE, {})["busy"])
 
 
 if __name__ == "__main__":
