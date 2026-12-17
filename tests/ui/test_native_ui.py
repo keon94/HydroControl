@@ -13,6 +13,7 @@ mode shown is always the one the hardware reads, never one the UI tracks.
 
 from tests import REPO_ROOT
 import os
+import re
 import unittest
 
 _UI = os.path.join(REPO_ROOT,
@@ -306,6 +307,17 @@ class UIExposesNativeModesTest(unittest.TestCase):
         save = self.src[self.src.index("async function saveShown"):self.src.index("function presetMenu")]
         self.assertIn("cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz", save)
         self.assertIn("freq_system:s.cpu_freq_mhz==null", self.src)       # read back
+
+    def test_no_slider_writes_its_own_value_while_moved(self):
+        """WebKit, the app's engine, takes a value set from script as the
+        one a change is measured from: a slider that rewrites its own value
+        on input fires no change on release, so its draft is never made
+        and the next refresh puts it back. The frequency range did."""
+        for m in re.finditer(r"(\w+)\.oninput=\(\)=>\{", self.src):
+            body = self.src[m.end():self.src.index("};", m.end())]
+            self.assertNotRegex(body, rf"(?<![\w.]){m.group(1)}\.value=",
+                                f"{m.group(1)}.oninput writes its own value")
+        self.assertIn("snapFreq(r)", self.src)
 
     def test_the_g1s_cards_need_their_capabilities(self):
         for cap in ("custom_profile", "tcc_offset"):

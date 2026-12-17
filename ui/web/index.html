@@ -2076,6 +2076,11 @@ function cpuCard(){
     ${hasF?cpuFreqSection(f.spec,vs,now):''}${hasW?cpuPowerSection(w.spec,vs,now):''}</div>`;
 }
 const ghz=mhz=>(mhz/1000).toFixed(2)+' GHz';
+// A frequency slider's value: its ends exactly, else to 100 MHz.
+function snapFreq(r){
+  const lo=+r.min,hi=+r.max,x=+r.value;
+  return x-lo<50?lo:hi-x<50?hi:Math.round(x/100)*100;
+}
 function cpuFreqSection(spec,vs,now){
   const sys=vs.freq_system,want=vs.cpu_freq_mhz||{min:spec.min_mhz,max:spec.max_mhz};
   const held=sys||!now?null:now.cpu_freq_mhz;
@@ -3074,7 +3079,7 @@ function redraft(ch){
 }
 function bindPowerCards(){
   const cpuw=()=>{const o={};document.querySelectorAll('[data-cpuw]').forEach(r=>o[r.dataset.cpuw]=+r.value);return o;};
-  const freqv=()=>{const o={};document.querySelectorAll('[data-freq]').forEach(r=>o[r.dataset.freq]=+r.value);return o;};
+  const freqv=()=>{const o={};document.querySelectorAll('[data-freq]').forEach(r=>o[r.dataset.freq]=snapFreq(r));return o;};
   const on=(id,f)=>{const el=$(id);if(el)el.onclick=f;};
   on('#cpusys',()=>redraft({cpu_system:!shown().cpu_system,cpu_power_w:cpuw()}));
   on('#cpufreqsys',()=>redraft({freq_system:!shown().freq_system,cpu_freq_mhz:freqv()}));
@@ -3088,14 +3093,13 @@ function bindPowerCards(){
       document.querySelectorAll('[data-cpuw]').forEach(x=>{const t=$('#cpuw-'+x.dataset.cpuw);if(t)t.textContent=x.value;});};
     r.onchange=()=>redraft({cpu_system:false,cpu_power_w:cpuw()});});
   // The range: the highest is never below the lowest, the one moved pushes
-  // the other; between the ends it snaps to 100 MHz.
+  // the other; between the ends it snaps to 100 MHz (snapFreq). Never by
+  // writing the slider being moved: WebKit then fires no change on release.
   document.querySelectorAll('[data-freq]').forEach(r=>{
     r.oninput=()=>{
-      const lo=+r.min,hi=+r.max,x=+r.value;
-      r.value=x-lo<50?lo:hi-x<50?hi:Math.round(x/100)*100;
       const mn=document.querySelector('[data-freq="min"]'),mx=document.querySelector('[data-freq="max"]');
       if(mn&&mx&&+mx.value<+mn.value){if(r===mn)mx.value=mn.value;else mn.value=mx.value;}
-      document.querySelectorAll('[data-freq]').forEach(x=>{const t=$('#cpufreq-'+x.dataset.freq);if(t)t.textContent=ghz(+x.value);});};
+      document.querySelectorAll('[data-freq]').forEach(x=>{const t=$('#cpufreq-'+x.dataset.freq);if(t)t.textContent=ghz(snapFreq(x));});};
     r.onchange=()=>redraft({freq_system:false,cpu_freq_mhz:freqv()});});
   if(gpuoff){gpuoff.oninput=()=>{const t=$('#gpuw');if(t)t.textContent=gpuoff.value;};
     gpuoff.onchange=()=>redraft({gpu_system:false,gpu_ctgp_offset:+gpuoff.value});}

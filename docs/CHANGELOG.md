@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### CPU frequency sliders: a change is kept in the app's window
+
+- Dragging the Highest or Lowest frequency slider in the app's window made
+  no draft: Undo, Save and Apply stayed greyed, and the slider went back at
+  the next refresh. The slider rewrote its own value as it moved, and the
+  window's engine (WebKitGTK) then fires no change on release. The values
+  are now snapped where they're read, and the slider is left alone.
+
 ### Presets and fan profiles: pick, change, then Undo, Save or Apply
 
 - Changing the running preset's settings went straight to the machine, so
