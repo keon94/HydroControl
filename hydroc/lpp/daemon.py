@@ -252,7 +252,7 @@ class DockLink:
             for line in r.stdout.splitlines():
                 parts = line.split(maxsplit=2)
                 if len(parts) >= 3 and parts[0] == "Device" \
-                        and self.proto.name.lower() in parts[2].lower():
+                        and self.proto.is_dock(parts[2]):
                     if parts[1] not in out:
                         out.append(parts[1])
         return out
@@ -305,7 +305,7 @@ class DockLink:
                 if want_mac and d.address.lower() == want_mac:
                     address = d.address
                     break
-                if not want_mac and d.name and self.proto.name.lower() in d.name.lower():
+                if not want_mac and self.proto.is_dock(d.name or ""):
                     address = d.address
                     break
 

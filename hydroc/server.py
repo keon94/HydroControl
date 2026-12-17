@@ -14,6 +14,7 @@ a narrow JSON surface:
     GET  /api/presets     the presets by mode, each mode's active one, and the one applied
     POST /api/preset      put a preset in force; it becomes its mode's active one
     POST /api/presets/{save,rename,delete,activate}    the user's presets; a mode's active one
+    POST /api/presets/on-power   {source: "ac"|"battery", id|null}: the preset a change to it applies
     POST /api/fan/profiles/{save,delete}      the user's named fan curves
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
@@ -58,6 +59,9 @@ from hydroc.lighting import rgb
 from hydroc.performance import modes as nativemode
 from hydroc.security import apitoken
 from hydroc.battery import dimming as batterylight, powersaver
+from hydroc.battery import events as battery_events
+from hydroc.core import events
+from hydroc.lpp import events as lpp_events
 from hydroc.display import colorprofile, daemon as displayd
 from hydroc.keyboard import lockkeys
 from hydroc.performance.button import ProfileButton
@@ -174,7 +178,35 @@ def log_changes(what: str, changes) -> None:
 _preset_seq = [0]          # presets put in force since start; see /api/telemetry
 
 
-def apply_preset(pid: str) -> dict:
+def cooling_now() -> str:
+    """The cooling in force: the dock's while it's connected, else air."""
+    return lpp_events.cooling.state or lpp_events.AIR.id
+
+
+def coolings() -> list:
+    """Every cooling this machine can be in, as records: air, and its dock's."""
+    return lpp_events.kinds(lpp_events.dock())
+
+
+def _preset_title(p, cooling: str) -> str:
+    """A preset as a notification names it: with the cooling, if the
+    machine has more than one."""
+    kinds = coolings()
+    if len(kinds) < 2:
+        return p.name
+    c = next((k for k in kinds if k.id == cooling), None)
+    return f"{p.name} ({c.name})" if c else p.name
+
+
+def presets_reply(m, profile: dict, state: dict) -> dict:
+    """What every reply about presets carries."""
+    c = cooling_now()
+    return {"applied": presets.match(m, profile, state, c),
+            "presets": presets.describe(m, profile, c, [k.id for k in coolings()]),
+            "on_power": presets.on_power(profile)}
+
+
+def apply_preset(pid: str, cooling: str | None = None) -> dict:
     """Put a preset in force and record it as intent: its mode, then its
     CPU and GPU power, each the preset's or handed back to the system.
 
@@ -182,13 +214,17 @@ def apply_preset(pid: str) -> dict:
     and fan curves taken from the system are written again after the
     mode, which may have reset them, as a mode change does.
 
-    Shared by the HTTP route and the physical button so both paths behave
-    identically -- the button is not a second, subtly different way to change
-    the machine.
+    Its settings are those for the cooling in force (`cooling`, else the
+    dock's while it's connected, else air).
+
+    Shared by the HTTP route, the physical button and the events (the dock
+    connected or not, mains or battery), so every path behaves identically
+    -- none is a second, subtly different way to change the machine.
     """
     m = machine.get()
     profile, _ = load_profile()
-    p = presets.find(m, profile, pid)
+    cooling = cooling or cooling_now()
+    p = presets.find(m, profile, pid, cooling)
     if p is None:
         return {"ok": False, "error": f"unknown preset {pid!r}"}
     settings = {**power.carried(profile), **presets.settings_for(m, p)}
@@ -201,14 +237,15 @@ def apply_preset(pid: str) -> dict:
     # Against the profile it replaces, so a group the preset hands back to
     # the system is released.
     changes = _hw.apply(settings, previous=profile)
-    log_changes(f"preset {p.label}", changes)
+    log_changes(f"preset {p.label} ({cooling})", changes)
     _preset_seq[0] += 1
     bad = [c for c in changes if not c.ok]
+    title = _preset_title(p, cooling)
     if bad:
-        notify.notify(f"Preset {p.name}: not all of it took",
+        notify.notify(f"Preset {title}: not all of it took",
                       "; ".join(f"{c.setting}: {c.error}" for c in bad))
     else:
-        notify.notify(f"Preset {p.name} applied")
+        notify.notify(f"Preset {title} applied")
     failed = {c.setting for c in changes if not c.ok}
     for k, v in _hw.normalize(settings).items():
         if k not in failed:
@@ -217,28 +254,45 @@ def apply_preset(pid: str) -> dict:
     profile = presets.activate(profile, p)
     _save_quietly(profile)
     state = _hw.read_state()
-    return {"ok": not failed, "preset": p.id,
-            "applied": presets.match(m, profile, state),
-            "presets": presets.describe(m, profile),
+    return {"ok": not failed, "preset": p.id, "cooling": cooling,
+            **presets_reply(m, profile, state),
             "changes": [c.__dict__ for c in changes], "state": state}
 
 
 def edit_presets(op: str, payload: dict) -> tuple[dict, int]:
     """The user's presets: save (the settings in force, or those given),
-    rename, delete; and activate, which makes any preset its mode's active
-    one. Only the profile changes; nothing is applied."""
+    rename, delete; activate, which makes any preset its mode's active
+    one; and on-power, which names the preset a change to mains or battery
+    puts in force. Only the profile changes; nothing is applied.
+
+    Saving, which coolings the settings are for: `variants`, {cooling:
+    settings}, each its own; else those given (or in force) for `cooling`
+    if named; else, for the settings in force, the cooling in force when
+    updating a preset and every cooling for a new one; else every cooling."""
     m = machine.get()
     profile, _ = load_profile()
+    kinds = [k.id for k in coolings()]
     try:
         if op == "save":
+            pid = payload.get("id")
+            cooling = payload.get("cooling")
+            if cooling is not None and cooling not in kinds:
+                raise presets.PresetError(f"{cooling!r} isn't a cooling this machine has")
+            variants = payload.get("variants")
+            if variants is not None and (not isinstance(variants, dict)
+                                         or not set(variants) <= set(kinds)):
+                raise presets.PresetError(f"variants: expected some of {kinds}")
             if "base" in payload:
                 base = payload.get("base")
                 cpu, gpu = payload.get("cpu_power_w"), payload.get("gpu_ctgp_offset")
             else:
                 now = presets.current(m, profile, _hw.read_state())
                 base, cpu, gpu = now.base, now.cpu_power_w, now.gpu_ctgp_offset
+                if pid is not None and cooling is None:
+                    cooling = cooling_now()
             profile, p = presets.save(m, profile, payload.get("name"), base,
-                                      cpu, gpu, pid=payload.get("id"))
+                                      cpu, gpu, pid=pid, cooling=cooling,
+                                      coolings=kinds, variants=variants)
             if "base" not in payload:              # it is what's in force
                 profile[presets.LAST_KEY] = p.id
                 profile = presets.activate(profile, p)
@@ -252,6 +306,9 @@ def edit_presets(op: str, payload: dict) -> tuple[dict, int]:
         elif op == "rename":
             pid = payload.get("id")
             profile = presets.rename(m, profile, pid, payload.get("name"))
+        elif op == "on-power":
+            pid = payload.get("id")
+            profile = presets.set_on_power(m, profile, payload.get("source"), pid)
         else:
             pid = payload.get("id")
             profile = presets.delete(profile, pid)
@@ -262,8 +319,7 @@ def edit_presets(op: str, payload: dict) -> tuple[dict, int]:
     except OSError as e:
         return {"ok": False, "error": str(e)}, 500
     log.info("preset %s: %s", op, pid)
-    return {"ok": True, "id": pid, "presets": presets.describe(m, profile),
-            "applied": presets.match(m, profile, _hw.read_state())}, 200
+    return {"ok": True, "id": pid, **presets_reply(m, profile, _hw.read_state())}, 200
 
 
 def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
@@ -351,6 +407,52 @@ def _on_profile_button() -> None:
     apply_preset(nxt)
 
 
+def follow_cooling(was: str | None, now: str) -> None:
+    """The dock connected or not: put in force the settings for the new
+    cooling, of the preset that was running, else of the one active in the
+    mode in force (presets.to_follow). `was` None is the state at start:
+    only a preset left running by another cooling's settings is moved."""
+    m = machine.get()
+    if m is None:
+        return
+    profile, _ = load_profile()
+    state = _hw.read_state()
+    pid = presets.to_follow(m, profile, state, was, now, [k.id for k in coolings()])
+    if pid is None:
+        log.info("cooling %s: nothing to change", now)
+        return
+    log.info("cooling %s -> %s: preset %s", was, now, pid)
+    apply_preset(pid, cooling=now)
+
+
+def _on_cooling(t) -> None:
+    if t.now is not None:
+        follow_cooling(t.was, t.now)
+
+
+def follow_power(was: str | None, now: str | None) -> None:
+    """Mains or battery changed: put in force the preset named for the new
+    source, in the cooling in force. None named, nothing changes: the
+    preset running stays. At start (`was` None) nothing is applied, as the
+    machine didn't change source."""
+    if was is None or now is None:
+        return
+    m = machine.get()
+    if m is None:
+        return
+    profile, _ = load_profile()
+    pid = presets.for_power(m, profile, now)
+    if pid is None:
+        log.info("power %s: no preset named for it", now)
+        return
+    log.info("power %s -> %s: preset %s", was, now, pid)
+    apply_preset(pid)
+
+
+def _on_power_source(t) -> None:
+    follow_power(t.was, t.now)
+
+
 _button = ProfileButton(_on_profile_button)
 _sessions = lockkeys.SessionWatcher(lambda: load_profile()[0])
 
@@ -373,79 +475,119 @@ def _on_battery(ext: bool | None) -> bool | None:
     return None if ext is None else not ext
 
 
-class PowerWatcher(threading.Thread):
+class PowerWatcher:
     """Power Saver and battery lighting, on unplug and plug-in.
 
-    Polls the power supplies every 2 s rather than listening on udev: it is
-    two sysfs reads, and polling also catches a profile change made from the
-    CLI. Each acts only when (power, its setting) changes, and at start.
+    A subscriber, not a loop: hydroc.battery.events says when the machine
+    goes on mains or battery, the events hub when it wakes from sleep and
+    when a device comes back after, and the API when either setting
+    changes. Each acts only when (power, its setting) has changed.
 
-    Power Saver goes first, and lighting sees its effect: while engaged, the
-    lights are off whatever battery_lighting says. While engaged it is also
-    re-asserted every REASSERT_S, because resume and Wi-Fi reconnects reset
-    the low-level levers without telling anyone.
+    Power Saver goes first, and lighting sees its effect: while engaged,
+    the lights are off whatever battery_lighting says. While engaged it is
+    also re-asserted every REASSERT_S, on a timer that runs only then:
+    resume and Wi-Fi reconnects reset the low-level levers, and nothing
+    announces that they did.
+
+    After waking, the keyboard may still be coming back over USB: the
+    lighting is tried at once, again as each USB or HID device appears,
+    and a last time RESUME_RETRY_S later.
     """
 
     REASSERT_S = 60
     RESUME_RETRY_S = 30
 
     def __init__(self) -> None:
-        super().__init__(daemon=True, name="power-watcher")
         self.last: dict = {}
         self.saver_last: dict = {}
         self.error: str | None = None
         self._seen = None
         self._seen_saver = None
-        self._asserted = 0.0
-        self.rtx_state: str | None = None
-        self.rtx_awake_since: float | None = None
-        self._slept = self.sleep_offset()
         self._kbd_resume_until: float | None = None
+        self._timer: threading.Timer | None = None
+        self._lock = threading.RLock()
+        self._hub: events.Hub | None = None
 
-    @staticmethod
-    def sleep_offset() -> float:
-        """Seconds this boot has spent asleep. CLOCK_BOOTTIME counts through
-        suspend and CLOCK_MONOTONIC does not, so their difference grows by
-        exactly the time asleep -- a resume detector with no sleep hook."""
+    def start(self, hub: events.Hub) -> None:
+        """Subscribe, and reconcile once for the state at start."""
+        self._hub = hub
+        battery_events.power_source.subscribe(lambda _t: self.reconcile())
+        hub.on_resume(self.on_resume)
+        hub.on_uevent(("usb", "hidraw"), self._on_device)
+        hub.on_start(self.reconcile)
+
+    # -- the triggers ------------------------------------------------------
+
+    def on_resume(self) -> None:
         import time
-        return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+        with self._lock:
+            self._kbd_resume_until = time.monotonic() + self.RESUME_RETRY_S
+            self._seen_saver = None          # re-assert Power Saver now
+        self.reconcile()
+        self._keyboard_after_resume()
+        self._after(self.RESUME_RETRY_S, self._keyboard_after_resume)
 
-    def _resumed(self, now: float) -> bool:
-        off = self.sleep_offset()
-        if off - self._slept < 1.0:
-            return False
-        self._slept = off
-        self._kbd_resume_until = now + self.RESUME_RETRY_S
-        self._asserted = 0.0              # re-assert Power Saver now, not in a minute
-        return True
+    def _on_device(self, ev) -> None:
+        if self._kbd_resume_until is not None and ev.action in ("add", "bind"):
+            self._keyboard_after_resume()
 
-    def _keyboard_after_resume(self, profile: dict, ext: bool | None, now: float) -> None:
-        if self._kbd_resume_until is None:
-            return
-        try:
-            r = _battery_light.resume(
-                powersaver.lighting_profile(profile, _on_battery(ext)))
-        except Exception as e:                              # noqa: BLE001
-            if now >= self._kbd_resume_until:
-                self._kbd_resume_until = None
-                log.warning("battery lighting: gave up on the keyboard after "
-                            "resume: %s", e)
-            return                                          # USB still settling
-        self._kbd_resume_until = None
-        log.info("battery lighting: %s", "; ".join(r["actions"]))
+    def _after(self, seconds: float, fn) -> threading.Timer:
+        """`fn` on the events worker after `seconds`, so it never runs
+        beside a subscriber."""
+        hub = self._hub
+        t = threading.Timer(seconds, (lambda: hub.call(fn)) if hub else fn)
+        t.daemon = True
+        t.start()
+        return t
+
+    def _arm(self) -> None:
+        """The re-assert timer: running while Power Saver is engaged, or
+        while the last try failed; stopped otherwise."""
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if self.saver_last.get("active") or self.error is not None:
+            self._timer = self._after(self.REASSERT_S, self._reassert)
+
+    def _reassert(self) -> None:
+        with self._lock:
+            self._seen_saver = None
+            if self.error is not None:
+                self._seen = None
+        self.reconcile()
+
+    # -- the work ----------------------------------------------------------
+
+    def _keyboard_after_resume(self) -> None:
+        import time
+        with self._lock:
+            until = self._kbd_resume_until
+            if until is None:
+                return
+            profile, _ = load_profile()
+            ext = batterylight.on_external_power()
+            try:
+                r = _battery_light.resume(
+                    powersaver.lighting_profile(profile, _on_battery(ext)))
+            except Exception as e:                          # noqa: BLE001
+                if time.monotonic() >= until:
+                    self._kbd_resume_until = None
+                    log.warning("battery lighting: gave up on the keyboard after "
+                                "resume: %s", e)
+                return                                      # USB still settling
+            self._kbd_resume_until = None
+            log.info("battery lighting: %s", "; ".join(r["actions"]))
 
     @staticmethod
     def light_key(profile: dict, ext: bool | None) -> tuple:
         lp = powersaver.lighting_profile(profile, _on_battery(ext))
         return (ext, batterylight.mode_of(lp))
 
-    def _saver(self, profile: dict, ext: bool | None, now: float) -> None:
+    def _saver(self, profile: dict, ext: bool | None) -> None:
         key = (ext, powersaver.mode_of(profile))
-        due = (self.saver_last.get("active")
-               and now - self._asserted >= self.REASSERT_S)
-        if key == self._seen_saver and not due:
+        if key == self._seen_saver:
             return
-        self._seen_saver, self._asserted = key, now
+        self._seen_saver = key
         r = _power_saver.reconcile(profile, _on_battery(ext))
         if r.get("changed") or not self.saver_last:
             self.saver_last = r
@@ -454,25 +596,16 @@ class PowerWatcher(threading.Thread):
             for e in r.get("errors") or []:
                 log.warning("power saver: %s", e)
 
-    def _rtx(self) -> None:
-        import time
-        self.rtx_state = powersaver.rtx_state(_DGPU)
-        if self.rtx_state == "active":
-            self.rtx_awake_since = self.rtx_awake_since or time.time()
-        else:
-            self.rtx_awake_since = None
-
-    @override
-    def run(self) -> None:
-        import time
-        while True:
+    def reconcile(self, force: bool = False) -> None:
+        """Bring both in line with the power source and the profile now.
+        `force`: even if neither has changed."""
+        with self._lock:
             try:
+                if force:
+                    self._seen = self._seen_saver = None
                 profile, _ = load_profile()
                 ext = batterylight.on_external_power()
-                now = time.monotonic()
-                self._resumed(now)
-                self._saver(profile, ext, now)
-                self._keyboard_after_resume(profile, ext, now)
+                self._saver(profile, ext)
                 key = self.light_key(profile, ext)
                 if key != self._seen:
                     self._seen = key
@@ -482,19 +615,37 @@ class PowerWatcher(threading.Thread):
                     if self.last.get("changed"):
                         log.info("battery lighting: %s",
                                  "; ".join(self.last["actions"]))
-                self._rtx()
                 if self.error is not None:
                     log.info("power watcher: recovered")
                 self.error = None
             except (Exception, SystemExit) as e:            # noqa: BLE001
                 # SystemExit: an unreadable profile (load_profile).
-                if str(e) != self.error:                    # once, not every 2 s
-                    log.exception("power watcher: %s (retrying every 2 s)", e)
+                if str(e) != self.error:
+                    log.exception("power watcher: %s (trying again in %d s)",
+                                  e, self.REASSERT_S)
                 self.error = str(e)
-                self._seen = self._seen_saver = None        # retry next tick
-            time.sleep(2)
+                self._seen = self._seen_saver = None
+            self._arm()
 
 
+class RtxWatch:
+    """How long the RTX has been awake, as far as anyone has looked: read
+    when asked, since runtime PM announces nothing."""
+
+    def __init__(self) -> None:
+        self.awake_since: float | None = None
+
+    def read(self) -> str | None:
+        import time
+        state = powersaver.rtx_state(_DGPU)
+        if state == "active":
+            self.awake_since = self.awake_since or time.time()
+        else:
+            self.awake_since = None
+        return state
+
+
+_rtx = RtxWatch()
 _power = PowerWatcher()
 
 
@@ -516,12 +667,20 @@ def _remember_kb_brightness(result: dict, value) -> None:
             pass
 
 
+def _watcher_status() -> dict:
+    """Whether anything is listening for unplug and plug-in, and how the
+    last try went."""
+    return {"running": events.hub.running,
+            "error": _power.error or events.hub.error,
+            "events": events.hub.status()}
+
+
 def battery_lighting_status() -> dict:
     profile, _ = load_profile()
     ext = batterylight.on_external_power()
     return {"mode": batterylight.mode_of(profile), "modes": list(batterylight.MODES),
             "on_battery": None if ext is None else not ext,
-            "watcher": {"running": _power.is_alive(), "error": _power.error},
+            "watcher": _watcher_status(),
             **_battery_light.status()}
 
 
@@ -530,10 +689,11 @@ def power_saver_status() -> dict:
     profile, _ = load_profile()
     ext = batterylight.on_external_power()
     on_battery = _on_battery(ext)
-    rtx = {"present": _DGPU is not None, "state": _power.rtx_state,
-           "awake_s": (round(time.time() - _power.rtx_awake_since)
-                       if _power.rtx_awake_since else None)}
-    if _power.rtx_state == "active":
+    rtx_state = _rtx.read()
+    rtx = {"present": _DGPU is not None, "state": rtx_state,
+           "awake_s": (round(time.time() - _rtx.awake_since)
+                       if _rtx.awake_since else None)}
+    if rtx_state == "active":
         # A /proc walk, so only when there is something to explain.
         rtx["holders"] = powersaver.dgpu_holders(_DGPU)
     hz = powersaver.panel_refresh()
@@ -545,7 +705,7 @@ def power_saver_status() -> dict:
             "rtx": rtx,
             "panel_hz": hz, "panel_hz_target": powersaver.PANEL_HZ,
             "brightness_cap_pct": powersaver.BRIGHTNESS_CAP_PCT,
-            "watcher": {"running": _power.is_alive(), "error": _power.error}}
+            "watcher": _watcher_status()}
 
 
 def locks_status() -> dict:
@@ -723,11 +883,12 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/status":
             return self._json(_hw.status())
         if route == "/api/telemetry":
-            # With the count of presets put in force, so an open window
-            # sees a button press within a second rather than at its next
-            # full refresh.
+            # With the count of presets put in force and the cooling, so
+            # an open window sees a button press or the dock connecting
+            # within a second rather than at its next full refresh.
             return self._json({**(_telemetry.get() or {}),
-                               "preset_seq": _preset_seq[0]})
+                               "preset_seq": _preset_seq[0],
+                               "cooling": cooling_now()})
         if route == "/api/rgb/status":
             kb_ok, kb_why = rgb.keyboard_available()
             cb_ok, cb_why = rgb.chinbar_available()
@@ -749,8 +910,12 @@ class Handler(BaseHTTPRequestHandler):
             m = machine.get()
             now = presets.current(m, profile, state)
             return self._json({
-                "presets": presets.describe(m, profile),
-                "applied": presets.match(m, profile, state),
+                **presets_reply(m, profile, state),
+                # Each preset has settings for each of these; `now`'s are
+                # the ones in force.
+                "cooling": {"now": cooling_now(),
+                            "kinds": [{"id": k.id, "label": k.label, "icon": k.icon,
+                                       "name": k.name} for k in coolings()]},
                 # What's in force, as a preset: the base a "Save as preset"
                 # starts from, and what Custom shows.
                 "current": {"base": now.base, "cpu_power_w": now.cpu_power_w,
@@ -938,9 +1103,9 @@ class Handler(BaseHTTPRequestHandler):
                 save_profile(profile)
             except OSError as e:
                 return self._json({"ok": False, "error": str(e)}, 500)
-            # The watcher applies it within a tick, lighting included -- one
-            # code path for every transition, not a second one here.
-            _power._seen = _power._seen_saver = None
+            # Through the watcher, lighting included: one code path for
+            # every transition, not a second one here.
+            _power.reconcile(force=True)
             return self._json({"ok": True, **power_saver_status()})
 
         if route == "/api/display":
@@ -1018,7 +1183,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(apply_preset(payload.get("preset", "")))
 
         if route in ("/api/presets/save", "/api/presets/rename",
-                     "/api/presets/delete", "/api/presets/activate"):
+                     "/api/presets/delete", "/api/presets/activate",
+                     "/api/presets/on-power"):
             return self._json(*edit_presets(route.rsplit("/", 1)[1], payload))
 
         if route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
@@ -1213,7 +1379,12 @@ def main() -> int:
     _tokens.start()
     _button.start()
     _sessions.start()
-    _power.start()
+    events.hub.add(battery_events.power_source, lpp_events.cooling)
+    lpp_events.cooling.subscribe(_on_cooling)
+    battery_events.power_source.subscribe(_on_power_source)
+    events.hub.on_start(lambda: follow_cooling(None, cooling_now()))
+    _power.start(events.hub)
+    events.hub.start()
     log.info("listening on http://%s:%d (loopback only)", *srv.server_address[:2])
     try:
         srv.serve_forever()

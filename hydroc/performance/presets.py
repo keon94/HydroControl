@@ -17,12 +17,26 @@ until another is chosen. Active isn't applied: it is the one the category
 stands for, what the button puts in force when it reaches that mode, and
 the button walks the categories in the machine's order.
 
-The fans and the cooling dock are not part of a preset: they're set on
-their own pages, and picking a preset leaves them as they are.
+Each preset has settings for each cooling the machine can be in: air, its
+own, and a dock's while one is connected (hydroc.lpp.events). They're the
+same preset, in the same category, active or not as one; which settings
+are in force follows the cooling. A built-in's are the system's in every
+cooling. The user's are stored under "cooling", by cooling id; one with
+none for a cooling uses its air settings, and one saved before there were
+any (flat "cpu_power_w" / "gpu_ctgp_offset") uses those for all.
+
+A preset can also be named for mains and for battery (hydroc.battery
+.events): when the machine changes to that power source, the preset is put
+in force. Neither named, a change of power source changes no preset.
+
+The fans and the cooling dock's own fan and pump are not part of a preset:
+they're set on their own pages, and picking a preset leaves them as they
+are.
 
 The user's presets live in the profile under "presets", the one last
 applied under "preset", and each category's active one under
-"preset_active", by mode. Which preset is in force is worked out from the
+"preset_active", by mode, and those for mains and battery under
+"preset_on_power", by power source. Which preset is in force is worked out from the
 mode the hardware reports and the CPU and GPU the profile holds (the CPU's
 limits can't be read back), never from the remembered name alone: a mode
 changed with the button, or a slider moved, is a preset no longer.
@@ -31,7 +45,10 @@ changed with the button, or a slider moved, is a preset no longer.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
+from hydroc.battery.events import AC, BATTERY
+from hydroc.lpp.events import AIR
 from hydroc.performance import modes
 from hydroc.performance.models import Preset
 
@@ -39,6 +56,8 @@ CUSTOM = "custom"
 KEY = "presets"                 # profile: the user's presets
 LAST_KEY = "preset"             # profile: the one last applied
 ACTIVE_KEY = "preset_active"    # profile: {mode: the preset active in it}
+ON_POWER_KEY = "preset_on_power"  # profile: {"ac"/"battery": the preset to apply}
+SOURCES = (AC, BATTERY)
 NAME_MAX = 40
 USER_PREFIX = "user-"
 
@@ -109,56 +128,78 @@ def check_gpu(m, raw) -> int | None:
 
 # -- the presets ------------------------------------------------------------
 
-def builtin(m) -> list[Preset]:
-    """One per mode of the machine's own, in its order."""
+def builtin(m, cooling: str = AIR.id) -> list[Preset]:
+    """One per mode of the machine's own, in its order. The same in every
+    cooling: the mode, and the rest the system's."""
     return [Preset(d["id"], d["label"], d["desc"], d["id"], builtin=True,
-                   icon=d["icon"])
+                   icon=d["icon"], cooling=cooling)
             for d in modes.describe(m)]
 
 
-def _from_profile(m, raw) -> Preset | None:
-    """A saved preset, or None if it no longer fits this machine (a mode
-    it doesn't have, limits it doesn't take): left in the profile, not
-    offered."""
+def _blocks(raw: dict) -> dict:
+    blocks = raw.get("cooling")
+    return blocks if isinstance(blocks, dict) else {}
+
+
+def _block(raw: dict, cooling: str) -> Mapping:
+    """A saved preset's settings in `cooling`: its own, else its air
+    ones, else the flat ones saved before there were coolings."""
+    blocks = _blocks(raw)
+    for c in (cooling, AIR.id):
+        if isinstance(blocks.get(c), dict):
+            return blocks[c]
+    return raw
+
+
+def _from_profile(m, raw, cooling: str = AIR.id) -> Preset | None:
+    """A saved preset in `cooling`, or None if it no longer fits this
+    machine (a mode it doesn't have, limits it doesn't take, in any of its
+    coolings): left in the profile, not offered."""
     if not isinstance(raw, dict) or not str(raw.get("id", "")).startswith(USER_PREFIX):
         return None
     if raw.get("base") not in _mode_names(m):
         return None
     try:
-        cpu = check_cpu(m, raw.get("cpu_power_w"))
-        gpu = check_gpu(m, raw.get("gpu_ctgp_offset"))
+        for b in [raw, *(v for v in _blocks(raw).values() if isinstance(v, dict))]:
+            check_cpu(m, b.get("cpu_power_w"))
+            check_gpu(m, b.get("gpu_ctgp_offset"))
     except PresetError:
         return None
-    return Preset(raw["id"], str(raw.get("label") or raw["id"]), "",
-                  raw["base"], cpu, gpu, icon=_mode_icons(m).get(raw["base"], ""))
+    b = _block(raw, cooling)
+    return Preset(raw["id"], str(raw.get("label") or raw["id"]), "", raw["base"],
+                  check_cpu(m, b.get("cpu_power_w")), check_gpu(m, b.get("gpu_ctgp_offset")),
+                  icon=_mode_icons(m).get(raw["base"], ""), cooling=cooling)
 
 
 def _mode_icons(m) -> dict[str, str]:
     return {d["id"]: d["icon"] for d in modes.describe(m)}
 
 
-def user(m, profile: dict) -> list[Preset]:
+def user(m, profile: dict, cooling: str = AIR.id) -> list[Preset]:
     out = []
     for raw in profile.get(KEY) or []:
-        p = _from_profile(m, raw)
+        p = _from_profile(m, raw, cooling)
         if p is not None:
             out.append(p)
     return out
 
 
-def available(m, profile: dict) -> list[Preset]:
+def available(m, profile: dict, cooling: str = AIR.id) -> list[Preset]:
     """By category in the machine's order, each its built-in and then the
-    user's in the order they were made."""
-    mine = user(m, profile)
-    return [p for b in builtin(m) for p in [b] + [u for u in mine if u.base == b.id]]
+    user's in the order they were made; each with its settings in `cooling`."""
+    mine = user(m, profile, cooling)
+    return [p for b in builtin(m, cooling)
+            for p in [b] + [u for u in mine if u.base == b.id]]
 
 
-def active_in(m, profile: dict, mode: str) -> Preset | None:
+def active_in(m, profile: dict, mode: str, cooling: str = AIR.id) -> Preset | None:
     """The preset active in a mode's category: the one chosen, if it is
-    still there, else the built-in. None for a mode the machine lacks."""
+    still there, else the built-in. None for a mode the machine lacks.
+    Active is the preset's, whatever the cooling; `cooling` is which of
+    its settings come back."""
     chosen = (profile.get(ACTIVE_KEY) or {}).get(mode) \
         if isinstance(profile.get(ACTIVE_KEY), dict) else None
-    own = [p for p in available(m, profile) if p.base == mode]
+    own = [p for p in available(m, profile, cooling) if p.base == mode]
     return next((p for p in own if p.id == chosen), None) or \
         next((p for p in own if p.builtin), None)
 
@@ -177,8 +218,8 @@ def activate(profile: dict, p: Preset) -> dict:
     return out
 
 
-def find(m, profile: dict, pid: str) -> Preset | None:
-    return next((p for p in available(m, profile) if p.id == pid), None)
+def find(m, profile: dict, pid: str, cooling: str = AIR.id) -> Preset | None:
+    return next((p for p in available(m, profile, cooling) if p.id == pid), None)
 
 
 def settings_for(m, p: Preset) -> dict:
@@ -196,7 +237,7 @@ def settings_for(m, p: Preset) -> dict:
     return out
 
 
-def current(m, profile: dict, state: dict) -> Preset:
+def current(m, profile: dict, state: dict, cooling: str = AIR.id) -> Preset:
     """What's in force, as a preset: the mode the hardware reports (the
     profile's if it can't), and the CPU and GPU the profile holds."""
     cpu = gpu = None
@@ -211,7 +252,7 @@ def current(m, profile: dict, state: dict) -> Preset:
         except PresetError:
             gpu = None
     base = state.get("native_mode") or profile.get("native_mode")
-    return Preset(CUSTOM, "Custom", "", base, cpu, gpu)
+    return Preset(CUSTOM, "Custom", "", base, cpu, gpu, cooling=cooling)
 
 
 def _same(a: Preset, b: Preset) -> bool:
@@ -219,20 +260,46 @@ def _same(a: Preset, b: Preset) -> bool:
         (b.base, b.cpu_power_w, b.gpu_ctgp_offset)
 
 
-def match(m, profile: dict, state: dict) -> str:
-    """The preset in force, or CUSTOM. Two presets alike: the one last
-    applied, else the category's active one, else the first."""
-    now = current(m, profile, state)
+def match(m, profile: dict, state: dict, cooling: str = AIR.id) -> str:
+    """The preset in force, by its settings in `cooling`, or CUSTOM. Two
+    presets alike: the one last applied, else the category's active one,
+    else the first."""
+    now = current(m, profile, state, cooling)
     if now.base is None:
         return CUSTOM
-    alike = [p.id for p in available(m, profile) if _same(p, now)]
+    alike = [p.id for p in available(m, profile, cooling) if _same(p, now)]
     if not alike:
         return CUSTOM
     last = profile.get(LAST_KEY)
     if last in alike:
         return last
-    act = active_in(m, profile, now.base)
+    act = active_in(m, profile, now.base, cooling)
     return act.id if act is not None and act.id in alike else alike[0]
+
+
+def to_follow(m, profile: dict, state: dict, was: str | None, now: str,
+              coolings: list[str]) -> str | None:
+    """What to put in force on going from cooling `was` to `now`: the
+    preset that was running, by its settings in `was`, else the one active
+    in the mode in force. `was` None (at start, when nothing is known of
+    the cooling before): only a preset running by its settings in another
+    cooling, and only if they aren't also right in `now`; Custom is left
+    alone. None for nothing to do."""
+    if was is None:
+        if match(m, profile, state, now) != CUSTOM:
+            return None
+        for c in coolings:
+            if c != now and (pid := match(m, profile, state, c)) != CUSTOM:
+                return pid
+        return None
+    pid = match(m, profile, state, was)
+    if pid == CUSTOM:
+        pid = match(m, profile, state, now)
+    if pid != CUSTOM:
+        return pid
+    mode = current(m, profile, state).base
+    act = active_in(m, profile, mode, now) if mode else None
+    return act.id if act is not None else None
 
 
 def next_in_cycle(m, profile: dict, mode: str | None) -> str | None:
@@ -264,17 +331,25 @@ def summary(m, p: Preset) -> str:
     return ", ".join(parts)
 
 
-def describe(m, profile: dict) -> list[dict]:
+def describe(m, profile: dict, cooling: str = AIR.id,
+             coolings: list[str] | None = None) -> list[dict]:
     """The list for the UI, by category. `active`: the one active in its
-    category."""
+    category. The settings at the top are those in `cooling`; `cooling`
+    has them in each of `coolings`."""
     names = _mode_names(m)
     act = {mid: (a.id if (a := active_in(m, profile, mid)) else None)
            for mid in names}
+    coolings = coolings or [cooling]
+    by = {c: {p.id: p for p in available(m, profile, c)} for c in coolings}
     return [{"id": p.id, "name": p.name, "label": p.label, "icon": p.icon,
              "desc": summary(m, p), "active": act.get(p.base) == p.id,
              "builtin": p.builtin, "base": p.base, "base_name": names.get(p.base),
-             "cpu_power_w": p.cpu_power_w, "gpu_ctgp_offset": p.gpu_ctgp_offset}
-            for p in available(m, profile)]
+             "cpu_power_w": p.cpu_power_w, "gpu_ctgp_offset": p.gpu_ctgp_offset,
+             "cooling": {c: {"cpu_power_w": q.cpu_power_w,
+                             "gpu_ctgp_offset": q.gpu_ctgp_offset,
+                             "desc": summary(m, q)}
+                         for c in coolings if (q := by[c].get(p.id)) is not None}}
+            for p in available(m, profile, cooling)]
 
 
 # -- the user's own: save, rename, delete -----------------------------------
@@ -302,15 +377,42 @@ def _new_id(profile: dict, name: str) -> str:
     return pid
 
 
+def _check_block(m, raw) -> dict:
+    """One cooling's settings, as stored: only what isn't the system's."""
+    if not isinstance(raw, Mapping):
+        raise PresetError("expected {cpu_power_w, gpu_ctgp_offset} for a cooling")
+    cpu = check_cpu(m, raw.get("cpu_power_w"))
+    gpu = check_gpu(m, raw.get("gpu_ctgp_offset"))
+    out: dict = {}
+    if cpu is not None:
+        out["cpu_power_w"] = cpu
+    if gpu is not None:
+        out["gpu_ctgp_offset"] = gpu
+    return out
+
+
 def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
-         pid: str | None = None) -> tuple[dict, Preset]:
+         pid: str | None = None, *, cooling: str | None = None,
+         coolings: list[str] | None = None,
+         variants: Mapping[str, Mapping] | None = None) -> tuple[dict, Preset]:
     """Add a preset to `profile` (a copy is returned), or replace the
-    user's preset `pid`. PresetError if it can't be."""
+    user's preset `pid`. PresetError if it can't be.
+
+    Which coolings the settings are for: `variants`, {cooling: {cpu_power_w,
+    gpu_ctgp_offset}}, each its own; else `cpu_power_w` and
+    `gpu_ctgp_offset` for `cooling`; else for all of `coolings`. A cooling
+    of `coolings` not given keeps what it had, or, for a new preset, takes
+    the air settings given (else the first)."""
     name = _name(name)
+    coolings = list(coolings or [AIR.id])
     if base not in _mode_names(m):
         raise PresetError(f"{base!r} isn't one of this machine's modes")
-    cpu = check_cpu(m, cpu_power_w)
-    gpu = check_gpu(m, gpu_ctgp_offset)
+    if variants is None:
+        block = {"cpu_power_w": cpu_power_w, "gpu_ctgp_offset": gpu_ctgp_offset}
+        variants = {c: block for c in ([cooling] if cooling else coolings)}
+    if not variants:
+        raise PresetError("no settings to save")
+    given = {str(c): _check_block(m, v) for c, v in variants.items()}
     saved = [r for r in profile.get(KEY) or [] if isinstance(r, dict)]
     if pid is not None and not any(r.get("id") == pid for r in saved):
         raise PresetError("only your own presets can be changed")
@@ -322,17 +424,21 @@ def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
     if _taken(m, profile, name, but=pid):
         raise PresetError(f"there's already a preset called {name!r}")
     pid = pid or _new_id(profile, name)
-    entry = {"id": pid, "label": name, "base": base}
-    if cpu is not None:
-        entry["cpu_power_w"] = cpu
-    if gpu is not None:
-        entry["gpu_ctgp_offset"] = gpu
+    if was is not None:
+        # What it had, in every cooling, the flat settings of old included.
+        blocks = {c: _check_block(m, _block(was, c))
+                  for c in dict.fromkeys([*coolings, *_blocks(was)])}
+    else:
+        first = given.get(AIR.id) or next(iter(given.values()))
+        blocks = {c: dict(first) for c in coolings}
+    blocks.update(given)
+    entry = {"id": pid, "label": name, "base": base, "cooling": blocks}
     if any(r.get("id") == pid for r in saved):
         saved = [entry if r.get("id") == pid else r for r in saved]
     else:
         saved.append(entry)
-    return {**profile, KEY: saved}, Preset(pid, name, "", base, cpu, gpu,
-                                           icon=_mode_icons(m).get(base, ""))
+    out = {**profile, KEY: saved}
+    return out, find(m, out, pid, cooling or AIR.id)
 
 
 def rename(m, profile: dict, pid: str, name) -> dict:
@@ -359,4 +465,47 @@ def delete(profile: dict, pid: str) -> dict:
         out[ACTIVE_KEY] = {k: v for k, v in act.items() if v != pid}
         if not out[ACTIVE_KEY]:
             out.pop(ACTIVE_KEY)
+    return _drop_on_power(out, pid)
+
+
+def on_power(profile: dict) -> dict:
+    """{source: the preset put in force on changing to it, or None}."""
+    raw = profile.get(ON_POWER_KEY)
+    raw = raw if isinstance(raw, dict) else {}
+    return {s: raw.get(s) if isinstance(raw.get(s), str) else None for s in SOURCES}
+
+
+def set_on_power(m, profile: dict, source, pid) -> dict:
+    """Name the preset for changing to `source` ("ac" or "battery"); None
+    for none. Any preset, the built-ins included."""
+    if source not in SOURCES:
+        raise PresetError(f"power source: expected one of {list(SOURCES)}")
+    if pid is not None and (not isinstance(pid, str) or find(m, profile, pid) is None):
+        raise PresetError(f"unknown preset {pid!r}")
+    chosen = {s: v for s, v in on_power(profile).items() if v is not None}
+    if pid is None:
+        chosen.pop(source, None)
+    else:
+        chosen[source] = pid
+    out = {**profile, ON_POWER_KEY: chosen}
+    if not chosen:
+        out.pop(ON_POWER_KEY)
+    return out
+
+
+def for_power(m, profile: dict, source) -> str | None:
+    """The preset to put in force on changing to `source`, if one is named
+    and still there."""
+    pid = on_power(profile).get(source)
+    return pid if pid is not None and find(m, profile, pid) is not None else None
+
+
+def _drop_on_power(profile: dict, pid: str) -> dict:
+    """A deleted preset is no longer what a power source puts in force."""
+    if pid not in on_power(profile).values():
+        return profile
+    chosen = {s: v for s, v in on_power(profile).items() if v not in (None, pid)}
+    out = {**profile, ON_POWER_KEY: chosen}
+    if not chosen:
+        out.pop(ON_POWER_KEY)
     return out

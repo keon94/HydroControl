@@ -693,6 +693,9 @@ Not built now; the design leaves room for them.
   don't have. Its frames are `vendors/brands/eluktronics/lpp.py` and its
   data the family's `dock:` (done); the link stays the engine's. A second
   dock, or one shared between brands, would move to `vendors/components/`.
+  What the dock cools with is its data too (`cooling: { id: water, label,
+  icon }`), and which Bluetooth device is the dock is its adapter's
+  `is_dock(name)`. The engine knows only "air" (no dock) and "the dock's".
 
 ## Testing
 

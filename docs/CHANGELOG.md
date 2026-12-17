@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+### Told, not polling: events
+
+- **Each package with something to react to has an `events.py`**. It holds
+  a Watch: one piece of state, how to read it, and which kernel
+  subsystems' messages can mean it changed. `hydroc/core/events.py` holds
+  the pattern and the hub that waits for all of them: the kernel's uevent
+  socket and logind's wake-from-sleep signal, on one asyncio thread, with
+  nothing beyond the standard library.
+- **`hydroc/battery/events.py`: mains or battery.** Power Saver and
+  battery lighting now act when the kernel says a supply changed, instead
+  of reading the supplies every 2 s. A wake from sleep comes from logind
+  instead of a clock comparison. After a wake, the keyboard's lighting is
+  retried as each USB or HID device comes back. Changing Power Saver
+  applies it before the reply, instead of "within a tick".
+- The one timer left is Power Saver's re-assert while it is engaged: a
+  Wi-Fi reconnect resets power save and announces nothing. It runs only
+  while Power Saver is engaged.
+- **`hydroc/lpp/events.py`: the dock connected or not.** It watches the
+  kernel's Bluetooth links, then asks BlueZ which device connected and the
+  machine's dock adapter whether it's the dock. While the dock is
+  connected the machine is on its cooling ("💧 Water", from the dock's
+  data in config/), otherwise on "💨 Air". The LPP daemon recognises the
+  dock by the same rule, `DockAdapter.is_dock()`.
+- **Presets for Air and for Water.** Each of your presets keeps its CPU
+  and GPU power for air cooling and for each cooling a peripheral brings.
+  The dock connecting puts the running preset's Water settings in force,
+  and it leaving puts its Air settings back. On the Performance page, a
+  "Settings for" switch shows and edits either one; the one in force is
+  marked "(now)", and the title and notification name it. Presets saved
+  before this keep their settings as Air, and Water starts as a copy of
+  them when you first save the preset again. `/api/presets` reports
+  `cooling.now` and `cooling.kinds`, and each preset's `cooling` holds
+  its settings per kind. `/api/presets/save` takes a `cooling` (which
+  cooling's settings it sets) or `variants` (all of them).
+- **A preset for AC and one for battery.** On the Battery page, a menu
+  for each (the modes, each with a submenu of its default and your
+  presets) names the preset that plugging in or unplugging puts in
+  force, or "Keep what's running", the default, which leaves the preset
+  alone.
+  It's set with `POST /api/presets/on-power` and reported as `on_power`
+  in every presets reply.
+- `/api/battery-lighting` and `/api/power-saver` report the hub's state
+  under `watcher.events`: what each Watch holds, and how many uevents and
+  wakes it has seen.
+
 ### Presets belong to a mode, and each mode has one active
 
 - **Each mode is a column** on the Performance page: its default, which

@@ -94,6 +94,15 @@ class UIExposesNativeModesTest(unittest.TestCase):
         for route in ("/api/presets/save", "/api/presets/rename", "/api/presets/delete"):
             self.assertIn(route, self.src)
 
+    def test_a_preset_can_be_named_for_mains_and_for_battery(self):
+        self.assertIn("/api/presets/on-power", self.src)
+        self.assertIn("${onPowerCard()}", self.src)
+        self.assertIn("data-ddsub", self.src)                 # a submenu per mode
+
+    def test_air_and_water_settings_can_be_viewed(self):
+        self.assertIn('id="coolseg"', self.src)
+        self.assertIn("variants", self.src)
+
     def test_custom_says_what_it_is_based_on(self):
         self.assertIn("Custom, based on", self.src)
 

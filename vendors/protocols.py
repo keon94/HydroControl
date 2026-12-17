@@ -38,8 +38,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, CpuPower, FanCurves, FanPoint, FirmwareStatus,
-                            GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
+from vendors.models import (ChargeMode, Cooling, CpuPower, FanCurves, FanPoint,
+                            FirmwareStatus, GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
                             Toggle, VariantData)
 
 
@@ -296,6 +296,7 @@ class DockAdapter(ABC):
     engine's (hydroc.lpp.daemon)."""
 
     name: str                        # what it advertises as, matched as a substring
+    cooling: Cooling                 # what cools the machine while it's connected
     tx_uuid: str                     # the characteristic frames are written to
     rx_uuid: str                     # the one it notifies on
     fan_range: tuple[int, int]       # percent
@@ -322,6 +323,11 @@ class DockAdapter(ABC):
     def init_trailer(self) -> bytes:
         """Sent once, after the first pass of init_frames. None by default."""
         return b""
+
+    def is_dock(self, name: str) -> bool:
+        """Whether a Bluetooth device called `name` is this dock: by
+        default, `name` holds what it advertises as, in any case."""
+        return bool(name) and self.name.casefold() in name.casefold()
 
     def pump_mode_of(self, code: int) -> str | None:
         """A pump mode's name from its raw code (saved by older versions)."""

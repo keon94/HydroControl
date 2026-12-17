@@ -30,6 +30,17 @@ class ConfigTest(unittest.TestCase):
         self.assertIsInstance(d, DockAdapter)
         self.assertEqual(d.name, "CoolingSystem")
 
+    def test_it_cools_with_water(self):
+        d = dock()
+        self.assertEqual(d.cooling.id, "water")
+        self.assertEqual(d.cooling.name, "💧 Water")
+
+    def test_it_knows_itself_by_name(self):
+        d = dock()
+        self.assertTrue(d.is_dock("CoolingSystem LCT22002"))
+        self.assertFalse(d.is_dock("Creative Stage Air"))
+        self.assertFalse(d.is_dock(""))
+
     def test_the_link_is_the_nordic_uart_service(self):
         d = dock()
         self.assertEqual(d.tx_uuid, "6e400002-b5a3-f393-e0a9-e50e24dcca9e")

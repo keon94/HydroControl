@@ -189,6 +189,14 @@ become a hard import for a machine that will never have one; and one owner per d
 the same rule the chin bar follows. If the sidecar is not running the UI hides the
 section, and nothing else degrades.
 
+**Connected or not is an event, and it decides the cooling.** `hydroc/lpp/events.py`
+watches the kernel's Bluetooth links (`/sys/class/bluetooth/hci0:<handle>`, a uevent
+when one is made or lost). It then asks BlueZ which devices are connected, and the dock
+adapter whether one of them is the dock: by the address the sidecar saved, or by name.
+While it is connected the machine is on the dock's cooling, which the family's `dock:`
+names (`cooling: water`); otherwise it is on air. This is independent of the sidecar: it
+follows the link, not `bleak`.
+
 **Verified 2026-08-26** against a real dock: scan, connect, init, and fan control
 confirmed *audibly* via `POST /api/lpp/set` with `bleak` 3.0.2.
 
@@ -285,7 +293,7 @@ Measured on one machine, under CachyOS; the levers are generic Linux ones.
 
 `power_saver: auto | on | off` (default `auto`): on unplug, a bundle of levers chosen
 by measurement; on plug-in, everything given back. `hydroc/battery/powersaver.py`, driven by
-hydroc-server's power watcher.
+hydroc-server's power watcher, a subscriber to `hydroc/battery/events.py` (§6, rule 5).
 
 **Measured first, with `tools/power_saver_probe.py`** (on battery, each lever added in turn,
 system watts from `current_now × voltage_now`, 2026-10-19):
@@ -307,7 +315,7 @@ forced to `off` while engaged).
 decoder holding it open and `nvidia-persistenced` running. Fine-grained RTD3 works,
 so taking the RTX out of the session (Hyprland on the iGPU only, a logout) buys
 nothing for browsing and video. It is *watched* instead: its `runtime_status` is
-read every 2 s — which, unlike `nvidia-smi`, never wakes it — and the UI says when
+read whenever the Battery page asks — which, unlike `nvidia-smi`, never wakes it — and the UI says when
 it is awake on battery and which processes hold it. ~29 W was seen with it at P0.
 HyDE's `uwsm/env.d/01-gpu.sh` sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` and
 `VK_LAYER_NV_optimus=1` on hybrid setups, steering GL and Vulkan apps to it — the
@@ -462,6 +470,21 @@ name. The engine's own `EC` object writes nothing. See
      mode stands for, what the profile button puts in force when it reaches
      that mode. Applying a preset also makes it its mode's active one; the
      one last applied is under `preset`.
+   - A user's preset has its CPU and GPU power once per cooling: air, and
+     each kind a peripheral brings (the dock's cooling, from config). A
+     preset is its mode, its id and the cooling in force. A preset's
+     settings are stored under `cooling: {air: {...}, water: {...}}`; one
+     saved before this has its settings flat, which count as air, and a
+     missing cooling falls back to air. When the cooling changes
+     (`hydroc/lpp/events.py`), the running preset's settings for the new
+     cooling are put in force. If what's running matches no preset,
+     nothing is applied. At start nothing is applied either, unless
+     what's running is a preset's settings for another cooling.
+   - A preset may be named for mains and one for battery, under
+     `preset_on_power`. On a change of power source
+     (`hydroc/battery/events.py`), the one named is put in force, in the
+     cooling in force. None named, the change applies no preset, and the
+     one running stays. Deleting a preset un-names it.
    - Putting a preset in force goes through the same apply as everything
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
@@ -471,6 +494,24 @@ name. The engine's own `EC` object writes nothing. See
 4. **One owner per device.** Two processes writing the chin bar produced the
    original intermittency. The daemon owns the hardware, and clients talk only to
    the daemon.
+5. **Told, not polling.** What the daemon reacts to arrives as an event.
+   - Each package with something to react to has an `events.py` holding a
+     `Watch` (`hydroc/core/events.py`). A Watch is one piece of state, how to
+     read it, and which kernel subsystems' uevents can mean it changed. For
+     example, `hydroc/battery/events.py` watches mains or battery through
+     the `power_supply` class.
+   - One hub per process reads the kernel's uevent netlink socket (group 1:
+     the kernel's own messages, the same on every distribution, with or
+     without udev). It also watches logind's `PrepareForSleep` through
+     `gdbus monitor` for waking.
+   - A message is a trigger, never the answer. The Watch re-reads the
+     state the documented way and tells its subscribers only if it changed,
+     so no device name or driver detail is relied on.
+   - A burst of messages is read once, after it settles. Subscribers run in
+     order on one worker thread.
+   - The one timer left is Power Saver's re-assert while it is engaged.
+     What it guards against (a Wi-Fi reconnect resetting power save)
+     announces nothing.
 
 ### Privilege model
 

@@ -176,6 +176,24 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 /* A joined segmented control cannot wrap: its well would break across rows.
    Groups that wrap are standalone pills instead -- the design's .pick, which
    is a different element here (the RGB picker), so the style lives on these. */
+/* A menu, with submenus: the presets on AC and battery. */
+.dd{position:relative;display:inline-block}
+.ddbtn{display:inline-flex;align-items:center;gap:10px;height:30px;padding:0 10px;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);
+  font:400 12px var(--font-body);color:var(--fg)}
+.ddbtn:hover{background:var(--surface-3)}
+.ddmenu{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:30;min-width:210px;
+  padding:4px;border:1px solid var(--border);border-radius:var(--radius-sm);
+  background:var(--surface-2);box-shadow:0 10px 28px rgb(0 0 0 / .4)}
+.dd.open>.ddmenu{display:block}
+.dditem{display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;
+  height:30px;padding:0 10px;border:0;border-radius:6px;background:none;cursor:pointer;
+  text-align:left;font:400 12px var(--font-body);color:var(--muted)}
+.dditem:hover,.dditem:focus-visible,.ddsub.open>.dditem{background:var(--surface-3);color:var(--fg)}
+.dditem[aria-checked="true"]{color:var(--accent-bright)}
+.ddsub{position:relative}
+.ddsub>.ddmenu{top:-5px;left:calc(100% + 4px)}
+.ddsub:hover>.ddmenu,.ddsub.open>.ddmenu{display:block}
 .seg.wrap{background:none;padding:0;gap:8px;flex-wrap:wrap}
 .seg.wrap button{height:28px;padding:0 12px;border:1px solid transparent;border-radius:var(--radius-sm);
   background:var(--surface-2);font-size:12px;transition:background .14s,color .14s,border-color .14s}
@@ -510,7 +528,8 @@ const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
   kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
   chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppFan:null,
   effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
-  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null};
+  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null,
+  cooling:'air',coolings:[],coolView:null,onPower:{},ddOpen:null,ddSub:null};
 KEYS.forEach(k=>S.kbColors[k.id]=k.region==='wasd'?'#FFE000':'#8CBF73');
 
 const $=(s,r=document)=>r.querySelector(s);
@@ -602,6 +621,8 @@ async function refreshState(){
   const pz=await api('/api/presets');
   if(pz){S.presets=pz.presets||[];S.applied=pz.applied;S.button=pz.button||{};
     S.presetCurrent=pz.current||{};
+    const co=pz.cooling||{};S.cooling=co.now||'air';S.coolings=co.kinds||[];
+    S.onPower=pz.on_power||{};
     S.native=pz.native||[];S.nativeActive=pz.native_active||null;}
   // The calls below run one at a time and took the first paint past five
   // seconds. Every view copes with what has not arrived yet.
@@ -644,6 +665,10 @@ async function poll(){
     if(t.preset_seq!==undefined){
       if(S.presetSeq!==undefined&&t.preset_seq!==S.presetSeq)refreshState();
       S.presetSeq=t.preset_seq;}
+    // The dock connected or left: the settings in force follow it.
+    if(t.cooling!==undefined){
+      if(S.coolSeen!==undefined&&t.cooling!==S.coolSeen)refreshState();
+      S.coolSeen=t.cooling;}
     const push=(k,v)=>{if(v===null||v===undefined)return;
       const a=S.hist[k];a.push(v);if(a.length>60)a.shift();};
     push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
@@ -697,7 +722,8 @@ function render(){
 function runningName(){
   if(S.status.offline||!S.presets.length)return null;
   const p=S.presets.find(x=>x.id===S.applied);
-  return p?p.name:'Custom';
+  const name=p?p.name:'Custom';
+  return S.coolings.length>1?`${name}, ${coolName(S.cooling)}`:name;
 }
 function renderTitlebar(){
   const s=S.status,d=s.device||{},st=S.state||{};
@@ -1412,15 +1438,30 @@ function systemSwitch(id,on,label){
 // CPU and GPU cards show its settings, and a change there goes to a draft
 // of it, saved or discarded from the Presets card, never to the machine.
 // None: they show what's running, and a change applies.
+//
+// Each preset has settings for each cooling (air, and the dock's): the
+// card shows one cooling's, the one in force unless another is picked.
+// Picking another loads the running preset too, since its settings there
+// aren't what's running.
+function coolView(){
+  return S.coolView&&S.coolings.some(c=>c.id===S.coolView)?S.coolView:S.cooling;
+}
+function coolName(id){const c=S.coolings.find(x=>x.id===id);return c?c.name:id;}
 function viewed(){
-  const p=S.presets.find(x=>x.id===S.presetView);
-  return p&&p.id!==S.applied?p:null;
+  const other=coolView()!==S.cooling;
+  const p=S.presets.find(x=>x.id===(S.presetView||(other?S.applied:null)));
+  return p&&(p.id!==S.applied||other)?p:null;
+}
+// A preset as the cards name it: with the cooling, if there's more than one.
+function viewLabel(p){
+  return S.coolings.length>1?`${p.name} · ${coolName(coolView())}`:p.name;
 }
 function viewSettings(p){
-  const d=S.presetDraft;
-  if(d&&d.id===p.id)return d;
-  return {id:p.id,cpu_system:p.cpu_power_w==null,cpu_power_w:p.cpu_power_w||{},
-    gpu_system:p.gpu_ctgp_offset==null,gpu_ctgp_offset:p.gpu_ctgp_offset??0};
+  const d=S.presetDraft,c=coolView();
+  if(d&&d.id===p.id&&d.cooling===c)return d;
+  const s=(p.cooling||{})[c]||p;
+  return {id:p.id,cooling:c,cpu_system:s.cpu_power_w==null,cpu_power_w:s.cpu_power_w||{},
+    gpu_system:s.gpu_ctgp_offset==null,gpu_ctgp_offset:s.gpu_ctgp_offset??0};
 }
 function cpuPowerCard(){
   const g=(S.power||{}).cpu_power;if(!g||!g.supported)return '';
@@ -1428,7 +1469,7 @@ function cpuPowerCard(){
   const spec=g.spec,sys=v?vs.cpu_system:g.system;
   const want=v?vs.cpu_power_w:(S.profile.cpu_power_w||{}),now=v?null:S.state.cpu_power_w;
   return `<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">CPU power</div>${v?`<span class="kv">${esc(v.name)}</span>`:''}</div>
+    <div class="row"><div class="kick">CPU power</div>${v?`<span class="kv">${esc(viewLabel(v))}</span>`:''}</div>
     ${systemSwitch('cpusys',sys,'Use the system setting')}
     ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
     <div style="${sys?'opacity:.5':''}">${spec.limits.map(l=>{
@@ -1450,7 +1491,7 @@ function gpuPowerCard(){
   const v=pv?vs.gpu_ctgp_offset:(S.profile.gpu_ctgp_offset??0),now=S.state.gpu_ctgp_offset;
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">GPU power</div>
-      <span class="kv">${pv?esc(pv.name)
+      <span class="kv">${pv?esc(viewLabel(pv))
         :sys||now===null||now===undefined?'firmware':'+'+now+' W'}</span></div>
     ${systemSwitch('gpusys',sys,'Use the system setting')}
     <div style="${sys?'opacity:.5':''}">
@@ -1483,7 +1524,9 @@ function vPerf(){
   const modeOf=id=>S.presets.find(p=>p.builtin&&p.id===id)||{};
   const baseName=modeOf(cur.base).name||cur.base;
   const inForce=custom?cur.base:pre.base;
-  const v=viewed(), draft=!!(v&&S.presetDraft&&S.presetDraft.id===v.id);
+  const v=viewed(), draft=!!(v&&S.presetDraft&&S.presetDraft.id===v.id
+    &&S.presetDraft.cooling===coolView());
+  const cv=coolView(), multi=S.coolings.length>1, other=cv!==S.cooling;
   // What the actions below act on: the preset loaded, else the one running.
   const sel=v||pre;
   const mine=sel.id&&!sel.builtin?sel:null;
@@ -1495,14 +1538,19 @@ function vPerf(){
     ${cpuPowerCard()}${gpuPowerCard()}`;
   return `<div class="card">
     <div class="row"><div class="kick">Presets</div>
-      <span class="kv">${custom?(cur.base?'Custom, based on '+esc(baseName):'Custom'):esc(pre.name||act)}</span></div>
+      <span class="kv">${custom?(cur.base?'Custom, based on '+esc(baseName):'Custom'):esc(pre.name||act)}${
+        multi?' · '+esc(coolName(S.cooling)):''}</span></div>
+    ${multi?`<div class="row" style="margin-top:var(--space-2);justify-content:flex-start;gap:8px">
+      <span class="lbl">Settings for</span>
+      <div class="seg" id="coolseg">${S.coolings.map(c=>`<button data-v="${esc(c.id)}"
+        aria-pressed="${c.id===cv}">${esc(c.name)}${c.id===S.cooling?' (now)':''}</button>`).join('')}</div></div>`:''}
     <div class="pcats" id="preset">${S.presets.filter(m=>m.builtin).map(m=>{
       const own=S.presets.filter(p=>p.base===m.id);
       return `<div class="pcat${inForce===m.id?' on':''}">
         <div class="pcat-head">${esc(m.name)}</div>
         ${own.map(p=>{const running=p.id===act,shown=v?p.id===v.id:running;
           return `<div class="pvar${shown?' sel':''}${running?' running':''}" role="button" tabindex="0"
-            data-view="${esc(p.id)}" title="${esc(p.desc||'')}">
+            data-view="${esc(p.id)}" title="${esc(((p.cooling||{})[cv]||p).desc||'')}">
           <button class="pdot" data-activate="${esc(p.id)}" aria-pressed="${!!p.active}"
             title="${p.active?`${esc(m.label||m.name)}'s active preset: the performance button applies it`
               :`Make it ${esc(m.label||m.name)}'s active preset, without applying it`}">${p.active?'●':'○'}</button>
@@ -1513,8 +1561,11 @@ function vPerf(){
         </div>`;}).join('')}
       </div>`;}).join('')}</div>
     <div class="lbl" style="margin-top:var(--space-2)">${v
-      ? `Showing ${esc(v.name)}${draft?' (changed, not saved)':''}. It isn't running: changes
-         below are made to it, not to the machine.`
+      ? `Showing ${esc(v.name)}${multi?' on '+esc(coolName(cv)):''}${draft?' (changed, not saved)':''}. ${
+          v.id===S.applied?`It's running on ${esc(coolName(S.cooling))}; these are the settings it
+            takes on ${esc(coolName(cv))}`:'It isn\'t running'}: changes below are made to it, not
+         to the machine.`
+      : other ? `Click a preset to see its settings on ${esc(coolName(cv))}.`
       : custom
       ? 'Your own CPU and GPU power on '+esc(baseName||'the machine\'s mode')
         +'. Save it as a preset to come back to it.'
@@ -1538,6 +1589,9 @@ function vPerf(){
       : `The performance button beside the power key isn't in use: ${esc(b.error||'not listening')}.`}</div>
     <div class="lbl" style="margin-top:var(--space-2)">A default leaves CPU and GPU power to the
       system. The fans and the cooling dock are set on their own pages and no preset changes them.</div>
+    ${multi?`<div class="lbl" style="margin-top:var(--space-2)">Each preset has settings for
+      ${S.coolings.map(c=>esc(c.name)).join(' and ')}. The ones in force follow the dock: connecting
+      or disconnecting it puts the running preset's other settings in force.</div>`:''}
     <div class="lbl" id="presetmsg"></div>
   </div>
   ${cpuPowerCard()}${gpuPowerCard()}
@@ -1660,6 +1714,43 @@ const SAVER=[
  {id:'auto',name:'Auto',desc:'On when you unplug, off when you plug in.'},
  {id:'on',name:'On',desc:'Always on, plugged in or not.'},
  {id:'off',name:'Off',desc:'Never on.'}];
+// The preset a change to AC or to battery puts in force, if any: none
+// leaves the one running as it is. Picked from a menu of the modes, each
+// with a submenu of its default and the user's presets made from it.
+function onPowerCard(){
+  if(!S.presets.length)return '';
+  // Quietest first: Office, Balanced, Beast.
+  const modes=S.presets.filter(p=>p.builtin).reverse();
+  const pick=id=>{const p=S.presets.find(x=>x.id===id);if(!p)return "Keep what's running";
+    const b=S.presets.find(x=>x.builtin&&x.id===p.base)||p;
+    return `${b.name} › ${p.builtin?'Default':p.label}`;};
+  const item=(id,text,cur)=>`<button class="dditem" role="menuitemradio" data-v="${esc(id)}"
+    aria-checked="${cur===(id||null)}"><span>${esc(text)}</span><span>${cur===(id||null)?'✓':''}</span></button>`;
+  const dd=(src,name)=>{const cur=S.onPower[src]||null, open=S.ddOpen===src;
+    return `<div class="row" style="margin-top:var(--space-3);justify-content:flex-start;gap:8px">
+      <span class="lbl" style="min-width:64px">${name}</span>
+      <div class="dd${open?' open':''}" data-onpower="${src}">
+        <button class="ddbtn" data-ddtoggle aria-haspopup="menu" aria-expanded="${open}">
+          <span>${esc(pick(cur))}</span><span aria-hidden="true">▾</span></button>
+        <div class="ddmenu" role="menu">
+          ${item('',"Keep what's running",cur)}
+          ${modes.map(b=>{const kids=S.presets.filter(p=>p.base===b.id&&!p.builtin),
+              has=cur===b.id||kids.some(k=>k.id===cur);
+            return `<div class="ddsub${S.ddSub===src+':'+b.id?' open':''}">
+              <button class="dditem" data-ddsub="${esc(b.id)}" aria-haspopup="menu"
+                aria-checked="${has}"><span>${esc(b.name)}</span><span aria-hidden="true">${has?'✓ ':''}›</span></button>
+              <div class="ddmenu" role="menu">
+                ${item(b.id,'Default',cur)}${kids.map(k=>item(k.id,k.label,cur)).join('')}
+              </div></div>`;}).join('')}
+        </div></div></div>`;};
+  return `<div class="card" style="margin-top:var(--space-4)"><div class="kick">Presets on AC and battery</div>
+    ${dd('ac','AC')}${dd('battery','Battery')}
+    <div class="lbl" style="margin-top:var(--space-3)">Plugging in or unplugging puts the preset
+      chosen here in force${S.coolings.length>1?', with its settings for the cooling in force':''}.
+      With "Keep what's running", the preset running stays. Changes made by hand afterwards
+      stay until the next plug or unplug.</div>
+    <div class="lbl" id="onpowermsg" style="margin-top:var(--space-2)"></div></div>`;
+}
 function saverCard(){
   const p=S.saver;
   if(!p)return '';
@@ -1694,10 +1785,8 @@ function bindSaver(){
   if(seg)seg.onclick=async e=>{const b=e.target.closest('[data-v]');if(!b)return;
     const d=await api('/api/power-saver',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({mode:b.dataset.v})});
-    if(d&&d.mode)S.saver=d;
-    render();
-    // The watcher applies it within a tick; read back what it did.
-    setTimeout(async()=>{const s=await api('/api/power-saver');if(s){S.saver=s;render();}},2500);};
+    if(d&&d.mode)S.saver=d;   // applied before the reply: it says what it did
+    render();};
 }
 
 function bindBattLight(){
@@ -1715,6 +1804,7 @@ function vBatt(){
   const cp=S.state.charge_profile;
   return `<div class="drift" id="fabricating" style="display:none"></div>
   ${saverCard()}
+  ${onPowerCard()}
   ${battLightCard()}
   <div class="card"><div class="kick">Charging mode</div>
     <div class="seg" id="charge">${CHARGE.map(c=>
@@ -2039,7 +2129,7 @@ function bind(){
   const cpuw=()=>{const o={};document.querySelectorAll('[data-cpuw]').forEach(r=>o[r.dataset.cpuw]=+r.value);return o;};
   // With a preset loaded (not running), a change goes to its draft.
   const redraft=ch=>{const p=viewed();if(!p)return false;
-    S.presetDraft={...viewSettings(p),...ch,id:p.id};render();return true;};
+    S.presetDraft={...viewSettings(p),...ch,id:p.id,cooling:coolView()};render();return true;};
   const cpusys=$('#cpusys');
   if(cpusys)cpusys.onclick=()=>{const p=viewed();
     if(p){redraft({cpu_system:!viewSettings(p).cpu_system,cpu_power_w:cpuw()});return;}
@@ -2122,7 +2212,14 @@ function bind(){
     const was=viewed();
     if(S.presetDraft&&was&&was.id!==id)msg('#presetmsg',`discarded the changes to ${was.name}`);
     if(!was||was.id!==id)S.presetDraft=null;
-    S.presetView=id===S.applied?null:id;S.presetEdit=null;render();};
+    S.presetView=id===S.applied&&coolView()===S.cooling?null:id;S.presetEdit=null;render();};
+  const coolseg=$('#coolseg');
+  if(coolseg)coolseg.onclick=e=>{const b=e.target.closest('[data-v]');if(!b||b.dataset.v===coolView())return;
+    const was=viewed();
+    if(S.presetDraft&&was)msg('#presetmsg',`discarded the changes to ${viewLabel(was)}`);
+    S.presetDraft=null;S.presetEdit=null;S.coolView=b.dataset.v;
+    if(S.presetView===S.applied&&b.dataset.v===S.cooling)S.presetView=null;
+    render();};
   if(preset){
     preset.onclick=async e=>{
       const ap=e.target.closest('[data-apply]'),dot=e.target.closest('[data-activate]'),
@@ -2141,17 +2238,25 @@ function bind(){
     preset.onkeydown=e=>{const row=e.target.closest('[data-view]');
       if(row&&e.target===row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();view(row.dataset.view);}};
   }
-  const pb=$('#presetback');if(pb)pb.onclick=()=>{S.presetView=null;S.presetDraft=null;render();};
+  const pb=$('#presetback');if(pb)pb.onclick=()=>{
+    S.presetView=null;S.presetDraft=null;S.coolView=null;render();};
   const pdis=$('#presetdiscard');if(pdis)pdis.onclick=()=>{S.presetDraft=null;render();};
-  // A loaded preset's settings as the server takes them.
-  const viewBody=()=>{const p=viewed(),vs=viewSettings(p);
-    return {base:p.base,cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,
-      gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset};};
+  // A loaded preset's settings as the server takes them: for the cooling
+  // shown, or (all) for every cooling, the others as the preset has them.
+  const viewBody=all=>{const p=viewed(),vs=viewSettings(p),c=coolView();
+    const shown={cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,
+      gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset};
+    if(!all||!S.coolings.length)return {base:p.base,cooling:c,...shown};
+    const variants={};
+    for(const k of S.coolings){const s=(p.cooling||{})[k.id]||p;
+      variants[k.id]=k.id===c?shown:{cpu_power_w:s.cpu_power_w??null,
+        gpu_ctgp_offset:s.gpu_ctgp_offset??null};}
+    return {base:p.base,variants};};
   const pst=$('#presetstore');
   if(pst)pst.onclick=async()=>{const p=viewed();if(!p)return;
     const d=await presetPost('/api/presets/save',{id:p.id,name:p.label,...viewBody()});
     if(d&&d.ok)S.presetDraft=null;
-    presetDone(d,`saved ${p.name}`);};
+    presetDone(d,`saved ${viewLabel(p)}`);};
   const edit=(op)=>{
     const p=viewed()||S.presets.find(x=>x.id===S.applied)||{};
     S.presetEdit={op,id:op==='rename'?p.id:null};
@@ -2161,6 +2266,7 @@ function bind(){
   const pr=$('#presetrename');if(pr)pr.onclick=()=>edit('rename');
   const presetDone=(d,what)=>{
     if(d&&d.ok){S.presetEdit=null;S.presets=d.presets||S.presets;
+      if(d.on_power)S.onPower=d.on_power;
       if(d.applied)S.applied=d.applied;render();msg('#presetmsg',what);refreshState();}
     else msg('#presetmsg','failed: '+((d&&d.error)||'no response'),true);};
   const pu=$('#presetupdate');
@@ -2168,6 +2274,21 @@ function bind(){
     const last=S.presets.find(p=>p.id===S.profile.preset);if(!last)return;
     presetDone(await presetPost('/api/presets/save',{id:last.id,name:last.label}),
       `updated ${last.name}`);};
+  document.querySelectorAll('[data-onpower]').forEach(g=>g.onclick=async e=>{
+    const src=g.dataset.onpower;
+    if(e.target.closest('[data-ddtoggle]')){
+      S.ddOpen=S.ddOpen===src?null:src;S.ddSub=null;render();return;}
+    const sub=e.target.closest('[data-ddsub]');
+    if(sub){const k=src+':'+sub.dataset.ddsub;S.ddSub=S.ddSub===k?null:k;render();return;}
+    const b=e.target.closest('[data-v]');if(!b)return;
+    const id=b.dataset.v||null;
+    S.ddOpen=null;S.ddSub=null;
+    if((S.onPower[src]||null)===id){render();return;}
+    const d=await presetPost('/api/presets/on-power',{source:src,id});
+    if(d&&d.ok){S.onPower=d.on_power||S.onPower;render();
+      const p=S.presets.find(x=>x.id===id);
+      msg('#onpowermsg',`${src==='ac'?'on AC':'on battery'}: ${p?p.name:'keep what\'s running'}`);}
+    else{render();msg('#onpowermsg','failed: '+((d&&d.error)||'no response'),true);}});
   const pd=$('#presetdelete');
   if(pd)pd.onclick=async()=>{
     const p=viewed()||S.presets.find(x=>x.id===S.applied);if(!p||p.builtin)return;
@@ -2184,7 +2305,7 @@ function bind(){
       const v=viewed();
       const d=ed.op==='rename'
         ?await presetPost('/api/presets/rename',{id:ed.id,name})
-        :await presetPost('/api/presets/save',v?{name,...viewBody()}:{name});
+        :await presetPost('/api/presets/save',v?{name,...viewBody(true)}:{name});
       if(d&&d.ok&&ed.op!=='rename'&&v){S.presetDraft=null;S.presetView=d.id;}
       presetDone(d,ed.op==='rename'?`renamed to ${name}`:`saved ${name}`);};
     pn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok();}
@@ -2350,6 +2471,11 @@ window.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();S.sel=KEYS.map(k=>k.id);render();}
 });
 
+// An open menu closes on a click outside it, or Escape.
+document.addEventListener('click',e=>{
+  if(S.ddOpen&&!e.target.closest('.dd')){S.ddOpen=null;S.ddSub=null;render();}});
+window.addEventListener('keydown',e=>{
+  if(S.ddOpen&&e.key==='Escape'){S.ddOpen=null;S.ddSub=null;render();}});
 window.addEventListener('resize',sizeCurves);
 // The nav needs no live data, so it does not wait for the first EC read.
 renderNav();refreshState();poll();setInterval(poll,1000);setInterval(refreshState,10000);

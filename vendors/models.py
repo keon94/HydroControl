@@ -245,6 +245,19 @@ class Mode:
 
 
 @dataclass(frozen=True)
+class Cooling:
+    """What the machine is cooled by: its own fans ("air", the engine's), or
+    a dock's, while one is connected."""
+    id: str
+    label: str
+    icon: str = ""
+
+    @property
+    def name(self) -> str:
+        return f"{self.icon} {self.label}" if self.icon else self.label
+
+
+@dataclass(frozen=True)
 class GpuMode:
     id: str                          # igpu, dgpu or dynamic
     label: str

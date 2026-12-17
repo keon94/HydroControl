@@ -11,7 +11,10 @@ from dataclasses import dataclass
 class Preset:
     """One of the machine's modes, with the CPU and GPU power on top.
     `cpu_power_w` and `gpu_ctgp_offset` are None where the preset leaves
-    them to the system. Built-in presets are the modes alone."""
+    them to the system. Built-in presets are the modes alone.
+
+    A preset has settings for each cooling the machine can be in (air, and
+    a dock's), and this is one of them: (base, id, cooling) is unique."""
     id: str
     label: str
     description: str
@@ -20,6 +23,7 @@ class Preset:
     gpu_ctgp_offset: int | None = None
     builtin: bool = False
     icon: str = ""                                  # the mode's, for a built-in
+    cooling: str = "air"                            # which of its settings these are
 
     @property
     def name(self) -> str:

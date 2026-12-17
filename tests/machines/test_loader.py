@@ -723,7 +723,8 @@ class PeripheralConfig(Fixture):
 class DockConfig(Fixture):
     """A family's dock, checked by its brand's code in vendors/."""
 
-    DOCK = {"ble": {"name": "CoolingSystem",
+    DOCK = {"cooling": {"id": "water", "label": "Water", "icon": "💧"},
+            "ble": {"name": "CoolingSystem",
                     "tx": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
                     "rx": "6e400003-b5a3-f393-e0a9-e50e24dcca9e"},
             "pump_modes": [{"name": "low", "code": 2}, {"name": "medium", "code": 3}]}
@@ -743,6 +744,11 @@ class DockConfig(Fixture):
         dock = copy.deepcopy(self.DOCK)
         dock["ble"]["tx"] = "6e400002"
         self.rejected(self.doc(dock), says="dock", rel=self.REL)
+
+    def test_its_cooling_cant_be_air(self):
+        dock = copy.deepcopy(self.DOCK)
+        dock["cooling"]["id"] = "air"
+        self.rejected(self.doc(dock), says="cooling", rel=self.REL)
 
     def test_the_brands_own_rule(self):
         dock = copy.deepcopy(self.DOCK)

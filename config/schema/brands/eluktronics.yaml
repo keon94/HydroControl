@@ -16,8 +16,33 @@ properties:
       vendors/brands/eluktronics/lpp.py builds its frames.
     type: object
     additionalProperties: false
-    required: [ble, pump_modes]
+    required: [cooling, ble, pump_modes]
     properties:
+      cooling:
+        description: >
+          What the machine is cooled by while the dock is connected. Each
+          preset has a setting for it beside the one for air, the machine's
+          own cooling, and connecting or disconnecting the dock switches
+          between them.
+        type: object
+        additionalProperties: false
+        required: [id, label, icon]
+        properties:
+          id:
+            description: What the engine and the profile call it; not "air".
+            allOf:
+              - $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+              - not: { const: air }
+          label:
+            description: What people see.
+            type: string
+            minLength: 1
+          icon:
+            description: >
+              Shown before the label, as a mode's icon is: one emoji or
+              character.
+            type: string
+            minLength: 1
       ble:
         description: How it is found and written over Bluetooth LE.
         type: object

@@ -13,6 +13,7 @@ from unittest import mock
 
 from hydroc.battery import dimming as batterylight
 from hydroc import server
+from hydroc.core.models import Uevent
 
 
 class Kbd:
@@ -80,59 +81,61 @@ class FakeLight:
         return {"changed": True, "actions": ["re-sent"]}
 
 
-class ResumeDetectTest(unittest.TestCase):
+class ResumeTest(unittest.TestCase):
+    """Told of a wake, the keyboard is relit; while USB settles, each device
+    that appears is a cue to try again, until the window closes."""
 
     def watcher(self, light):
-        p = mock.patch.object(server, "_battery_light", light)
-        p.start()
-        self.addCleanup(p.stop)
+        for target, attr, new in (
+                (server, "_battery_light", light),
+                (server, "load_profile", lambda: ({}, "/x")),
+                (server.batterylight, "on_external_power", lambda: True)):
+            p = mock.patch.object(target, attr, new)
+            p.start()
+            self.addCleanup(p.stop)
         w = server.PowerWatcher()
-        w._slept = 100.0
+        w.reconcile = lambda force=False: None
+        w._after = mock.Mock()
         return w
 
-    def test_no_sleep_no_resume(self):
-        w = self.watcher(FakeLight())
-        with mock.patch.object(server.PowerWatcher, "sleep_offset", return_value=100.4):
-            self.assertFalse(w._resumed(0.0))
+    def test_resume_relights_and_reasserts(self):
+        light = FakeLight()
+        w = self.watcher(light)
+        w._seen_saver = ("x",)
+        w.on_resume()
+        self.assertEqual(light.calls, 1)
+        self.assertIsNone(w._seen_saver, "Power Saver not re-asserted on resume")
+        self.assertIsNone(w._kbd_resume_until)
 
-    def test_sleep_is_detected_once(self):
-        w = self.watcher(FakeLight())
-        with mock.patch.object(server.PowerWatcher, "sleep_offset", return_value=700.0):
-            self.assertTrue(w._resumed(0.0))
-            self.assertFalse(w._resumed(2.0))
-
-    def test_resume_forces_power_saver_reassert(self):
-        w = self.watcher(FakeLight())
-        w._asserted = 50.0
-        with mock.patch.object(server.PowerWatcher, "sleep_offset", return_value=700.0):
-            w._resumed(60.0)
-        self.assertEqual(w._asserted, 0.0)
-
-    def test_keyboard_retried_until_usb_settles(self):
+    def test_keyboard_retried_as_devices_appear(self):
         light = FakeLight(fail=2)
         w = self.watcher(light)
-        with mock.patch.object(server.PowerWatcher, "sleep_offset", return_value=700.0):
-            w._resumed(0.0)
-        prof = {}
-        for t in (0.0, 2.0, 4.0, 6.0):
-            w._keyboard_after_resume(prof, True, t)
-        self.assertEqual(light.calls, 3, "stopped retrying, or kept going after success")
+        w.on_resume()
+        self.assertIsNotNone(w._kbd_resume_until)
+        add = Uevent("add", "/devices/x", "hidraw")
+        w._on_device(Uevent("remove", "/devices/x", "hidraw"))
+        self.assertEqual(light.calls, 1, "retried on a device leaving")
+        w._on_device(add)
+        w._on_device(add)
+        self.assertEqual(light.calls, 3)
         self.assertIsNone(w._kbd_resume_until)
+        w._on_device(add)
+        self.assertEqual(light.calls, 3, "kept going after success")
 
     def test_keyboard_gives_up_after_the_window(self):
         light = FakeLight(fail=999)
         w = self.watcher(light)
-        with mock.patch.object(server.PowerWatcher, "sleep_offset", return_value=700.0):
-            w._resumed(0.0)
-        w._keyboard_after_resume({}, True, 1.0)
-        self.assertIsNotNone(w._kbd_resume_until)
-        w._keyboard_after_resume({}, True, w.RESUME_RETRY_S + 1)
+        w.on_resume()
+        w._after.assert_called_once_with(w.RESUME_RETRY_S, w._keyboard_after_resume)
+        w._kbd_resume_until = 0.0                            # the window closed
+        w._keyboard_after_resume()
         self.assertIsNone(w._kbd_resume_until)
 
     def test_nothing_without_a_resume(self):
         light = FakeLight()
         w = self.watcher(light)
-        w._keyboard_after_resume({}, True, 0.0)
+        w._on_device(Uevent("add", "/devices/x", "usb"))
+        w._keyboard_after_resume()
         self.assertEqual(light.calls, 0)
 
 

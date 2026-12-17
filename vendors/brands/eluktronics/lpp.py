@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Mapping
 
 from vendors.compat import override
+from vendors.models import Cooling
 from vendors.protocols import DockAdapter
 
 FRAME_START = 0xFE
@@ -66,6 +67,8 @@ class Lpp(DockAdapter):
     def __init__(self, data: Mapping):
         ble = data["ble"]
         self.name = ble["name"]
+        c = data["cooling"]
+        self.cooling = Cooling(c["id"], c["label"], c.get("icon", ""))
         self.tx_uuid = ble["tx"]
         self.rx_uuid = ble["rx"]
         self.fan_range = (FAN_MIN, FAN_MAX)

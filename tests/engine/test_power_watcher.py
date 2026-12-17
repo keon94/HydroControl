@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""The power watcher's timing: act on a change, re-assert only while engaged,
-and let battery lighting see Power Saver's effect."""
+"""The power watcher: told of a change, it acts once; it re-asserts only
+while engaged; and battery lighting sees Power Saver's effect."""
 
 import unittest
 from unittest import mock
 
 from hydroc import server
+from hydroc.core import events
 
 
 class FakeSaver:
@@ -18,40 +19,97 @@ class FakeSaver:
         return {"changed": self.calls == 1, "active": self.active, "actions": []}
 
 
+class FakeLight:
+    def __init__(self):
+        self.calls = 0
+
+    def reconcile(self, profile, on_battery):
+        self.calls += 1
+        return {"changed": False, "actions": []}
+
+
 class SaverTimingTest(unittest.TestCase):
 
-    def watcher(self, saver):
-        p = mock.patch.object(server, "_power_saver", saver)
-        p.start()
-        self.addCleanup(p.stop)
-        return server.PowerWatcher()
+    def watcher(self, saver, profile=None, ext=False):
+        self.profile = profile if profile is not None else {"power_saver": "auto"}
+        self.ext = ext
+        for target, attr, new in (
+                (server, "_power_saver", saver),
+                (server, "_battery_light", FakeLight()),
+                (server, "load_profile", lambda: (self.profile, "/x")),
+                (server.batterylight, "on_external_power", lambda: self.ext)):
+            p = mock.patch.object(target, attr, new)
+            p.start()
+            self.addCleanup(p.stop)
+        w = server.PowerWatcher()
+        self.addCleanup(lambda: w._timer and w._timer.cancel())
+        return w
 
     def test_acts_once_per_change(self):
         s = FakeSaver()
         w = self.watcher(s)
-        prof = {"power_saver": "auto"}
-        w._saver(prof, False, 0.0)
-        w._saver(prof, False, 10_000.0)
+        w.reconcile()
+        w.reconcile()
         self.assertEqual(s.calls, 1, "re-ran with nothing changed and nothing engaged")
-        w._saver(prof, True, 10_001.0)                       # plugged in
+        self.ext = True                                      # plugged in
+        w.reconcile()
         self.assertEqual(s.calls, 2)
+
+    def test_no_timer_unless_engaged(self):
+        w = self.watcher(FakeSaver(active=False))
+        w.reconcile()
+        self.assertIsNone(w._timer, "a timer runs with nothing to re-assert")
 
     def test_reasserts_while_engaged(self):
         s = FakeSaver(active=True)
         w = self.watcher(s)
-        prof = {"power_saver": "auto"}
-        w._saver(prof, False, 0.0)
-        w._saver(prof, False, w.REASSERT_S - 1)
-        self.assertEqual(s.calls, 1)
-        w._saver(prof, False, w.REASSERT_S)
+        w.reconcile()
+        self.assertIsNotNone(w._timer, "engaged, and nothing will re-assert it")
+        self.assertEqual(w._timer.interval, w.REASSERT_S)
+        w._reassert()                                        # the timer firing
         self.assertEqual(s.calls, 2)
 
     def test_mode_change_acts_immediately(self):
         s = FakeSaver()
         w = self.watcher(s)
-        w._saver({"power_saver": "auto"}, True, 0.0)
-        w._saver({"power_saver": "on"}, True, 1.0)
+        w.reconcile()
+        self.profile = {"power_saver": "on"}
+        w.reconcile()
         self.assertEqual(s.calls, 2)
+
+    def test_forced_acts_with_nothing_changed(self):
+        s = FakeSaver()
+        w = self.watcher(s)
+        w.reconcile()
+        w.reconcile(force=True)
+        self.assertEqual(s.calls, 2)
+
+    def test_a_failure_is_kept_and_retried(self):
+        w = self.watcher(FakeSaver())
+
+        def broken():
+            raise SystemExit("profile unreadable")
+        with mock.patch.object(server, "load_profile", broken):
+            w.reconcile()
+        self.assertEqual(w.error, "profile unreadable")
+        self.assertIsNotNone(w._timer, "a failure with nothing to retry it")
+        w._reassert()
+        self.assertIsNone(w.error)
+
+
+class SubscribesTest(unittest.TestCase):
+    """It is told; it doesn't ask."""
+
+    def test_power_source_and_resume_and_devices(self):
+        hub = events.Hub()
+        w = server.PowerWatcher()
+        with mock.patch.object(server.battery_events, "power_source",
+                               server.battery_events.PowerSource("/nonexistent")) as src:
+            w.start(hub)
+            self.assertEqual(len(src._subs), 1)
+        self.assertEqual(hub._started, [w.reconcile], "no reconcile for the state at start")
+        self.assertEqual(hub._woke, [w.on_resume])
+        self.assertEqual([s for s, _ in hub._raw], [("usb", "hidraw")])
 
 
 class LightKeyTest(unittest.TestCase):

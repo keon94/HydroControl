@@ -66,3 +66,21 @@ class Group:
     switch: str
     keys: tuple[str, ...]
     release: str                     # the capability's method that hands it back
+
+
+@dataclass(frozen=True)
+class Uevent:
+    """One message from the kernel: a device added, removed or changed.
+    `props` is everything after the header, KEY=value, as the kernel sent it."""
+    action: str                      # add, remove, change, bind, unbind, ...
+    devpath: str                     # under /sys
+    subsystem: str
+    props: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Transition:
+    """A watched state, from what it was to what it is now."""
+    watch: str                       # the watch's name
+    was: object
+    now: object

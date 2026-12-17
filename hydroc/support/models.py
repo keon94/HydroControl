@@ -11,3 +11,11 @@ class Dep:
     probe: str          # python source; exit 0 = present, prints a detail line
     remedy: str
     optional: bool = True
+
+
+@dataclass(frozen=True)
+class BtDevice:
+    """A Bluetooth device BlueZ knows: paired, seen, or connected."""
+    address: str
+    name: str
+    connected: bool
