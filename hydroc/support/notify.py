@@ -28,7 +28,7 @@ log = logging.getLogger("hydroc.notify")
 
 APP = "HydroControl"
 DESKTOP_ENTRY = "hydrocontrol"     # ui/app/hydrocontrol.desktop
-ICON = "applications-system"   # the launcher's (hydrocontrol.desktop)
+ICON = "hydrocontrol"          # the launcher's (hydrocontrol.desktop), ui/app/icons
 TIMEOUT_MS = 3000
 
 ENABLED = True                     # the test suite turns it off (tests/__init__.py)

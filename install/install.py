@@ -629,24 +629,41 @@ def lpp_daemon_unit() -> str | None:
 # ── 4b. desktop application ──────────────────────────────────────────────────
 
 LAUNCHER = """#!/bin/sh
-# HydroControl desktop app. The UI is served by the daemon; this is the window.
+# HydroControl: {what}. The UI is served by the daemon.
 export PYTHONPATH="{dir}${{PYTHONPATH:+:$PYTHONPATH}}"
-exec {python} -m ui.app "$@"
+exec {python} -m {module} "$@"
 """
+ICON_SRC = ("ui", "app", "icons", "hydrocontrol.svg")
+ICON_DEST = "/usr/share/icons/hicolor/scalable/apps/hydrocontrol.svg"
+TRAY_AUTOSTART = "/etc/xdg/autostart/hydrocontrol-tray.desktop"
+
+
+def write_launcher(name: str, *, module: str, what: str) -> None:
+    """/usr/local/bin/<name>: `module` run from the deployed copy."""
+    path = os.path.join("/usr/local/bin", name)
+    with open(path, "w") as fh:
+        fh.write(LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON, module=module, what=what))
+    os.chmod(path, 0o755)
+
+
+def copy_file(src: tuple[str, ...], dest: str) -> None:
+    """A file of the deployed copy to `dest`, readable by all."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copy(os.path.join(TREE, *src), dest)
+    os.chmod(dest, 0o644)
 
 
 def install_desktop(plat: Platform) -> None:
     step("Installing the desktop application")
+    copy_file(ICON_SRC, ICON_DEST)
+    if have("gtk-update-icon-cache"):
+        run(["gtk-update-icon-cache", "-q", "-t", "/usr/share/icons/hicolor"])
     probe = ('import gi; gi.require_version("Gtk","4.0"); '
              'gi.require_version("WebKit","6.0")')
     if run([SYSTEM_PYTHON, "-c", probe]).returncode == 0:
-        with open("/usr/local/bin/hydrocontrol", "w") as fh:
-            fh.write(LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON))
-        os.chmod("/usr/local/bin/hydrocontrol", 0o755)
-        os.makedirs("/usr/share/applications", exist_ok=True)
-        shutil.copy(os.path.join(TREE, "ui", "app", "hydrocontrol.desktop"),
-                    "/usr/share/applications/hydrocontrol.desktop")
-        os.chmod("/usr/share/applications/hydrocontrol.desktop", 0o644)
+        write_launcher("hydrocontrol", module="ui.app", what="the window")
+        copy_file(("ui", "app", "hydrocontrol.desktop"),
+                  "/usr/share/applications/hydrocontrol.desktop")
         if have("update-desktop-database"):
             run(["update-desktop-database", "/usr/share/applications"])
         ok("hydrocontrol launcher + application menu entry")
@@ -654,7 +671,23 @@ def install_desktop(plat: Platform) -> None:
         warn("GTK4 / WebKitGTK 6.0 not available -- desktop app not installed")
         hint = plat.missing_hint(["gtk4", "webkit", "gobject"], os.uname().release)
         warn(f"  install them with:  {hint[0]}")
+    install_tray(plat)
     install_display_unit()
+
+
+def install_tray(plat: Platform) -> None:
+    """The tray icon (ui/tray): its launcher, and an XDG autostart entry
+    that puts it in the panel at each login. It needs only PyGObject's Gio:
+    no toolkit, so it runs under any desktop whose panel hosts
+    StatusNotifierItems."""
+    probe = 'import gi; gi.require_version("Gio","2.0"); from gi.repository import Gio'
+    if run([SYSTEM_PYTHON, "-c", probe]).returncode != 0:
+        warn("PyGObject not available -- tray icon not installed")
+        warn(f"  install it with:  {plat.missing_hint(['gobject'], os.uname().release)[0]}")
+        return
+    write_launcher("hydrocontrol-tray", module="ui.tray", what="the tray icon")
+    copy_file(("ui", "tray", "hydrocontrol-tray.desktop"), TRAY_AUTOSTART)
+    ok("hydrocontrol-tray: in the panel from the next login, or run hydrocontrol-tray now")
 
 
 DISPLAY_UNIT = "/etc/systemd/user/hydroc-display.service"

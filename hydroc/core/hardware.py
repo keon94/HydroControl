@@ -342,6 +342,15 @@ class Hardware:
             "charge_modes": self._charge_modes(),
         }
 
+    def charge_stop(self, profile: dict) -> int:
+        """Where charging stops, in percent: the limit saved, else the saved
+        charge mode's where known, else full."""
+        if profile.get(CHARGE_LIMIT_KEY):
+            return int(profile[CHARGE_LIMIT_KEY])
+        mode = profile.get(CHARGE_MODE_KEY)
+        limits = [c["limit_pct"] for c in self._charge_modes() if c["id"] == mode]
+        return limits[0] if limits and limits[0] else 100
+
     @staticmethod
     def _charge_modes() -> list[dict]:
         """Each charging mode, with the charge it stops at where known."""

@@ -94,10 +94,11 @@ machine directly:
 - A change goes to a draft of it. Picking another, or another cooling,
   drops the draft, and the page says so.
 - A bar fixed to the bottom of the page holds **Undo**, **Save** and, for
-  presets, **Apply**. Save writes the draft into one of the user's own (the
-  machine's own can't change). Apply puts the preset shown in force, saved
-  or not. A button that can't be used now is disabled, and its tooltip says
-  why.
+  presets, **Apply now**. Save writes the draft into one of the user's own
+  (the machine's own can't change). Apply now puts the preset shown in
+  force, saved or not, until an event set to put another in force happens;
+  its tooltip names those events. A button that can't be used now is
+  disabled, and its tooltip says why.
 - Fan and dock profiles have no Apply: the preset in force names which is
   in force. Saving the one in force writes it at once, and the page says
   so. A shortcut opens the profile the running preset names, to see a
@@ -111,6 +112,20 @@ machine directly:
 A preset's fan and dock profile follow the saved preset: Apply on a draft
 that changes them is disabled until it is saved. On the dock page, System
 and Custom for the fan and the pump are part of the dock profile shown.
+
+## The tray icon
+
+The tray icon is the app at a glance, not a second app: its tooltip shows
+the figures the Statistics pane shows, worded the same, and its menu does
+the few things worth a click from the panel (open the app, put a preset in
+force, pick the figures). The panel draws the menu; the icon has no window.
+
+- The preset running is a disabled entry, read only, as it is everywhere
+  but the Performance page.
+- A mode the firmware refuses on the power source in use is greyed, with
+  why in its label: a menu entry has no tooltip.
+- A preset that can't be put in force says why in a notification; one that
+  is gets the service's own.
 
 ## The per-key keyboard editor
 

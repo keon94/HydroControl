@@ -162,6 +162,13 @@ class Daemon:
         """Keep the profile; the path written."""
         return self.profiles.save(profile)
 
+    def readings(self, *, gpu: bool = False) -> dict:
+        """The kernel's and the EC's readings, each as fresh as its interval,
+        and the GPU's own when asked; with the power source."""
+        return {**(self.kernel_telemetry.get() or {}), **(self.ec_telemetry.get() or {}),
+                **(self.gpu_telemetry.get() if gpu else {}),
+                "power_source": battery_events.power_source.state}
+
     def lpp(self, request: dict, timeout: float = 12.0) -> dict:
         """One request to the dock's link. With no link (no dock in config/,
         no bleak, turned off), "running": False and why."""

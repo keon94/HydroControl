@@ -127,11 +127,24 @@ class UIExposesNativeModesTest(unittest.TestCase):
 
     def test_undo_save_and_apply_are_in_a_bar_at_the_foot(self):
         bar = self.src[self.src.index("function actionBar"):self.src.index("function bindActionBar")]
-        for act in ("'undo','Undo'", "'save','Save'", "'apply','Apply'", "ACT_ICON[act]"):
+        for act in ("'undo','Undo'", "'save','Save'", "b('apply',apply.label||'Apply'",
+                    "ACT_ICON[act]"):
             self.assertIn(act, bar)
         self.assertIn(".actbar{position:sticky;bottom:", self.src)
         perf = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
         self.assertEqual(perf.count("${perfBar()}"), 2)         # with modes, and without
+
+    def test_apply_now_says_what_replaces_it(self):
+        """On Performance alone: in force now, until an event set to put a
+        preset in force does; the reason it can't be used comes first."""
+        bar = self.src[self.src.index("function perfBar"):self.src.index("function vPerf")]
+        self.assertIn("{label:'Apply now',tip:overriddenBy()}", bar)
+        for event in ("ac:'plugging in the power brick'", "usbc:'plugging in USB-C'",
+                      "battery:'unplugging'", "the performance button steps to the next mode",
+                      "Nothing is set to replace them"):
+            self.assertIn(event, bar)
+        self.assertIn("const t=[why[act],tip].filter(Boolean)", self.src)
+        self.assertEqual(self.src.count("'Apply now'"), 1)
 
     def test_save_goes_only_into_the_users_own(self):
         bar = self.src[self.src.index("function perfBar"):]
@@ -271,7 +284,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("S.fan.by_cooling", self.src)
         self.assertIn('id="fanshow"', self.src)
         i = self.src.index("function actionBar")
-        self.assertIn("act in why?", self.src[i:i + 200])        # a bar without Apply
+        self.assertIn("if(!(act in why))return '';", self.src[i:i + 200])   # a bar without Apply
 
     def test_air_and_water_settings_can_be_viewed(self):
         self.assertIn('id="coolseg"', self.src)

@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MIT
+"""The tray icon (ui/tray): its tooltip and menu from what the daemon
+serves, the figures it shows kept per user, and its D-Bus menu."""
+
+import importlib.util
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from ui.tray import prefs, view
+from ui.tray.models import CHECKMARK, RADIO, MenuItem, TrayPrefs
+
+CATALOG = [{"id": "cpu_temp", "group": "CPU", "label": "Temp", "needs": ""},
+           {"id": "gpu_core", "group": "GPU", "label": "Core", "needs": "gpu"},
+           {"id": "battery_pct", "group": "Power", "label": "Battery", "needs": ""}]
+LISTING = {"applied": "mine", "power_now": "battery",
+           "presets": [{"id": "beast", "name": "🚀 Beast", "base": "beast"},
+                       {"id": "mine", "name": "🚀 Mine", "base": "beast"},
+                       {"id": "office", "name": "🍃 Office", "base": "office"}],
+           "native": [{"id": "beast", "name": "🚀 Beast", "refused_on": ["battery"]},
+                      {"id": "office", "name": "🍃 Office", "refused_on": []}],
+           "cooling": {"now": "water", "kinds": [{"id": "air", "name": "💨 Air"},
+                                                 {"id": "water", "name": "💧 Water"}]}}
+CLICKS: list = []
+ACT = view.Actions(open_app=lambda: CLICKS.append("open"),
+                   set_preset=lambda p: CLICKS.append(p),
+                   toggle_stat=lambda s: CLICKS.append(s), quit=lambda: None)
+
+
+class Tooltip(unittest.TestCase):
+
+    def test_the_running_preset_and_a_line_per_section(self):
+        rows = [{"id": "cpu_mhz", "group": "CPU", "label": "Clock", "text": "3240 MHz"},
+                {"id": "cpu_temp", "group": "CPU", "label": "Temp", "text": "56 °C"},
+                {"id": "battery_left", "group": "Power", "label": "To full", "text": "1:24"}]
+        title, body = view.tooltip(LISTING, rows)
+        self.assertEqual(title, "HydroControl — 🚀 Mine · 💧 Water")
+        self.assertEqual(body, "<b>CPU</b>  Clock 3240 MHz · Temp 56 °C<br/><b>Power</b>  To full 1:24")
+
+    def test_markup_in_a_figure_is_text(self):
+        _, body = view.tooltip(LISTING, [{"group": "A&B", "label": "<x>", "text": "1"}])
+        self.assertEqual(body, "<b>A&amp;B</b>  &lt;x&gt; 1")
+
+    def test_custom_and_the_daemon_down(self):
+        self.assertEqual(view.running({**LISTING, "applied": None}), "Custom · 💧 Water")
+        self.assertEqual(view.tooltip(None, None), (f"HydroControl — {view.NOT_RUNNING}", ""))
+
+
+class Menu(unittest.TestCase):
+
+    def setUp(self):
+        CLICKS.clear()
+        self.root = view.menu(LISTING, catalog=CATALOG, chosen=["cpu_temp"], act=ACT)
+
+    def entry(self, label: str) -> MenuItem:
+        return next(i for i in self.root.children if i.label.startswith(label))
+
+    def test_open_running_set_show(self):
+        labels = [i.label for i in self.root.children if not i.separator]
+        self.assertEqual(labels, ["Open HydroControl", "Running: 🚀 Mine · 💧 Water",
+                                  "Set preset", "Show stats", "Quit the tray icon"])
+        self.assertFalse(self.entry("Running").enabled)
+        self.entry("Open").run()
+        self.assertEqual(CLICKS, ["open"])
+
+    def test_a_submenu_per_mode_the_refused_greyed(self):
+        beast, office = self.entry("Set preset").children
+        self.assertEqual((beast.label, beast.enabled), ("🚀 Beast — not on battery", False))
+        self.assertEqual([(p.label, p.toggle) for p in office.children], [("🍃 Office", RADIO)])
+        self.assertEqual([p.on for p in beast.children], [False, True])
+        office.children[0].run()
+        self.assertEqual(CLICKS, ["office"])
+
+    def test_a_checkmark_per_figure_sections_apart(self):
+        kids = self.entry("Show stats").children
+        self.assertEqual([k.label for k in kids], ["CPU · Temp", "", "GPU · Core", "", "Power · Battery"])
+        self.assertEqual([(k.toggle, k.on) for k in kids if not k.separator],
+                         [(CHECKMARK, True), (CHECKMARK, False), (CHECKMARK, False)])
+        kids[2].run()
+        self.assertEqual(CLICKS, ["gpu_core"])
+
+    def test_dbusmenu_properties(self):
+        self.assertEqual(MenuItem(label="a_b", enabled=False).properties(),
+                         {"label": "a__b", "enabled": False})
+        self.assertEqual(MenuItem(label="x", toggle=RADIO, on=True).properties(),
+                         {"label": "x", "toggle-type": "radio", "toggle-state": 1})
+        self.assertEqual(self.entry("Set preset").properties()["children-display"], "submenu")
+
+
+class Prefs(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp}).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_the_default_leaves_the_gpu_asleep(self):
+        self.assertEqual(prefs.shown(prefs.load(), CATALOG), ["cpu_temp", "battery_pct"])
+
+    def test_a_choice_kept_in_the_catalogues_order(self):
+        p = prefs.toggled(prefs.load(), CATALOG, "gpu_core")
+        prefs.save(p)
+        self.assertEqual(prefs.shown(prefs.load(), CATALOG), ["cpu_temp", "gpu_core", "battery_pct"])
+        p = prefs.toggled(p, CATALOG, "cpu_temp")
+        self.assertEqual(prefs.shown(p, CATALOG), ["gpu_core", "battery_pct"])
+
+    def test_a_bad_file_is_the_default(self):
+        os.makedirs(os.path.dirname(prefs.path()))
+        for bad in ("{", '{"items": [1]}', "[]"):
+            with open(prefs.path(), "w") as f:
+                f.write(bad)
+            self.assertEqual(prefs.load(), TrayPrefs())
+
+
+@unittest.skipUnless(importlib.util.find_spec("gi"), "PyGObject isn't installed")
+class DBusMenuLayout(unittest.TestCase):
+
+    def test_numbered_depth_first_with_their_properties(self):
+        from ui.tray.dbusmenu import DBusMenu
+        bus = mock.Mock()
+        menu = DBusMenu(bus, "/MenuBar")
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
+        bus.emit_signal.assert_called_once()
+        parent, props, kids = menu.layout(0, -1)
+        self.assertEqual(parent, 0)
+        first = kids[0].unpack()
+        self.assertEqual((first[0], first[1]["label"]), (1, "Open HydroControl"))
+        self.assertEqual(menu.layout(0, 0)[2], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

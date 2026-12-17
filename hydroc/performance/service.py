@@ -65,7 +65,8 @@ class PresetService:
     def listing(self) -> dict:
         """GET /api/presets: the presets, the coolings, what's in force as
         a preset (the base a new one starts from, and what Custom shows),
-        and the machine's own modes, which hand control to the EC."""
+        and the machine's own modes, which hand control to the EC, with
+        the power source each is refused on and the one in use now."""
         state = self._hw.read_state()
         profile, _ = self._load()
         m = machine.get()
@@ -79,7 +80,8 @@ class PresetService:
                                for k in (*presets.SETTINGS, *presets.CHOICES)}},
                 "tools": tools.offered(),
                 "native": nativemode.describe(m),
-                "native_active": state.get("native_mode")}
+                "native_active": state.get("native_mode"),
+                "power_now": self._power_now()}
 
     # -- putting one in force ----------------------------------------------
 

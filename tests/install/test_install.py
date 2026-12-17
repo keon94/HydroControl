@@ -524,16 +524,20 @@ class DeployedCopyTest(unittest.TestCase):
 
     def test_the_launcher_doctor_and_menu_entry_use_the_copy(self):
         src = open(os.path.join(_ROOT, "install", "install.py")).read()
-        self.assertIn("LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON)", src)
-        self.assertIn('os.path.join(TREE, "ui", "app", "hydrocontrol.desktop")', src)
+        self.assertIn("LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON, module=module", src)
+        self.assertIn("shutil.copy(os.path.join(TREE, *src), dest)", src)
+        for src_path in (install.ICON_SRC, ("ui", "app", "hydrocontrol.desktop"),
+                         ("ui", "tray", "hydrocontrol-tray.desktop")):
+            self.assertTrue(os.path.exists(os.path.join(_ROOT, *src_path)), src_path)
         self.assertIn("cwd=TREE", src)
         self.assertNotIn("format(dir=DIR)", src)
 
     def test_the_launcher_names_the_system_python(self):
         """Not python3 from PATH: the owner's session can put a venv first,
         one without GTK, and the window fails to start."""
-        launcher = install.LAUNCHER.format(dir="/opt/x", python=install.SYSTEM_PYTHON)
-        self.assertIn(f"exec {install.SYSTEM_PYTHON} -m ui.app", launcher)
+        launcher = install.LAUNCHER.format(dir="/opt/x", python=install.SYSTEM_PYTHON,
+                                           module="ui.tray", what="the tray icon")
+        self.assertIn(f"exec {install.SYSTEM_PYTHON} -m ui.tray", launcher)
         self.assertNotRegex(launcher, r"(?m)^exec python3 ")
         for name in ("hydroc-server", "hydroc-display"):
             with open(os.path.join(_ROOT, "install", "systemd", f"{name}.service")) as fh:

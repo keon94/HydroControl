@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### HydroControl in the panel's tray; Apply now
+
+- A tray icon, the app's droplet, shows the live figures when the pointer
+  rests on it, one line per section, under the preset running. A click
+  opens its menu: **Open HydroControl**; the preset running (read only);
+  **Set preset**, a submenu per mode with its presets, a mode the firmware
+  refuses on the power source in use greyed with why; **Show stats**, a
+  checkmark per figure, kept in `~/.config/hydroc/tray.json` (by default
+  all but the GPU's, which can keep a sleeping dGPU awake). It's put in
+  the panel at each login (`/etc/xdg/autostart`) and when the window
+  opens, one per session. It needs PyGObject and a panel that hosts
+  StatusNotifierItems: KDE Plasma, Xfce, LXQt, Cinnamon, Budgie, waybar,
+  or GNOME with the AppIndicator extension.
+- A preset set from the tray, like one applied in the app, stays in force
+  until an event set to put another in force happens: a power source with
+  a preset named for it, or the profile button. It's logged as chosen
+  from the tray.
+- On Performance, Apply is **Apply now**, and its tooltip names the events
+  set to replace what it puts in force.
+- The figures are formatted once, by the service (`GET /api/stats`, and
+  `GET /api/stats/catalog` for the list): the window's pane and the tray
+  show the same text. `GET /api/presets` says the power source in use.
+
 ### A Statistics pane; how often the figures are read
 
 - Settings has a Statistics pane: a strip of live figures above or below

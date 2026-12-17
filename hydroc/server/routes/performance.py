@@ -34,12 +34,17 @@ def tool_runs(d: DaemonDep) -> dict:
 
 class Preset(BaseModel):
     preset: str = ""
+    via: Literal["app", "tray"] = "app"       # where it was chosen, for the log
+
+
+CHOSEN = {"app": "chosen in the app", "tray": "chosen from the tray"}
 
 
 @routes.post("/api/preset")
 def apply_preset(d: DaemonDep, body: Preset) -> dict:
-    """Put a preset in force; it becomes its mode's active one."""
-    return d.presets.apply(body.preset)
+    """Put a preset in force; it becomes its mode's active one, until
+    something else puts one in force."""
+    return d.presets.apply(body.preset, cause=CHOSEN[body.via])
 
 
 @routes.post("/api/presets/{op}")

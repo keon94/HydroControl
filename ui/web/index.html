@@ -954,8 +954,9 @@ async function poll(){
     GRAPHS.forEach(g=>push(g.key,t[g.key]));
   }else{S.status.offline=true;}
   renderTitlebar();renderHealth();
-  paintTelemetry();paintStats();
-  if(S.section==='lpp')paintLpp();else if(statsWantDock())pollDock();
+  paintTelemetry();
+  if(S.section==='lpp')paintLpp();
+  pollStats();
 }
 // Asked for once the faster source's interval; the service reads each
 // source no more often than its own, whoever asks.
@@ -1206,41 +1207,16 @@ function loadGraphs(){
 function saveGraphs(v){try{localStorage.setItem(GRAPHS_KEY,JSON.stringify(v));}catch(e){}}
 S.graphs=loadGraphs();
 // Whether the next telemetry asks for the GPU's figures.
-const wantGpu=()=>statsWantGpu()||S.section==='overview'&&S.graphs.some(id=>GRAPH_BY_ID[id].gpu);
+const wantGpu=()=>S.section==='overview'&&S.graphs.some(id=>GRAPH_BY_ID[id].gpu);
 const gpuAsleep=()=>S.tel.gpu_state!==undefined&&S.tel.gpu_state!=='active';
 
 // ── statistics pane ──
 // A strip of live figures above or below every page, kept per window like
-// the log pane. STATS is every figure it can show, in order: its group, its
-// label, and how it reads from the telemetry. `gpu`: needs the GPU's own
-// figures (?gpu=1). `dock`: the cooler's, from what the service last sent it.
+// the log pane. The figures, how each reads and what it needs read, are the
+// server's (hydroc/support/stats.py), shared with the tray icon: STATS is
+// its catalogue, fetched once, and each poll asks for the shown ones' rows.
 const STATS_KEY='hydroc-stats';
-const fig=(v,unit,d=0)=>v===null||v===undefined?'—':`${(+v).toFixed(d)} ${unit}`;
-const duty=v=>v===null||v===undefined?null:v/255*100;      // the EC's PWM, 0-255
-const gpuFig=(v,unit)=>v==null&&gpuAsleep()?'asleep':fig(v,unit);
-const STATS=[
- {id:'cpu_mhz',group:'CPU',label:'Clock',text:t=>fig(t.cpu_mhz,'MHz')},
- {id:'cpu_temp',group:'CPU',label:'Temp',text:t=>fig(t.cpu_temp_c,'°C')},
- {id:'cpu_load',group:'CPU',label:'Load',text:t=>fig(t.cpu_load_pct,'%')},
- {id:'cpu_power',group:'CPU',label:'Power',text:t=>fig(t.package_w,'W',1)},
- {id:'gpu_core',group:'GPU',label:'Core',gpu:true,text:t=>gpuFig(t.gpu_core_mhz,'MHz')},
- {id:'gpu_mem',group:'GPU',label:'Memory',gpu:true,text:t=>gpuFig(t.gpu_mem_mhz,'MHz')},
- {id:'gpu_load',group:'GPU',label:'Load',gpu:true,text:t=>gpuFig(t.gpu_load_pct,'%')},
- {id:'gpu_temp',group:'GPU',label:'Temp',text:t=>fig(t.gpu_temp_c,'°C')},
- {id:'fan_cpu',group:'Fans',label:'CPU',text:t=>fig(duty(t.pwm1),'%')},
- {id:'fan_gpu',group:'Fans',label:'GPU',text:t=>fig(duty(t.pwm2),'%')},
- {id:'dock_fan',group:'Cooler',label:'Fan',dock:true,
-  text:()=>dockFig(l=>fig(l.fan,'%')),why:'what the service last set: the cooler reports nothing back'},
- {id:'dock_pump',group:'Cooler',label:'Pump',dock:true,
-  text:()=>dockFig(l=>l.pump?(PUMP[l.pump]||cap1(l.pump)):'—'),why:'what the service last set: the cooler reports nothing back'},
- {id:'power_source',group:'Power',label:'On',text:t=>POWER_SOURCES[t.power_source]||'—'},
- {id:'battery_rate',group:'Power',label:'Rate',text:t=>batteryRate(t),
-  why:'into the battery (+) or out of it (−)'},
- {id:'battery_pct',group:'Power',label:'Battery',text:t=>batteryCharge(t),
-  why:'the charge now and when full, in Wh at the pack\'s design voltage'},
- {id:'battery_left',group:'Power',label:'Time left',text:t=>batteryLeft(t),
-  head:t=>t.status==='Charging'?'To full':'To empty',
-  why:'at the current flowing now: to empty while it drains; while it charges, to where the charge mode stops'}];
+let STATS=[],STAT_GROUPS=[],STAT_BY_ID={};
 // The colours a section's box can take; Plain is the pane's own.
 const STAT_COLORS=[{id:'plain',name:'Plain'},
  {id:'grey',name:'Grey',hex:'#8b9099'},{id:'red',name:'Red',hex:'#e5484d'},
@@ -1249,51 +1225,32 @@ const STAT_COLORS=[{id:'plain',name:'Plain'},
  {id:'blue',name:'Blue',hex:'#0090ff'},{id:'purple',name:'Purple',hex:'#8e4ec6'},
  {id:'pink',name:'Pink',hex:'#d6409f'}];
 const STAT_COLOR_BY_ID=Object.fromEntries(STAT_COLORS.map(c=>[c.id,c]));
-const STAT_BY_ID=Object.fromEntries(STATS.map(s=>[s.id,s]));
-const STAT_GROUPS=[...new Set(STATS.map(s=>s.group))];
 const ST=loadStats();
+// The pane's choices; `items` null is every figure the server offers.
 function loadStats(){
-  const all={on:false,pos:'top',items:STATS.map(s=>s.id),colors:{}};
+  const none={on:false,pos:'top',items:null,colors:{}};
   try{const v=JSON.parse(localStorage.getItem(STATS_KEY))||{};
-    const colors=Object.fromEntries(Object.entries(v.colors||{}).filter(([g,c])=>
-      STAT_GROUPS.includes(g)&&STAT_COLOR_BY_ID[c]));
+    const colors=Object.fromEntries(Object.entries(v.colors||{}).filter(([,c])=>STAT_COLOR_BY_ID[c]));
     return {on:!!v.on,pos:v.pos==='bottom'?'bottom':'top',colors,
-      items:Array.isArray(v.items)?v.items.filter(id=>STAT_BY_ID[id]):all.items};}
-  catch(_){return all;}
+      items:Array.isArray(v.items)?v.items:null};}
+  catch(_){return none;}
 }
 function saveStats(){try{localStorage.setItem(STATS_KEY,JSON.stringify(ST));}catch(_){}}
-const statsShown=()=>ST.on?STATS.filter(s=>ST.items.includes(s.id)):[];
-const statsWantGpu=()=>statsShown().some(s=>s.gpu);
-const statsWantDock=()=>statsShown().some(s=>s.dock);
-// The cooler's figures, or why there are none.
-function dockFig(f){const l=S.lpp||{};return l.present?f(l):'not connected';}
-// Watts into (+) or out of (−) the battery, from the current and voltage.
-function batteryRate(t){
-  if(t.current_ma==null||t.voltage_mv==null)return '—';
-  const w=t.current_ma*t.voltage_mv/1e6;
-  return t.status==='Discharging'?`−${w.toFixed(1)} W`:t.status==='Charging'?`+${w.toFixed(1)} W`:'0 W';
+const statsOn=()=>ST.items||STATS.map(s=>s.id);
+const statsShown=()=>ST.on?STATS.filter(s=>statsOn().includes(s.id)):[];
+function toggleStat(id){const on=statsOn();
+  ST.items=on.includes(id)?on.filter(x=>x!==id):[...on,id];}
+async function loadCatalog(){
+  const c=await api('/api/stats/catalog');if(!c)return;
+  STATS=c.stats;STAT_GROUPS=c.groups;STAT_BY_ID=Object.fromEntries(STATS.map(s=>[s.id,s]));
+  renderStats();if(S.section==='settings')render();
 }
-// The charge as a percentage, and in Wh now and when full: mAh at the
-// pack's design voltage, as the battery reports no energy of its own.
-function batteryCharge(t){
-  if(t.capacity_pct==null)return '—';
-  const v=t.voltage_design_mv,wh=mah=>(mah*v/1e6).toFixed(1);
-  return v&&t.charge_now_mah!=null&&t.charge_full_mah
-    ?`${t.capacity_pct} % (${wh(t.charge_now_mah)} Wh/${wh(t.charge_full_mah)} Wh)`:`${t.capacity_pct} %`;
+// The shown figures' rows, as the server reads them now.
+async function pollStats(){
+  const shown=statsShown();if(!shown.length)return;
+  const r=await api('/api/stats?items='+shown.map(s=>s.id).join(','));
+  if(r&&r.rows){S.statRows=Object.fromEntries(r.rows.map(x=>[x.id,x]));paintStats();}
 }
-// Hours:minutes at the current flowing now: to empty while discharging, to
-// where charging stops while charging. Neither while it does neither.
-function batteryLeft(t){
-  const ma=t.current_ma,now=t.charge_now_mah;
-  if(!ma||now==null)return '—';
-  if(t.status==='Discharging')return hoursMinutes(now/ma);
-  if(t.status!=='Charging'||!t.charge_full_mah)return '—';
-  const to=t.charge_full_mah*chargeStop()/100-now;
-  return to>0?hoursMinutes(to/ma):'—';
-}
-// Where charging stops, in percent: the limit set, else the charge mode's, else full.
-function chargeStop(){return S.state.charge_threshold||chargeLimit(S.state.charge_profile)||100;}
-function hoursMinutes(h){const m=Math.round(h*60);return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;}
 // A section's box, in its colour.
 function statBox(g){const c=STAT_COLOR_BY_ID[ST.colors[g]];
   return c&&c.hex?`<div class="sgrp tinted" style="--tint:${c.hex}">`:'<div class="sgrp">';}
@@ -1307,13 +1264,12 @@ function renderStats(){
     ).join('')}</div>`:'';}).join('');
   paintStats();
 }
-// Its figures, each poll.
+// Its figures, each poll: the text, and the label where it changes.
 function paintStats(){
-  const t=S.tel||{};
-  document.querySelectorAll('[data-stat]').forEach(b=>{const s=STAT_BY_ID[b.dataset.stat];
-    b.textContent=s.text(t);if(s.head)b.previousElementSibling.textContent=s.head(t);});
+  const rows=S.statRows||{};
+  document.querySelectorAll('[data-stat]').forEach(b=>{const r=rows[b.dataset.stat];if(!r)return;
+    b.textContent=r.text;b.previousElementSibling.textContent=r.label;});
 }
-async function pollDock(){const l=await api('/api/lpp');if(l){S.lpp={...S.lpp,...l};paintStats();}}
 
 // Battery is not a temperature: it keeps the accent colour in every style.
 const READINGS=[
@@ -2075,12 +2031,18 @@ const ACT_ICON={
   apply:svgI('<path d="M20 6 9 17l-5-5"/>')};
 // Undo, Save and Apply for what a page edits. `why` has, for each, the
 // reason it can't be used now, or '' when it can; one it hasn't isn't shown.
-function actionBar(id,status,why){
-  const b=(act,label,cls)=>act in why?`<button class="btn ${cls}" data-act="${act}"${why[act]
-    ?` disabled title="${esc(why[act])}"`:''}>${ACT_ICON[act]}${label}</button>`:'';
+// `apply` may rename Apply and say what it does: {label, tip}.
+function actionBar(id,status,why,apply={}){
+  const b=(act,label,cls,tip='')=>{
+    if(!(act in why))return '';
+    const t=[why[act],tip].filter(Boolean).join('\n\n');
+    return `<button class="btn ${cls}" data-act="${act}"${why[act]?' disabled':''}${
+      t?` title="${esc(t)}"`:''}>${ACT_ICON[act]}${label}</button>`;
+  };
   return `<div class="actbar" id="${id}" role="toolbar" aria-label="Changes">
     <span class="actstat">${status} <span class="actmsg" id="${id}msg"></span></span>
-    ${b('undo','Undo','btn-secondary')}${b('save','Save','btn-secondary')}${b('apply','Apply','btn-primary')}</div>`;
+    ${b('undo','Undo','btn-secondary')}${b('save','Save','btn-secondary')}${
+      b('apply',apply.label||'Apply','btn-primary',apply.tip)}</div>`;
 }
 function bindActionBar(id,on){
   const bar=$('#'+id);if(!bar)return;
@@ -2431,7 +2393,20 @@ function perfBar(){
     apply:other?`These are the settings for ${coolName(coolView())}; the machine is on ${coolName(S.cooling)}`
       :modeRefusal(vs.base)?modeRefusal(vs.base)
       :choicesEdited()?'Save first: the fans and the dock follow a saved preset'
-      :live&&(d||!p||p.id===S.applied)?'Already in force':''});
+      :live&&(d||!p||p.id===S.applied)?'Already in force':''},
+    {label:'Apply now',tip:overriddenBy()});
+}
+// What Apply now means: in force now, until an event set to put a preset
+// in force does (a power source with a preset set for it, the button).
+const PLUG_EVENTS={ac:'plugging in the power brick',usbc:'plugging in USB-C',battery:'unplugging'};
+function overriddenBy(){
+  const name=id=>(S.presets.find(p=>p.id===id)||{}).name||id;
+  const ev=Object.entries(PLUG_EVENTS).filter(([src])=>S.onPower[src])
+    .map(([src,what])=>`${what} puts ${name(S.onPower[src])} in force`);
+  if((S.button||{}).listening)ev.push('the performance button steps to the next mode');
+  const head='Puts these settings in force now, in place of what\'s running.';
+  return ev.length?`${head} They stay until something set to replace them happens: ${ev.join('; ')}.`
+    :`${head} Nothing is set to replace them: they stay until another preset is put in force.`;
 }
 function vPerf(){
   const armed=!!S.state.custom_profile, pl=S.state.cpu_power_limit;
@@ -3137,8 +3112,8 @@ function statsCard(){
     ${STAT_GROUPS.map(g=>`<div class="row" style="margin-top:var(--space-3)"><div class="lbl">${g}</div>
       ${tintPicker(g)}</div>
       <div class="seg wrap" data-statgroup style="margin-top:var(--space-2)">${STATS.filter(s=>s.group===g).map(s=>
-        `<button data-v="${s.id}" aria-pressed="${ST.items.includes(s.id)}">${s.label}</button>`).join('')}</div>`).join('')}
-    ${statsWantGpu()?`<div class="lbl" style="margin-top:var(--space-2)">The GPU's clocks and load are
+        `<button data-v="${s.id}" aria-pressed="${statsOn().includes(s.id)}">${s.label}</button>`).join('')}</div>`).join('')}
+    ${statsShown().some(s=>s.needs==='gpu')?`<div class="lbl" style="margin-top:var(--space-2)">The GPU's clocks and load are
       read only while it's awake; reading them often can keep it from going back to sleep.</div>`:''}`:''}
   </div>`;
 }
@@ -3180,7 +3155,7 @@ function bindStats(){
     saveStats();renderStats();render();});
   document.querySelectorAll('[data-statgroup]').forEach(g=>g.onclick=e=>{
     const b=e.target.closest('[data-v]');if(!b)return;const id=b.dataset.v;
-    ST.items=ST.items.includes(id)?ST.items.filter(x=>x!==id):[...ST.items,id];
+    toggleStat(id);
     saveStats();renderStats();render();});
   document.querySelectorAll('[data-monitor]').forEach(i=>i.onchange=async()=>{
     const d=await postJSON('/api/monitoring',{[i.dataset.monitor]:Number(i.value)});
@@ -3952,7 +3927,7 @@ window.addEventListener('resize',()=>paintGraphs());
 // The nav needs no live data, so it does not wait for the first EC read.
 // Escape would dismiss the gate's question without an answer.
 document.getElementById('gate').addEventListener('cancel',e=>e.preventDefault());
-renderNav();renderStats();checkGate();refreshState();pollLoop();setInterval(refreshState,10000);
+renderNav();loadCatalog();checkGate();refreshState();pollLoop();setInterval(refreshState,10000);
 logBind();if(loadShowLogs())setShowLogs(true);
 </script>
 </body>

@@ -498,6 +498,7 @@ As built:
 | `hydroc-server` (`hydroc/server/`) | root, systemd, enabled at boot | The one process that touches the hardware: EC, hidraw, libusb, driver sysfs and the dock's BLE link. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781` (FastAPI on uvicorn). Its jobs are services inside it, below. |
 | `hydroc-display` (`hydroc/display/daemon.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
 | desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
+| tray icon (`ui/tray/`) | user, XDG autostart | A StatusNotifierItem with a `com.canonical.dbusmenu` menu, over Gio alone (no toolkit): the figures in its tooltip, the presets in its menu, through the daemon's API. One per session (`com.eluktronics.HydroControl.Tray` on the session bus). |
 | `hydroc.cli` | either | status · state · telemetry · drift · apply · doctor |
 
 **One process, separate services.** What the server does on its own is a `Service`
@@ -556,8 +557,9 @@ button), `fans` (fan curves and their profiles per cooling), `gpu`, `battery`,
 `lighting`, `keyboard`, `display`, `lpp`; plus `core` (which machine, the
 settings surface), `security` and `support`. `hydroc/cli.py` and `hydroc/server/` stay at the top: they
 serve every feature. `ui/` holds the interfaces — `ui/web` (the page the
-daemon serves) and `ui/app` (the desktop window, `python -m ui.app`, and the
-shell plugins in `ui/app/plugins/`). `install/` installs all of it, the units
+daemon serves), `ui/app` (the desktop window, `python -m ui.app`, and the
+shell plugins in `ui/app/plugins/`) and `ui/tray` (the tray icon,
+`python -m ui.tray`); `ui/consts_shell.py` holds what the last two share. `install/` installs all of it, the units
 in `install/systemd/` included. `hardware.py` still holds every feature's
 settings; it splits into the subpackages once the retired machines' code is gone.
 
@@ -639,8 +641,14 @@ name. The engine's own `EC` object writes nothing. See
      (`monitor_ec_ms`, `monitor_kernel_ms`), set by `POST /api/monitoring`
      within the bounds of `config/app.yaml`; a saved one outside them, after
      the bounds move, is the default. The app asks at the faster interval.
+   - The figures shown, in the window's Statistics pane and the tray's
+     tooltip, are defined once (`hydroc/support/stats.py`): each reads keys
+     of the telemetry, and of the dock's status, and is served as text by
+     `GET /api/stats?items=…`, with the count of presets put in force and
+     how soon to ask again. The GPU is asked only for the GPU's figures,
+     the dock only for its own. `GET /api/stats/catalog` lists them.
    - Every preset put in force is logged with the one it replaces and its
-     cause: chosen in the app, the profile button, a power or cooling
+     cause: chosen in the app or from the tray, the profile button, a power or cooling
      change, and what told the service of it (`preset fast -> user-cool
      (air): power ac -> battery (kernel: change ADP1, change BAT0)`).
    - Putting a preset in force goes through the same apply as everything

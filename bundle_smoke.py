@@ -43,7 +43,8 @@ REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
 REQUIRED_INSTALL_FILES = tuple(
     [f"install/systemd/hydroc-{u}.service"
      for u in ("server", "display")]
-    + ["ui/web/index.html", "ui/app/hydrocontrol.desktop",
+    + ["ui/web/index.html", "ui/app/hydrocontrol.desktop", "ui/app/icons/hydrocontrol.svg",
+       "ui/tray/hydrocontrol-tray.desktop",
        "ui/app/plugins/dms/plugin.json", "ui/app/plugins/matugen/hydrocontrol.css"])
 
 failures: list[str] = []

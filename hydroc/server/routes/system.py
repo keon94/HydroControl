@@ -13,12 +13,13 @@ import subprocess
 
 from pydantic import BaseModel
 
-from hydroc.battery import events as battery_events
 from hydroc.cli import diagnose
 from hydroc.core import found
 from hydroc.server.deps import DaemonDep, Payload, reply
 from hydroc.server.routing import router
+from hydroc.support import stats
 from hydroc.support.logs import log_changes
+from hydroc.support.models import Figures
 
 log = logging.getLogger("hydroc.server")
 routes = router()
@@ -36,11 +37,32 @@ def telemetry(d: DaemonDep, gpu: int = 0) -> dict:
     sees a button press, the curves read or written, the dock connecting
     or the machine unplugged within a second rather than at its next full
     refresh. `gpu=1` adds the GPU's figures."""
-    return {**(d.kernel_telemetry.get() or {}), **(d.ec_telemetry.get() or {}),
-            **(d.gpu_telemetry.get() if gpu else {}),
+    return {**d.readings(gpu=bool(gpu)),
             "preset_seq": d.presets.seq, "fan_seq": d.hw.fan_state.seq,
-            "cooling": d.cooling_now(), "power_source": battery_events.power_source.state,
-            "held": d.gate.held}
+            "cooling": d.cooling_now(), "held": d.gate.held}
+
+
+@routes.get("/api/stats/catalog")
+def stats_catalog() -> dict:
+    """Every figure a client can show, by section."""
+    return stats.catalog()
+
+
+@routes.get("/api/stats")
+def stats_now(d: DaemonDep, items: str = "") -> dict:
+    """The figures `items` names (comma-separated; all if none), as shown,
+    read only from what they need: the GPU is asked only for its own
+    figures, the dock only for its. With the count of presets put in force,
+    so a client sees the running one change, and how soon to ask again."""
+    chosen = stats.pick(items)
+    needs = {s.needs for s in chosen}
+    profile = d.load()[0]
+    f = Figures(tel=d.readings(gpu=stats.GPU in needs),
+                dock=d.lpp({"op": "status"}) if stats.DOCK in needs else {},
+                charge_stop=d.hw.charge_stop(profile))
+    # How soon to ask again: the faster source's interval.
+    return {"rows": [s.row(f) for s in chosen], "preset_seq": d.presets.seq,
+            "poll_ms": min(d.monitoring.intervals(profile).values())}
 
 
 @routes.get("/api/state")

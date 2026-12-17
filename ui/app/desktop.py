@@ -32,6 +32,7 @@ from vendors.compat import override
 
 from hydroc.security import trust
 from install.deploy import INSTALL_ROOT
+from ui.consts_shell import APP_ID, HOST, PORT, URL
 
 # -- WebKit on an NVIDIA-only machine ------------------------------------
 #
@@ -128,10 +129,6 @@ def palette_path() -> str:
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(base, "hydroc", "palette.css")
 
-
-APP_ID = "com.eluktronics.HydroControl"
-HOST, PORT = "127.0.0.1", 8781
-URL = f"http://{HOST}:{PORT}/"
 
 SERVICE = "hydroc-server.service"
 POLL_MS = 1000
@@ -619,6 +616,20 @@ def start_display_service() -> None:
         pass
 
 
+def start_tray() -> None:
+    """Put the tray icon (ui/tray) in the panel if it isn't there. Best
+    effort, as its own session: it stays when the window closes, and one
+    already in the panel keeps its place (the second only exits)."""
+    try:
+        subprocess.Popen([sys.executable, "-m", "ui.tray"],
+                         cwd=os.path.dirname(os.path.dirname(os.path.dirname(
+                             os.path.abspath(__file__)))),
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError:
+        pass
+
+
 class App(Gtk.Application):
     def __init__(self) -> None:
         super().__init__(application_id=APP_ID)
@@ -626,6 +637,7 @@ class App(Gtk.Application):
     @override
     def do_activate(self) -> None:
         start_display_service()
+        start_tray()
         win = self.props.active_window or Window(self)
         win.present()
 
