@@ -31,6 +31,7 @@ from tests.engine.daemon_stub import Gate
 from tests.engine.stub_machine import CURVE, NoModes, StubMachine, StubPower, detected
 
 CPU = {"sustained": 90, "short": 110}
+NO_SCRIPTS = {"cpu_script_system": True, "gpu_script_system": True}
 CURVE_L = [list(p) for p in CURVE]
 
 
@@ -69,12 +70,12 @@ class Builtin(Base):
         p = presets.find(self.m, {}, "fast")
         self.assertEqual(presets.settings_for(self.m, p),
                          {"native_mode": "fast", "cpu_power_system": True,
-                          "gpu_power_system": True})
+                          "gpu_power_system": True, **NO_SCRIPTS})
 
     def test_a_group_the_machine_lacks_isnt_mentioned(self):
         m = StubMachine()
         self.assertEqual(presets.settings_for(m, presets.find(m, {}, "even")),
-                         {"native_mode": "even"})
+                         {"native_mode": "even", **NO_SCRIPTS})
 
     def test_none_without_modes(self):
         self.assertEqual(presets.available(NoModes(), {}), [])
@@ -93,7 +94,7 @@ class Mine(Base):
         self.assertEqual(presets.settings_for(self.m, p),
                          {"native_mode": "quiet", "cpu_power_system": False,
                           "cpu_power_w": CPU, "gpu_power_system": False,
-                          "gpu_ctgp_offset": 10})
+                          "gpu_ctgp_offset": 10, **NO_SCRIPTS})
 
     def test_one_that_doesnt_fit_is_not_offered(self):
         bad = [mine(base="turbo"), mine(id="user-a", label="A", gpu_ctgp_offset=99),
@@ -726,6 +727,66 @@ class Editing(Applying):
         machine.pin(detected(StubMachine()))
         body, code = self.d.fans.edit("delete", {"name": "x"})
         self.assertEqual(code, 400)
+
+
+class Scripts(ServerStub):
+    """A preset's CPU and GPU scripts: saved with it, run when it's put in
+    force, after the mode and before the app's own settings."""
+
+    def setUp(self):
+        super().setUp()
+        self.ran = []
+
+        def run(key, text, dry_run=False):
+            self.m.log.append(("script", key))
+            self.ran.append(text)
+            return hardware.Change(key, None, "ran")
+        p = mock.patch.object(hardware.scripts, "run", side_effect=run)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_they_run_after_the_mode_and_before_the_overrides(self):
+        self.profile = {presets.KEY: [mine(cpu_power_w=CPU, cpu_script="c", gpu_script="g")]}
+        self.m.mode = "even"
+        out = self.d.presets.apply("user-cool")
+        self.assertTrue(out["ok"], out)
+        order = [e[0] for e in self.m.log if e[0] in ("mode", "script", "cpu")]
+        self.assertEqual(order[:4], ["mode", "script", "script", "cpu"], self.m.log)
+        self.assertEqual(self.ran, ["c", "g"])
+
+    def test_they_run_again_each_time_and_at_boot(self):
+        self.profile = {presets.KEY: [mine(cpu_script="c")]}
+        self.d.presets.apply("user-cool")
+        self.d.presets.apply("user-cool")
+        self.assertEqual(self.ran, ["c", "c"])
+        self.assertIs(self.profile["cpu_script_system"], False)
+        Hardware().apply(self.profile)                 # what boot and waking apply
+        self.assertEqual(self.ran, ["c", "c", "c"])
+
+    def test_a_builtin_turns_them_off(self):
+        self.profile = {"cpu_script_system": False, "cpu_script": "c"}
+        self.d.presets.apply("fast")
+        self.assertEqual(self.ran, [])
+        self.assertIs(self.profile["cpu_script_system"], True)
+
+    def test_saved_per_cooling_and_shown_in_the_list(self):
+        self.profile, p = presets.save(self.m, {}, "Lact", "quiet", cooling="air",
+                                       cpu_script="lact x")
+        self.assertEqual(p.cpu_script, "lact x")
+        self.assertIsNone(p.gpu_script)
+        self.assertIn("CPU script", presets.summary(self.m, p))
+        with self.assertRaises(presets.PresetError):
+            presets.save(self.m, {}, "Bad", "quiet", cpu_script="a\0b")
+
+    def test_whats_in_force_counts_the_script(self):
+        self.profile = {presets.KEY: [mine(cpu_script="c"), mine(id="user-b", label="B")]}
+        self.d.presets.apply("user-cool")
+        state = self.d.hw.read_state()
+        self.assertEqual(presets.match(self.m, self.profile, state), "user-cool")
+
+    def test_never_drift(self):
+        prof = {"cpu_script_system": False, "cpu_script": "c"}
+        self.assertEqual(Hardware().drift(prof), {})
 
 
 if __name__ == "__main__":

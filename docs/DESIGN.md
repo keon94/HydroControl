@@ -616,6 +616,15 @@ name. The engine's own `EC` object writes nothing. See
    - Putting a preset in force goes through the same apply as everything
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
+   - A preset may run a script for the CPU and one for the GPU
+     (`hydroc/performance/scripts.py`), shell for what the app has no control
+     of. They are settings like the others (`cpu_script`, with
+     `cpu_script_system` True while off), run as root by the apply after the
+     mode, which may reset what they set, and before the groups, so the
+     app's own settings have the last word. They run each time they're
+     applied: a preset put in force, at boot and on waking, but not on a
+     bare mode change. Nothing reads them back, so they are never drift; one
+     that fails, or runs past 60 s, is a failed change and the rest go on.
    - What cools is part of a preset. Each cooling's settings name a fan
      profile of that cooling (`fan_profile`) and, in a dock's cooling, a
      dock profile (`dock_profile`); either left out is the system's, and a
@@ -675,6 +684,15 @@ by the active seat0 user as logind reports it, and reissued when that user
 changes (`hydroc/security/apitoken.py`). A client that cannot read the token gets a
 read-only app. `acpi_call` is root-only by nature, which is another reason EC
 access stays in the daemon.
+
+The token is more than a key to fixed settings: a preset's CPU and GPU
+scripts (`hydroc/performance/scripts.py`) are shell the daemon runs as
+root, so whatever can read the token can have root run a command. This was
+chosen over running them as the user, so a script can drive tools that need
+root (`lact`, `ryzenadj`) without a password. The token is the seat0 user's
+alone, and that user can already change the machine's limits; what it adds
+is that any program running as that user can, too. Each run is logged with
+its size, a hash, its exit status and the last lines it printed.
 
 Before any of that writes, the firmware gate (`hydroc/core/gate.py`) must be
 open: the machine supported, and its firmware measured or accepted by the

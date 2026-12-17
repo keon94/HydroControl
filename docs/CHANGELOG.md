@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Your own scripts for the CPU and GPU, in a preset
+
+- The Performance page's **CPU** card, and a **GPU** card in place of
+  "GPU power" (with **Power** as one of its sections), each open with **Use
+  script**. Switched on, it takes a shell script, for what the app has no
+  control of (another tool's settings, e.g. `lact`).
+- A preset's scripts run each time it's put in force, at boot and on
+  waking: after the mode, and before the app's own overrides, which have
+  the last word. They run as root, by the service, so `sudo` in one is
+  needless but harmless.
+- A script that fails, or runs past a minute, is reported like any setting
+  that didn't take. What each one printed is in the service's log
+  (`journalctl -u hydroc-server`).
+- Running as root means any program that can read the app's token can have
+  a command run as root, where before it could only change the machine's
+  settings.
+
 ### Presets choose the fans and the dock; fan and dock profiles
 
 - Air and water each have their own fan profiles: the Fans page shows one

@@ -3,7 +3,8 @@
 hydroc.performance.presets — what the app offers as one click.
 
 Every preset is one of the machine's own modes (hydroc.performance.modes)
-with the CPU and GPU power, and the CPU's frequency range, on top of it:
+with the CPU and GPU power, the CPU's frequency range, and a script for
+each of the CPU and GPU (hydroc.performance.scripts), on top of it:
 
   * the built-in presets are the modes themselves, with all of those left
     to the system: exactly what the machine does on its own, and nothing
@@ -56,7 +57,7 @@ from hydroc.battery.events import AC, BATTERY
 from hydroc.fans import profiles as fanprofiles
 from hydroc.lpp import profiles as dockprofiles
 from hydroc.lpp.events import AIR
-from hydroc.performance import modes
+from hydroc.performance import modes, scripts
 from hydroc.performance.models import Preset
 
 CUSTOM = "custom"
@@ -70,7 +71,7 @@ USER_PREFIX = "user-"
 # A cooling's settings, as stored and as the profile holds them in force,
 # each with the switch that hands it to the system.
 SETTINGS = {"cpu_power_w": "cpu_power_system", "gpu_ctgp_offset": "gpu_power_system",
-            "cpu_freq_mhz": "cpu_freq_system"}
+            "cpu_freq_mhz": "cpu_freq_system", **scripts.SCRIPTS}
 # What cools, in a cooling's settings: profile names, None for the system's.
 FAN, DOCK = "fan_profile", "dock_profile"
 CHOICES = (FAN, DOCK)
@@ -167,8 +168,17 @@ def check_freq(m, raw) -> dict[str, int] | None:
 
 
 # What checks each of SETTINGS.
+def check_script(m, raw) -> str | None:
+    """A CPU or GPU script, or None for none. Any machine runs one."""
+    try:
+        return scripts.check(raw)
+    except scripts.ScriptError as e:
+        raise PresetError(str(e)) from None
+
+
 _CHECKS = {"cpu_power_w": check_cpu, "gpu_ctgp_offset": check_gpu,
-           "cpu_freq_mhz": check_freq}
+           "cpu_freq_mhz": check_freq,
+           **{k: check_script for k in scripts.SCRIPTS}}
 
 
 def check_choice(raw, what: str) -> str | None:
@@ -297,7 +307,7 @@ def settings_for(m, p: Preset) -> dict:
     isn't mentioned; one the preset leaves to the system is switched to it."""
     out: dict = {"native_mode": p.base}
     specs = {"cpu_power_w": _cpu_spec(m), "gpu_ctgp_offset": _gpu_spec(m),
-             "cpu_freq_mhz": _freq_spec(m)}
+             "cpu_freq_mhz": _freq_spec(m), **{k: True for k in scripts.SCRIPTS}}
     for key, switch in SETTINGS.items():
         if specs[key] is None:
             continue
@@ -405,6 +415,8 @@ def summary(m, p: Preset) -> str:
     if _gpu_spec(m) is not None:
         parts.append("GPU: system" if p.gpu_ctgp_offset is None
                      else f"GPU +{p.gpu_ctgp_offset} W")
+    parts.extend(f"{k.split('_')[0].upper()} script" for k in scripts.SCRIPTS
+                 if getattr(p, k) is not None)
     if m is not None and m.supports("fan_curve"):
         parts.append(f"fans: {p.fan_profile or 'system'}")
     if p.cooling != AIR.id:
@@ -465,9 +477,21 @@ def _check_block(m, raw, cooling: str) -> dict:
     return {k: v for k, v in got.items() if v is not None}
 
 
+def _kept_blocks(m, was: dict | None, given: dict, coolings: list[str]) -> dict:
+    """The coolings a save doesn't give: what preset `was` had in each, the
+    flat settings of old included; for a new one, the settings given for
+    air (else the first), with what cools left to the system."""
+    if was is not None:
+        return {c: _check_block(m, _block(was, c), c)
+                for c in dict.fromkeys([*coolings, *_blocks(was)])}
+    first = given.get(AIR.id) or next(iter(given.values()))
+    return {c: {k: v for k, v in first.items() if k in SETTINGS} for c in coolings}
+
+
 def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
          pid: str | None = None, *, cpu_freq_mhz=None, fan_profile=None,
-         dock_profile=None, cooling: str | None = None,
+         dock_profile=None, cpu_script=None, gpu_script=None,
+         cooling: str | None = None,
          coolings: list[str] | None = None,
          variants: Mapping[str, Mapping] | None = None) -> tuple[dict, Preset]:
     """Add a preset to `profile` (a copy is returned), or replace the
@@ -485,7 +509,8 @@ def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
         raise PresetError(f"{base!r} isn't one of this machine's modes")
     if variants is None:
         block = {"cpu_power_w": cpu_power_w, "gpu_ctgp_offset": gpu_ctgp_offset,
-                 "cpu_freq_mhz": cpu_freq_mhz, FAN: fan_profile, DOCK: dock_profile}
+                 "cpu_freq_mhz": cpu_freq_mhz, FAN: fan_profile, DOCK: dock_profile,
+                 "cpu_script": cpu_script, "gpu_script": gpu_script}
         variants = {c: block for c in ([cooling] if cooling else coolings)}
     if not variants:
         raise PresetError("no settings to save")
@@ -501,14 +526,7 @@ def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
     if _taken(m, profile, name, but=pid):
         raise PresetError(f"there's already a preset called {name!r}")
     pid = pid or _new_id(profile, name)
-    if was is not None:
-        # What it had, in every cooling, the flat settings of old included.
-        blocks = {c: _check_block(m, _block(was, c), c)
-                  for c in dict.fromkeys([*coolings, *_blocks(was)])}
-    else:
-        first = given.get(AIR.id) or next(iter(given.values()))
-        blocks = {c: {k: v for k, v in first.items() if k in SETTINGS} for c in coolings}
-    blocks.update(given)
+    blocks = {**_kept_blocks(m, was, given, coolings), **given}
     entry = {"id": pid, "label": name, "base": base, "cooling": blocks}
     if any(r.get("id") == pid for r in saved):
         saved = [entry if r.get("id") == pid else r for r in saved]

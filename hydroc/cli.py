@@ -38,6 +38,10 @@ DEFAULT_PROFILE = {
     "gpu_power_system": True,
     "fan_curve_system": True,
     "cpu_freq_system": True,
+    # The CPU's and the GPU's scripts (hydroc/performance/scripts.py): off
+    # (True) until the user turns one on; its text sits beside it.
+    "cpu_script_system": True,
+    "gpu_script_system": True,
     # The machine's settings -- charge mode (a `charge_modes` id), charge
     # limit (percent), and its toggles by id -- are absent until the user
     # sets one: what a machine has is its own, and an absent key leaves the

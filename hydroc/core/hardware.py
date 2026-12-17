@@ -32,6 +32,7 @@ from hydroc.core import machine
 from hydroc.core.models import Change, Group
 from hydroc.gpu import mode as gpumode
 from hydroc.fans import curves as fans
+from hydroc.performance import scripts
 from hydroc.performance.cpuload import CpuLoad
 from hydroc.fans.state import FanState
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
@@ -293,6 +294,21 @@ def _apply_groups(m: MachineProtocol, desired: dict, actual: dict,
             out.extend(Change(k, actual.get(k), desired[k], done.ok, done.error)
                        for k in keys[1:])
     return out
+
+
+def _driver_unbound(m: MachineProtocol, desired: dict) -> Change | None:
+    """What the driver provides needs it bound: one clear cause, if
+    `desired` names any of it, beats a failed write per setting."""
+    d = m.data.driver
+    if d is None or d.bound():
+        return None
+    mine = {CHARGE_MODE_KEY, CHARGE_LIMIT_KEY} | {t.id for t in d.known_toggles()}
+    named = sorted(k for k in desired if k in mine and desired[k] is not None)
+    if not named:
+        return None
+    return Change(d.module, "not bound", "required", ok=False,
+                  error="module not loaded -- nothing it provides was "
+                        "written: " + ", ".join(named))
 
 
 class Hardware:
@@ -589,18 +605,9 @@ class Hardware:
                           f"not written: {', '.join(wanted)}"))
             return changes
 
-        # What the driver provides needs it bound. One clear cause beats a
-        # failed write per setting.
-        d = m.data.driver
-        if d is not None and not d.bound():
-            mine = {CHARGE_MODE_KEY, CHARGE_LIMIT_KEY} | {t.id for t in d.known_toggles()}
-            named = sorted(k for k in desired
-                           if k in mine and desired[k] is not None)
-            if named:
-                changes.append(Change(
-                    d.module, "not bound", "required", ok=False,
-                    error="module not loaded -- nothing it provides was "
-                          "written: " + ", ".join(named)))
+        unbound = _driver_unbound(m, desired)
+        if unbound is not None:
+            changes.append(unbound)
 
         # 0. Native performance mode, before anything it owns.
         #
@@ -617,6 +624,11 @@ class Hardware:
             if want_native != actual.get("native_mode"):
                 write("native_mode", m.apply_mode, want_native)
                 mode_written = changes[-1].ok
+
+        # 0a. The user's own scripts, after the mode (which may reset what
+        #     they set) and before the app's overrides, which have the last
+        #     word. Run every time they're applied: nothing reads them back.
+        changes.extend(scripts.run_all(desired, dry_run))
 
         # 0b. What sits on top of the mode. A mode change may reset any of
         #     it (the firmware sets its own limits with the mode), so after

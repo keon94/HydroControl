@@ -312,6 +312,10 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   border-radius:var(--radius-sm);padding:4px 8px;font:400 13px var(--font-mono);text-align:right;
   font-variant-numeric:tabular-nums}
 .tempin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
+.script{display:block;width:100%;box-sizing:border-box;margin-top:var(--space-2);resize:vertical;
+  background:var(--surface-2);color:inherit;border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:6px 8px;font:400 12px/1.4 var(--font-mono);tab-size:4}
+.script:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
 .tempin[aria-invalid="true"]{border-color:var(--danger)}
 .tccset{display:inline-flex;align-items:center;gap:8px}
 .hexin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
@@ -959,13 +963,13 @@ function render(){
   // and caret on each 10 s refresh. Fields marked data-keep -- whose draft
   // survives the rebuild in S -- get both back.
   const ae=document.activeElement, keep=ae&&ae.id&&ae.hasAttribute('data-keep')?ae.id:null;
-  const caret=keep?[ae.selectionStart,ae.selectionEnd]:null;
+  const caret=keep?[ae.selectionStart,ae.selectionEnd]:null, top=keep?ae.scrollTop:0;
   renderNav();
   renderTitlebar();renderVizSwitch();renderHealth();renderBanners();
   $('#view').innerHTML=({overview:vOverview,perf:vPerf,batt:vBatt,fans:vFans,light:vLight,lpp:vLpp,sys:vSys,settings:vSettings})[S.section]();
   paintTelemetry();bind();syncRanges();sizeCurves();
   if(keep){const el=document.getElementById(keep);
-    if(el){el.focus();try{el.setSelectionRange(...caret);}catch(_){}}}
+    if(el){el.focus();try{el.setSelectionRange(...caret);}catch(_){}el.scrollTop=top;}}
 }
 // Title bar: the device it is running on, and the three things that decide
 // whether a setting takes effect -- the daemon, the custom-profile latch (PL
@@ -1963,6 +1967,8 @@ function savedSettings(p,c){
   return {id:p.id,base:p.base,cooling:c,cpu_system:s.cpu_power_w==null,cpu_power_w:s.cpu_power_w||{},
     gpu_system:s.gpu_ctgp_offset==null,gpu_ctgp_offset:s.gpu_ctgp_offset??0,
     freq_system:s.cpu_freq_mhz==null,cpu_freq_mhz:s.cpu_freq_mhz||null,
+    cpu_script_on:s.cpu_script!=null,cpu_script:s.cpu_script||'',
+    gpu_script_on:s.gpu_script!=null,gpu_script:s.gpu_script||'',
     fan_profile:s.fan_profile??null,dock_profile:s.dock_profile??null};
 }
 // The fan and dock profiles in force, by name (null: the system's).
@@ -1977,7 +1983,15 @@ function inForceSettings(){
   return {id:'custom',base:(S.presetCurrent||{}).base,cooling:S.cooling,
     cpu_system:sys('cpu_power'),cpu_power_w:S.profile.cpu_power_w||{},
     gpu_system:sys('gpu_power'),gpu_ctgp_offset:S.profile.gpu_ctgp_offset??0,
-    freq_system:sys('cpu_freq'),cpu_freq_mhz:S.profile.cpu_freq_mhz||null,...choicesInForce()};
+    freq_system:sys('cpu_freq'),cpu_freq_mhz:S.profile.cpu_freq_mhz||null,
+    ...scriptsInForce(),...choicesInForce()};
+}
+// The CPU and GPU scripts the profile holds in force; one blank is none.
+function scriptsInForce(){
+  const o={},pr=S.profile||{};
+  for(const k of SCRIPTS){const t=pr[k+'_system']===false&&(pr[k]||'').trim()?pr[k]:'';
+    o[k+'_on']=!!t;o[k]=t;}
+  return o;
 }
 // What the cards show: the draft, else the selection's settings.
 function shown(){
@@ -1994,6 +2008,7 @@ function isInForce(vs){
     &&vs.freq_system===f.freq_system&&(vs.cpu_system||same(vs.cpu_power_w,f.cpu_power_w))
     &&(vs.gpu_system||vs.gpu_ctgp_offset===f.gpu_ctgp_offset)
     &&(vs.freq_system||same(vs.cpu_freq_mhz,f.cpu_freq_mhz))
+    &&SCRIPTS.every(k=>scriptOf(vs,k)===scriptOf(f,k))
     &&vs.fan_profile===f.fan_profile&&vs.dock_profile===f.dock_profile;
 }
 // Whether the draft names other fan or dock profiles than its preset does.
@@ -2011,6 +2026,7 @@ function settingsOf(vs){
   put('cpu_power','cpu_power_system',vs.cpu_system,'cpu_power_w',vs.cpu_power_w);
   put('gpu_power','gpu_power_system',vs.gpu_system,'gpu_ctgp_offset',vs.gpu_ctgp_offset);
   put('cpu_freq','cpu_freq_system',vs.freq_system,'cpu_freq_mhz',vs.cpu_freq_mhz);
+  for(const k of SCRIPTS){const t=scriptOf(vs,k);out[k+'_system']=t==null;if(t!=null)out[k]=t;}
   return out;
 }
 // The CPU: its frequency range and its power limits, each a section with
@@ -2018,11 +2034,31 @@ function settingsOf(vs){
 // in force shows beside a value that differs, in the cooling in force.
 function cpuCard(){
   const p=S.power||{},f=p.cpu_freq,w=p.cpu_power;
-  const hasF=f&&f.supported,hasW=w&&w.supported;if(!hasF&&!hasW)return '';
+  const hasF=f&&f.supported,hasW=w&&w.supported;
   const vs=shown(),now=coolView()===S.cooling?S.state:null;
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU</div><span class="kv">${esc(viewLabel(selected()))}</span></div>
+    ${scriptSection('cpu_script',vs)}
     ${hasF?cpuFreqSection(f.spec,vs,now):''}${hasW?cpuPowerSection(w.spec,vs,now):''}</div>`;
+}
+// The scripts a preset may run, CPU's then GPU's (hydroc/performance/scripts.py).
+const SCRIPTS=['cpu_script','gpu_script'];
+// Settings `vs`'s script `k`: its text while on and not blank, else null.
+function scriptOf(vs,k){return vs[k+'_on']&&(vs[k]||'').trim()?vs[k]:null;}
+// A card's first section: a script of the user's own, run as root before
+// the overrides below, each time the preset is put in force.
+function scriptSection(k,vs){
+  const on=!!vs[k+'_on'];
+  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-3)">Use script</div>
+    <div class="row" style="margin-top:var(--space-2)">
+      <button class="sw" id="${k}-sw" aria-pressed="${on}"><i></i></button>
+      <div style="flex:1;line-height:1.25"><div style="font-size:13px">Run a script</div>
+        <div class="lbl" style="font-size:11px">${on
+          ?'Run by the service, as root, each time this preset is put in force, at boot and on waking: first, before the settings below.'
+          :'No script.'}</div></div></div>
+    ${on?`<textarea class="script" id="${k}-text" data-keep rows="5" maxlength="8000" spellcheck="false"
+      autocomplete="off" aria-label="${k==='cpu_script'?'CPU':'GPU'} script"
+      placeholder="Shell, e.g. lact cli …">${esc(vs[k]||'')}</textarea>`:''}`;
 }
 const ghz=mhz=>(mhz/1000).toFixed(2)+' GHz';
 // A frequency slider's value: its ends exactly, else to 100 MHz.
@@ -2092,12 +2128,17 @@ function coolingCard(){
         Fans and Cooling Dock pages: Open shows the one chosen there, and saving it there while it's in force puts the change in force at once.`}</div>
   </div>`;
 }
-function gpuPowerCard(){
-  const g=(S.power||{}).gpu_power;if(!g||!g.supported)return '';
-  const vs=shown(),spec=g.spec,sys=vs.gpu_system,v=vs.gpu_ctgp_offset;
-  const now=coolView()===S.cooling?S.state.gpu_ctgp_offset:null;
+// The GPU in a preset: its script, and its power where the machine has it.
+function gpuPresetCard(){
+  const g=(S.power||{}).gpu_power,vs=shown();
   return `<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">GPU power</div><span class="kv">${esc(viewLabel(selected()))}</span></div>
+    <div class="row"><div class="kick">GPU</div><span class="kv">${esc(viewLabel(selected()))}</span></div>
+    ${scriptSection('gpu_script',vs)}${g&&g.supported?gpuPowerSection(g.spec,vs):''}</div>`;
+}
+function gpuPowerSection(spec,vs){
+  const sys=vs.gpu_system,v=vs.gpu_ctgp_offset;
+  const now=coolView()===S.cooling?S.state.gpu_ctgp_offset:null;
+  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-4)">Power</div>
     ${overrideSwitch('gpusys',!sys,'Override')}
     <div style="${sys?'opacity:.5':''}">
       <div class="row" style="margin-top:var(--space-3)"><span class="lbl">Offset${spec.base_w
@@ -2105,7 +2146,7 @@ function gpuPowerCard(){
         !sys&&now!=null&&now!==v?`<span class="lbl" style="margin-left:6px">in force +${now} W</span>`:''}</span></div>
       <input type="range" id="gpuoff" min="${spec.min_w}" max="${spec.max_w}" step="1" value="${v}"
         ${sys?'disabled':''}>
-      ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}</div></div>`;
+      ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}</div>`;
 }
 // One list: the machine's own modes (built in) and the user's presets, each
 // a mode with CPU and GPU power of its own or the system's. What's in force
@@ -2176,8 +2217,8 @@ function vPerf(){
   const warn=pl&&pl<25;
   if(!S.presets.length&&!hasCap('custom_profile'))return `<div class="card"><div class="kick">Presets</div>
     <div class="lbl">This machine has no performance modes to pick from.</div></div>
-    ${cpuCard()}${gpuPowerCard()}${perfBar()}`;
-  return `${presetsCard()}${cpuCard()}${gpuPowerCard()}${coolingCard()}
+    ${cpuCard()}${gpuPresetCard()}${perfBar()}`;
+  return `${presetsCard()}${cpuCard()}${gpuPresetCard()}${coolingCard()}
   ${hasCap('custom_profile')?`<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div><div class="card-title" style="font-size:14px">Custom profile mode</div>
       <div class="lbl">Required before any power-limit write takes effect.
@@ -3219,7 +3260,18 @@ function bindPowerCards(){
     r.onchange=()=>redraft({freq_system:false,cpu_freq_mhz:freqv()});});
   if(gpuoff){gpuoff.oninput=()=>{const t=$('#gpuw');if(t)t.textContent=gpuoff.value;};
     gpuoff.onchange=()=>redraft({gpu_system:false,gpu_ctgp_offset:+gpuoff.value});}
+  SCRIPTS.forEach(bindScript);
   bindCoolingCard();
+}
+// A script's switch and text. Typing changes the draft without a rebuild
+// (the first key makes the draft, and render() keeps the caret); leaving
+// the box redraws only the bar, so a click that left it lands.
+function bindScript(k){
+  const sw=$('#'+k+'-sw'),ta=$('#'+k+'-text');
+  if(sw)sw.onclick=()=>redraft({[k+'_on']:!shown()[k+'_on']});
+  if(!ta)return;
+  ta.oninput=()=>{if(hasDraft())S.presetDraft[k]=ta.value;else redraft({[k]:ta.value});};
+  ta.onchange=()=>{if(hasDraft())S.presetDraft[k]=ta.value;redrawPerfBar();};
 }
 // The preset's fan and dock profiles, and the way to each on its page.
 function bindCoolingCard(){
@@ -3264,6 +3316,7 @@ async function saveShown(){
   const d=await postJSON('/api/presets/save',{id:p.id,name:p.label,base:p.base,cooling:coolView(),
     cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset,
     cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz,
+    cpu_script:scriptOf(vs,'cpu_script'),gpu_script:scriptOf(vs,'gpu_script'),
     fan_profile:vs.fan_profile,dock_profile:vs.dock_profile});
   if(d&&d.ok)S.presetDraft=null;
   presetReply(d,`saved ${viewLabel(p)}`);
@@ -3304,9 +3357,18 @@ async function activatePreset(id){
   S.presets=d.presets||S.presets;render();
   note('#presetmsg',`${p.name} is ${(S.presets.find(x=>x.builtin&&x.id===p.base)||{}).name||p.base}'s active preset`);
 }
+function bindPerfBar(){
+  bindActionBar('perfbar',{undo:()=>{S.presetDraft=null;render();},save:saveShown,apply:applyShown});
+}
+// The bar alone, drawn again: a change that mustn't rebuild the page under
+// the pointer (leaving a script's box for a click elsewhere).
+function redrawPerfBar(){
+  const el=$('#perfbar');if(!el)return;
+  el.outerHTML=perfBar();bindPerfBar();
+}
 function bindPresets(){
   bindPowerCards();
-  bindActionBar('perfbar',{undo:()=>{S.presetDraft=null;render();},save:saveShown,apply:applyShown});
+  bindPerfBar();
   bindNamePrompt('perf',namedPreset);
   const coolseg=$('#coolseg');
   if(coolseg)coolseg.onclick=e=>{const b=e.target.closest('[data-v]');if(!b||b.dataset.v===coolView())return;

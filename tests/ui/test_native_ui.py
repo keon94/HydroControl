@@ -55,7 +55,8 @@ class UIExposesNativeModesTest(unittest.TestCase):
         body = self.src[self.src.index("function bindPresets"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("selectPreset(row.dataset.view)", body)
-        self.assertIn("apply:applyShown", body)
+        self.assertIn("bindPerfBar()", body)
+        self.assertIn("apply:applyShown", self.src[self.src.index("function bindPerfBar"):][:200])
         self.assertNotIn("applyPresetId(", body)
         self.assertEqual(self.src.count("applyPresetId("), 2)   # defined, and Apply's
         self.assertIn("activatePreset(dot.dataset.activate)", body)   # the dot
@@ -70,13 +71,32 @@ class UIExposesNativeModesTest(unittest.TestCase):
         else what's in force; a change goes to a draft of it, never to the
         machine, kept from an auto-reload until it's undone, saved or
         applied."""
-        for card in ("function cpuCard", "function gpuPowerCard"):
+        for card in ("function cpuCard", "function gpuPresetCard"):
             i = self.src.index(card)
             self.assertIn("shown()", self.src[i:i + 500])
         cards = self.src[self.src.index("function bindPowerCards"):self.src.index("function presetReply")]
-        self.assertEqual(cards.count("redraft({"), 7)          # three switches, three sliders, a choice
+        # three switches, three sliders, a choice, and a script's switch
+        # and first key
+        self.assertEqual(cards.count("redraft({"), 9)
         self.assertNotIn("applySettings(", cards)
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
+
+    def test_cpu_and_gpu_cards_open_with_a_script(self):
+        """Each card's first section is Use script: a switch, and while it's
+        on a box whose text survives the auto-reload; the script is saved
+        with the preset and sent with a draft applied."""
+        for card, key in (("function cpuCard", "cpu_script"), ("function gpuPresetCard", "gpu_script")):
+            body = self.src[self.src.index(card):][:600]
+            first = body.index("${scriptSection('" + key)
+            self.assertTrue(all(first < body.index(s) for s in ("Section(f.spec", "gpuPowerSection(")
+                                if s in body), body)
+        sec = self.src[self.src.index("function scriptSection"):][:1200]
+        self.assertIn("Use script", sec)
+        self.assertIn('<textarea class="script"', sec)
+        self.assertIn("data-keep", sec)
+        save = self.src[self.src.index("async function saveShown"):][:700]
+        self.assertIn("cpu_script:scriptOf(vs,'cpu_script')", save)
+        self.assertIn("out[k+'_system']=t==null", self.src[self.src.index("function settingsOf"):][:900])
 
     def test_undo_save_and_apply_are_in_a_bar_at_the_foot(self):
         bar = self.src[self.src.index("function actionBar"):self.src.index("function bindActionBar")]
