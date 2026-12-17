@@ -575,8 +575,19 @@ name. The engine's own `EC` object writes nothing. See
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
    - Fans are not part of a preset: fan boost and the fan curves are carried
-     across a preset change like any mode change. Named fan curves
-     (`hydroc/performance/fans.py`) live under `fan_profiles`.
+     across a preset change like any mode change.
+   - Fan profiles (`hydroc/performance/fanprofiles.py`, under `fan_profiles`)
+     follow the cooling the way presets do. A user's profile has CPU and GPU
+     curves per cooling, stored as `cooling: {air: {...}, water: {...}}`. The
+     machine's own curves are the same in every cooling. A new profile takes
+     its curves in every cooling, and saving it again changes the cooling
+     being edited. Which profile is in force is told by its curves in the
+     cooling in force, with the last one put in force settling a tie. When
+     the cooling changes, the fans move first (`server.follow_fans`): the
+     profile running gets its curves for the new cooling. Curves that match
+     no profile, and fans left to the system, stay as they are. The preset
+     follows next; a preset keeps its mode, so the curves just written
+     aren't written again.
 4. **One owner per device.** Two processes writing the chin bar produced the
    original intermittency. The daemon owns the hardware, and clients talk only to
    the daemon.

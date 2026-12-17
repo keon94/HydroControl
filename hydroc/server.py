@@ -15,7 +15,8 @@ a narrow JSON surface:
     POST /api/preset      put a preset in force; it becomes its mode's active one
     POST /api/presets/{save,rename,delete,activate}    the user's presets; a mode's active one
     POST /api/presets/on-power   {source: "ac"|"battery", id|null}: the preset a change to it applies
-    POST /api/fan/profiles/{save,delete}      the user's named fan curves
+    POST /api/fan/profiles/{save,delete}      the user's named fan curves, per cooling
+    POST /api/fan/profiles/apply   {name}: put a fan profile's curves for the cooling in force
     POST /api/apply       reconcile hardware to a settings dict
     POST /api/profile     persist the saved profile
 
@@ -56,7 +57,7 @@ from hydroc.cli import (PROFILE_PATHS,
 from hydroc.core.hardware import Hardware
 from hydroc.core import found, machine, version
 from hydroc.gpu import mode as gpumode
-from hydroc.performance import fans, power, presets
+from hydroc.performance import fanprofiles, power, presets
 from hydroc.lighting import rgb
 from hydroc.performance import modes as nativemode
 from hydroc.security import apitoken
@@ -306,27 +307,99 @@ def edit_presets(op: str, payload: dict) -> tuple[dict, int]:
     return {"ok": True, "id": pid, **presets_reply(m, profile, _hw.read_state())}, 200
 
 
+def fan_reply(profile: dict) -> dict:
+    """GET /api/fan, which every reply about fan profiles carries too: the
+    curves, the profiles with their curves in each cooling, and which is
+    in force by its curves in the cooling in force."""
+    c, kinds = cooling_now(), coolings()
+    out = power.fan_status(machine.get(), profile, _hw.read_state(),
+                           busy=_hw.fan_state.phase, cooling=c,
+                           coolings=[k.id for k in kinds])
+    out["cooling"] = {"now": c, "kinds": [{"id": k.id, "name": k.name} for k in kinds]}
+    return out
+
+
 def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
-    """The user's named fan curves: save, delete. Only the profile changes;
-    the curves are put in force by /api/apply, as any curve is."""
+    """The user's named fan curves: save, delete. Only the profile changes.
+
+    Saving: the curves for `cooling` (else the cooling in force); a new
+    profile takes them in every cooling. Saved for the cooling in force,
+    it's the one last put in force, so it's named over another alike."""
     spec, why = power.fan_spec(machine.get())
     if spec is None:
         return {"ok": False, "error": why or "no fan curves here"}, 400
     profile, _ = load_profile()
     name = payload.get("name")
+    kinds = [k.id for k in coolings()]
     try:
         if op == "save":
-            profile = fans.save_curves(spec, profile, name, payload.get("curves"))
+            cooling = payload.get("cooling") or cooling_now()
+            if cooling not in kinds:
+                raise fanprofiles.CurveError(f"{cooling!r} isn't a cooling this machine has")
+            profile, name = fanprofiles.save(spec, profile, name, payload.get("curves"),
+                                             cooling=cooling, coolings=kinds)
+            if cooling == cooling_now():
+                profile[fanprofiles.LAST_KEY] = name
         else:
-            profile = fans.delete_curves(profile, name)
-    except fans.CurveError as e:
+            profile = fanprofiles.delete(profile, name)
+    except fanprofiles.CurveError as e:
         return {"ok": False, "error": str(e)}, 400
     try:
         save_profile(profile)
     except OSError as e:
         return {"ok": False, "error": str(e)}, 500
     log.info("fan profile %s: %s", op, name)
-    return {"ok": True, "profiles": fans.profiles(spec, profile)}, 200
+    return {"ok": True, "name": name, **fan_reply(profile)}, 200
+
+
+def apply_fan_profile(name: str, cooling: str | None = None) -> tuple[dict, int]:
+    """Put a fan profile's curves in force, those for `cooling` (else the
+    cooling in force), taking the fans from the system if they were its,
+    and record it as intent and as the one last put in force.
+
+    Shared by the HTTP route and the cooling changing, so both behave
+    identically."""
+    spec, why = power.fan_spec(machine.get())
+    if spec is None:
+        return {"ok": False, "error": why or "no fan curves here"}, 400
+    profile, _ = load_profile()
+    cooling = cooling or cooling_now()
+    curves = fanprofiles.curves_of(spec, profile, name, cooling)
+    if curves is None:
+        return {"ok": False, "error": f"unknown fan profile {name!r}"}, 400
+    settings = {"fan_curve_system": False,
+                **{f"fan_curve_{f}": pts for f, pts in curves.items()}}
+    changes = _hw.apply(settings, previous=profile)
+    log_changes(f"fan profile {name} ({cooling})", changes)
+    bad = [c for c in changes if not c.ok]
+    if bad:
+        notify.notify(f"Fan profile {name}: not all of it took",
+                      "; ".join(f"{c.setting}: {c.error}" for c in bad))
+    failed = {c.setting for c in bad}
+    for k, v in _hw.normalize(settings).items():
+        if k not in failed:
+            profile[k] = v
+    profile[fanprofiles.LAST_KEY] = name
+    _save_quietly(profile)
+    return {"ok": not failed, "name": name, "applied_cooling": cooling,
+            "changes": [c.__dict__ for c in changes], **fan_reply(profile)}, 200
+
+
+def follow_fans(was: str | None, now: str) -> None:
+    """The dock connected or not: put in force the curves for the new
+    cooling of the fan profile running (fanprofiles.to_follow). Curves of
+    no profile, or the fans the system's, are left as they are."""
+    spec, _ = power.fan_spec(machine.get())
+    if spec is None:
+        return
+    profile, _ = load_profile()
+    name = fanprofiles.to_follow(spec, profile, power.fan_intent(spec, profile),
+                                 was=was, now=now, coolings=[k.id for k in coolings()])
+    if name is None:
+        log.info("cooling %s: the fans stay as they are", now)
+        return
+    log.info("cooling %s -> %s: fan profile %s", was, now, name)
+    apply_fan_profile(name, cooling=now)
 
 
 def _save_quietly(profile: dict) -> None:
@@ -392,13 +465,16 @@ def _on_profile_button() -> None:
 
 
 def follow_cooling(was: str | None, now: str) -> None:
-    """The dock connected or not: put in force the settings for the new
-    cooling, of the preset that was running, else of the one active in the
-    mode in force (presets.to_follow). `was` None is the state at start:
-    only a preset left running by another cooling's settings is moved."""
+    """The dock connected or not: the fans first (follow_fans), then the
+    settings for the new cooling of the preset that was running, else of
+    the one active in the mode in force (presets.to_follow). A preset's
+    settings in one cooling share its mode, so the curves just written
+    aren't reset. `was` None is the state at start: only what was left
+    running by another cooling's settings is moved."""
     m = machine.get()
     if m is None:
         return
+    follow_fans(was, now)
     profile, _ = load_profile()
     state = _hw.read_state()
     pid = presets.to_follow(m, profile, state, was, now, [k.id for k in coolings()])
@@ -980,9 +1056,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/fan":
             # The curves' shape and limits are the machine's class's.
-            return self._json(power.fan_status(machine.get(), load_profile()[0],
-                                               _hw.read_state(),
-                                               busy=_hw.fan_state.phase))
+            return self._json(fan_reply(load_profile()[0]))
         if route == "/api/power":
             return self._json(power.status(machine.get(), load_profile()[0]))
 
@@ -1234,6 +1308,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if route in ("/api/fan/profiles/save", "/api/fan/profiles/delete"):
             return self._json(*edit_fan_profiles(route.rsplit("/", 1)[1], payload))
+        if route == "/api/fan/profiles/apply":
+            return self._json(*apply_fan_profile(str(payload.get("name") or "")))
 
         if route == "/api/native":
             name = payload.get("mode", "")

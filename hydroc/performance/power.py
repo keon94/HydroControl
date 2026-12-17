@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import asdict
 
 from hydroc.core.hardware import GROUPS, is_system
-from hydroc.performance import fans
+from hydroc.lpp.events import AIR
+from hydroc.performance import fanprofiles, fans
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
 _ERRORS = (MachineError, Unsupported, RuntimeError, OSError)
@@ -41,6 +42,15 @@ def fan_spec(m: MachineProtocol | None):
     return _spec(m, GROUPS[2].capability, lambda: m.fan_curves())
 
 
+def fan_intent(spec, profile: dict) -> dict | None:
+    """The curves `profile` holds in force, {fan: points}, or None while
+    the fans are the system's. The intent, not a read: reading the curves
+    back takes the machine seconds."""
+    if is_system(GROUPS[2], profile):
+        return None
+    return {f: profile.get(f"fan_curve_{f}") or [] for f in spec.fans}
+
+
 def status(m: MachineProtocol | None, profile: dict) -> dict:
     """GET /api/power: each group's limits, the profile's switch, and why a
     machine lacks one."""
@@ -55,10 +65,13 @@ def status(m: MachineProtocol | None, profile: dict) -> dict:
 
 
 def fan_status(m: MachineProtocol | None, profile: dict, state: dict, *,
-               busy: str | None = None) -> dict:
+               busy: str | None = None, cooling: str = AIR.id,
+               coolings: list[str] | None = None) -> dict:
     """GET /api/fan: the curves' limits and presets, whether they're the
     system's, the curves in force (else the saved ones, to edit), the named
-    profiles (the machine's and the user's) and which of them is in force.
+    profiles (the machine's and the user's, each with its curves in every
+    one of `coolings`) and which of them is in force, by its curves in
+    `cooling`, the cooling in force.
     `busy`: the curves are being read or written (FanState.phase), so
     which profile is in force isn't known yet."""
     g = GROUPS[2]
@@ -76,8 +89,9 @@ def fan_status(m: MachineProtocol | None, profile: dict, state: dict, *,
     for f in spec.fans:
         key = f"fan_curve_{f}"
         out[f] = state.get(key) or profile.get(key)
-    out["profiles"] = fans.profiles(spec, profile)
+    out["profiles"] = fanprofiles.profiles(spec, profile, cooling, coolings)
     out["active_profile"] = (None if out["system"] or busy else
-                             fans.active(spec, profile, {f: out[f] for f in spec.fans}))
+                             fanprofiles.active(spec, profile, {f: out[f] for f in spec.fans},
+                                                cooling))
     return out
 

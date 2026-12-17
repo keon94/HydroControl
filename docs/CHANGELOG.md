@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fan profiles have curves for air and for the dock
+
+- Each of your fan profiles has its own CPU and GPU curves for each
+  cooling: air, and the dock's (water). The Fans page has a cooling switch.
+  The cooling in force works as before. The other cooling shows the
+  profile's curves there, to change and save; they aren't written to the
+  fans until that cooling is in force.
+- When the dock connects or disconnects, the profile running moves to its
+  curves for the new cooling, from the same event the presets follow.
+  Curves that match no profile, and fans left to the system, are left alone.
+- A profile saved before this has the same curves in every cooling, until
+  you change one. The machine's own profiles are the same in every cooling.
+
 ### The window starts from a shell with a Python venv active
 
 - The `hydrocontrol` launcher ran whichever `python3` came first on the

@@ -593,7 +593,7 @@ const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
   kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
   chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppDraft:{fan:null,pump:null},
   effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
-  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null,
+  presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanSel:null,fanCool:null,fanDraft:null,
   cooling:'air',coolings:[],coolView:null,onPower:{},ddOpen:null,ddSub:null};
 KEYS.forEach(k=>S.kbColors[k.id]=k.region==='wasd'?'#FFE000':'#8CBF73');
 
@@ -671,7 +671,7 @@ async function api(path,opts){
 }
 function unsaved(){
   return !!(S.fanDirty||S.presetEdit||S.presetDraft||S.tccDraft!=null||S.chinTouched||S.dispDrag
-    ||S.fanName);
+    ||S.fanName||(S.fanDraft&&S.fanDraft.dirty));
 }
 async function refreshState(){
   const d=await api('/api/state');
@@ -735,6 +735,32 @@ async function applyFans(settings){
   try{await applySettings(settings);}finally{S.fanWriting=false;}
   render();
 }
+// A fan profile by name: the server puts its curves for the cooling in
+// force (hydroc.performance.fanprofiles), and moves it to the other
+// cooling's when the dock comes or goes.
+async function applyFanProfile(p){
+  S.fan.cpu=p.curves.cpu.map(q=>q.slice());S.fan.gpu=p.curves.gpu.map(q=>q.slice());
+  S.fanSel=p.name;S.fanDirty=false;S.fan.system=false;S.fanWriting=true;
+  S.applyResult={pending:true};render();
+  let d;
+  try{d=await api('/api/fan/profiles/apply',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({name:p.name})});}
+  finally{S.fanWriting=false;}
+  await showApplied(d);render();
+}
+// Each of the user's fan profiles has curves for each cooling (air, the
+// dock's). The page shows the cooling in force, or another's to look at
+// and change: a draft, saved but never written to the fans from here.
+function fanCools(){return (S.fan&&S.fan.cooling&&S.fan.cooling.kinds)||[];}
+function fanNow(){return (S.fan&&S.fan.cooling&&S.fan.cooling.now)||'air';}
+function fanCoolName(id){const c=fanCools().find(x=>x.id===id);return c?c.name:id;}
+function fanCoolView(){return S.fanCool&&fanCools().some(c=>c.id===S.fanCool)?S.fanCool:fanNow();}
+function fanOther(){return fanCoolView()!==fanNow();}
+function fanCurves(){return fanOther()&&S.fanDraft?S.fanDraft:S.fan;}
+function fanMark(){if(fanOther()&&S.fanDraft)S.fanDraft.dirty=true;else S.fanDirty=true;}
+function fanDraftOf(p,c){const s=(p.cooling||{})[c]||p.curves;
+  return {name:p.name,builtin:p.builtin,cooling:c,dirty:false,
+    cpu:s.cpu.map(q=>q.slice()),gpu:s.gpu.map(q=>q.slice())};}
 // The gate (hydroc.core.gate). Until the machine is one config/ supports,
 // on firmware measured or accepted, the service runs nothing and writes
 // nothing; this asks the owner, or says the machine isn't supported.
@@ -870,11 +896,15 @@ function fillCard(l){
 }
 async function applySettings(settings,persist=true){
   S.applyResult={pending:true};render();
-  const d=await api('/api/apply',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({settings,persist})});
+  await showApplied(await api('/api/apply',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({settings,persist})}));
+}
+// What a write did, from its reply: what took and what didn't.
+async function showApplied(d){
   if(!d){S.applyResult={failed:[{setting:'daemon',error:'no response'}]};render();return;}
   if(d.state)S.state=d.state;
   const failed=(d.changes||[]).filter(c=>!c.ok);
+  if(d.ok===false&&!failed.length)failed.push({setting:'request',error:d.error||'refused'});
   const applied=(d.changes||[]).filter(c=>c.ok);
   S.applyResult=failed.length?{failed,applied}:{ok:true,applied};
   await refreshState();
@@ -1278,16 +1308,16 @@ function hystField(id,n,lo,hi){
 // up − down, the same for every point of a curve; at least 1 °C (none is a
 // fan that hunts). A first point below 30 °C is the firmware's off band.
 function fanHyst(fan){
-  const ds=(S.fan[fan]||[]).filter(p=>p[0]>0).map(p=>p[0]-p[1]);
+  const ds=(fanCurves()[fan]||[]).filter(p=>p[0]>0).map(p=>p[0]-p[1]);
   if(!ds.length)return 3;
   const n={};ds.forEach(d=>n[d]=(n[d]||0)+1);
   return +Object.keys(n).sort((a,b)=>n[b]-n[a])[0];
 }
 function fanSpec(fan){
-  const pts=S.fan[fan]||[];
+  const pts=fanCurves()[fan]||[];
   const live=fan==='cpu'?{t:S.tel.cpu_temp_c,p:S.tel.pwm1}:{t:S.tel.gpu_temp_c,p:S.tel.pwm2};
   return {id:'fan-'+fan,pts:pts.map(p=>[p[0],p[2]]),floor:S.fan.min_duty||25,path:'line',
-    live:live.p==null?null:{t:live.t,y:Math.round(live.p*200/255)/2},
+    live:live.p==null||fanOther()?null:{t:live.t,y:Math.round(live.p*200/255)/2},
     fixed:i=>pts[i][0]<TMIN,
     tip:i=>`${pts[i][0]}°C → ${pts[i][2]}%  (falls back below ${pts[i][1]}°C)`};
 }
@@ -1339,46 +1369,81 @@ function vFans(){
     <div class="lbl">No point but the first may go below <b>${floor}%</b>.</div>
     ${S.fan.note?`<div class="lbl">${esc(S.fan.note)}</div>`:''}
   </div>
-  ${profs.length?`<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">Fan profiles</div>
-      <span class="kv${busy?' busy':''}">${busy||(manual?(on?esc(on):S.fanDirty?'edited':'your own curve'):'system')}</span></div>
-    <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">${profs.map(p=>
-      `<button data-v="${esc(p.name)}" aria-pressed="${manual&&on===p.name}">${esc(p.builtin?cap1(p.name):p.name)}</button>`).join('')}</div>
-    <div class="lbl" style="margin-top:var(--space-2)">Picking one puts its curves in force${manual?'':
-      ', taking the fans from the system'}. Drag any point below to change it, then apply it or
-      save it under a name. Presets never change the fans.</div>
-    ${manual?`<div class="row" style="margin-top:var(--space-3);gap:8px">
-      <input type="text" class="tempin" id="fanname" data-keep maxlength="40" autocomplete="off"
-        spellcheck="false" style="width:auto;flex:1" placeholder="Save these curves as…"
-        value="${esc(S.fanName)}">
-      <button class="btn btn-secondary" id="fansave">Save</button>
-      ${sel&&!sel.builtin?`<button class="btn btn-secondary" id="fandelete">Delete “${esc(sel.name)}”</button>`:''}
-    </div>`:''}
-    <div class="lbl" id="fanmsg"></div>
-  </div>`:''}
-  ${manual&&reading?`
+  ${fanProfilesCard({manual,on,sel,busy})}
+  ${fanOther()?fanDraftCards():manual&&reading?`
   <div class="card" style="margin-top:var(--space-4)">
     <div class="kick">CPU and GPU fans</div>
     <div class="lbl busy">Reading the curves in force from the machine. They'll show here in a
       moment; the rest of the app works meanwhile.</div>
-  </div>`:manual?`
-  <div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">CPU fan</div><span class="kv"><span data-t="fan1_rpm">—</span> rpm</span></div>
-    ${curveChart('cpu')}
-    <div class="lbl">Temperature °C across, duty % up: drag a point either way. The ring is
-      where the machine is right now.</div>
-    ${hystField('fan-cpu',fanHyst('cpu'),1,15)}
-  </div>
-  <div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">GPU fan</div><span class="kv"><span data-t="fan2_rpm">—</span> rpm</span></div>
-    ${curveChart('gpu')}
-    ${hystField('fan-gpu',fanHyst('gpu'),1,15)}
-  </div>
+  </div>`:manual?fanChartCards()+`
   <div class="card" style="margin-top:var(--space-4)">
     <button class="btn" id="fanapply"${S.fanDirty&&!busy?'':' disabled'}>Apply curve</button>
     <span class="lbl${busy?' busy':''}" style="margin-left:12px">${busy?busy+' — this takes a few seconds'
       :S.fanDirty?'unsaved changes':'no changes'}</span>
   </div>`:''}`;
+}
+// The named profiles, and which cooling's curves the page shows: the one in
+// force, or another's to look at and change without writing it.
+function fanProfilesCard({manual,on,sel,busy}){
+  const profs=S.fan.profiles||[],other=fanOther(),view=fanCoolView();
+  if(!profs.length)return '';
+  const pressed=p=>other?(S.fanDraft&&S.fanDraft.name===p.name):manual&&on===p.name;
+  const mine=other?S.fanDraft&&!S.fanDraft.builtin&&S.fanDraft:sel&&!sel.builtin&&sel;
+  const status=other?`${esc(fanCoolName(view))}: not in force`
+    :busy||(manual?(on?esc(on):S.fanDirty?'edited':'your own curve'):'system');
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Fan profiles</div>
+      <span class="kv${busy&&!other?' busy':''}">${status}</span></div>
+    ${fanCools().length>1?`<div class="seg" id="fancool" style="align-self:flex-start;margin-top:var(--space-3)">${
+      fanCools().map(c=>`<button data-v="${esc(c.id)}" aria-pressed="${c.id===view}">${esc(c.name)}${
+        c.id===fanNow()?' · in force':''}</button>`).join('')}</div>`:''}
+    <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">${profs.map(p=>
+      `<button data-v="${esc(p.name)}" aria-pressed="${pressed(p)}">${esc(p.builtin?cap1(p.name):p.name)}</button>`).join('')}</div>
+    <div class="lbl" style="margin-top:var(--space-2)">${other
+      ?`Each of your profiles has its own curves for ${esc(fanCoolName(view))}. Pick one to see them,
+        drag a point to change them, then save: they go in force when this cooling does.`
+      :`Picking one puts its curves for ${esc(fanCoolName(view))} in force${manual?'':
+        ', taking the fans from the system'}. Drag any point below to change it, then apply it or
+        save it under a name.`}
+      ${fanCools().length>1?' The curves in force follow the dock: when it comes or goes, the profile running moves to its curves for the new cooling.':''}
+      Presets never change the fans.</div>
+    ${manual||other?`<div class="row" style="margin-top:var(--space-3);gap:8px">
+      <input type="text" class="tempin" id="fanname" data-keep maxlength="40" autocomplete="off"
+        spellcheck="false" style="width:auto;flex:1" placeholder="Save these curves as…"
+        value="${esc(S.fanName)}">
+      <button class="btn btn-secondary" id="fansave">Save</button>
+      ${mine?`<button class="btn btn-secondary" id="fandelete">Delete “${esc(mine.name)}”</button>`:''}
+    </div>`:''}
+    <div class="lbl" id="fanmsg"></div>
+  </div>`;
+}
+function fanChartCards(){
+  const live=!fanOther();
+  return `
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">CPU fan</div>${live?'<span class="kv"><span data-t="fan1_rpm">—</span> rpm</span>':''}</div>
+    ${curveChart('cpu')}
+    <div class="lbl">Temperature °C across, duty % up: drag a point either way.${live?' The ring is where the machine is right now.':''}</div>
+    ${hystField('fan-cpu',fanHyst('cpu'),1,15)}
+  </div>
+  <div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">GPU fan</div>${live?'<span class="kv"><span data-t="fan2_rpm">—</span> rpm</span>':''}</div>
+    ${curveChart('gpu')}
+    ${hystField('fan-gpu',fanHyst('gpu'),1,15)}
+  </div>`;
+}
+// Another cooling's curves of the profile picked: saved for that cooling,
+// never written to the fans from here.
+function fanDraftCards(){
+  const d=S.fanDraft;
+  if(!d)return `<div class="card" style="margin-top:var(--space-4)"><div class="lbl">Pick a
+    profile to see its curves for ${esc(fanCoolName(fanCoolView()))}.</div></div>`;
+  return fanChartCards()+`
+  <div class="card" style="margin-top:var(--space-4)">
+    ${d.builtin?'':`<button class="btn" id="fandraftsave"${d.dirty?'':' disabled'}>Save for ${esc(fanCoolName(d.cooling))}</button>`}
+    <span class="lbl" style="margin-left:12px">${d.builtin?`${esc(cap1(d.name))} is the machine's own, the same in every cooling: save a copy under a name to change it`
+      :d.dirty?'unsaved changes':'no changes'}</span>
+  </div>`;
 }
 
 // Monotonic by construction: dragging a point drags its neighbours out of the
@@ -1386,23 +1451,23 @@ function vFans(){
 // floor is clamped here too, so the invalid state is unreachable in the UI
 // instead of being caught after the fact.
 function setDuty(fan,i,q){
-  const a=S.fan[fan],floor=S.fan.min_duty||25;
+  const a=fanCurves()[fan],floor=S.fan.min_duty||25;
   q=Math.max(floor,Math.min(100,Math.round(q)));
   a[i][2]=q;
   for(let j=i-1;j>=0;j--)a[j][2]=Math.min(a[j][2],q);
   for(let j=i+1;j<a.length;j++)a[j][2]=Math.max(a[j][2],q);
-  S.fanDirty=true;
+  fanMark();
 }
 // Across, between its neighbours; its `down` keeps the same distance below.
 // A point in the off band keeps its temperature.
 function setFanTemp(fan,i,t){
-  const a=S.fan[fan],p=a[i];if(p[0]<TMIN)return;
+  const a=fanCurves()[fan],p=a[i];if(p[0]<TMIN)return;
   const h=p[0]-p[1],up=between(a,i,t,TMIN,Math.min(TMAX,S.fan.max_temp_c||TMAX));
-  p[0]=up;p[1]=Math.max(0,up-h);S.fanDirty=true;
+  p[0]=up;p[1]=Math.max(0,up-h);fanMark();
 }
 function setFanHyst(fan,n){
-  (S.fan[fan]||[]).forEach(p=>{if(p[0]>0)p[1]=Math.max(0,p[0]-n);});
-  S.fanDirty=true;
+  (fanCurves()[fan]||[]).forEach(p=>{if(p[0]>0)p[1]=Math.max(0,p[0]-n);});
+  fanMark();
 }
 function bindFans(){
   const mode=$('#fanmode');
@@ -1419,30 +1484,42 @@ function bindFans(){
     el.style.color=bad?'var(--color-danger)':'var(--color-accent)';}};
   const fpost=(route,body)=>api(route,{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const byName=n=>(S.fan.profiles||[]).find(x=>x.name===n);
+  const cool=$('#fancool');
+  if(cool)cool.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    S.fanCool=b.dataset.v;const p=byName(S.fan.active_profile||S.fanSel);
+    S.fanDraft=fanOther()&&p?fanDraftOf(p,fanCoolView()):null;render();};
   const prof=$('#fanprof');
   if(prof)prof.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
-    const p=(S.fan.profiles||[]).find(x=>x.name===b.dataset.v);if(!p)return;
-    S.fan.cpu=p.curves.cpu.map(q=>q.slice());S.fan.gpu=p.curves.gpu.map(q=>q.slice());
-    S.fanSel=p.name;S.fanDirty=false;S.fan.system=false;
-    applyFans({fan_curve_system:false,fan_curve_cpu:S.fan.cpu,fan_curve_gpu:S.fan.gpu});};
+    const p=byName(b.dataset.v);if(!p)return;
+    if(fanOther()){S.fanDraft=fanDraftOf(p,fanCoolView());render();}
+    else applyFanProfile(p);};
+  // Saved for the cooling shown; the server marks it the one in force only
+  // when that's the cooling in force.
+  const save=async name=>{
+    const c=fanCurves(),view=fanCoolView();
+    const d=await fpost('/api/fan/profiles/save',{name,cooling:view,curves:{cpu:c.cpu,gpu:c.gpu}});
+    if(!(d&&d.ok)){fmsg('failed: '+((d&&d.error)||'no response'),true);return;}
+    S.fan.profiles=d.profiles;S.fanName='';
+    if(fanOther())S.fanDraft=fanDraftOf(byName(d.name),view);else S.fanSel=d.name;
+    render();
+    fmsg(`saved ${d.name} for ${fanCoolName(view)}`+(!fanOther()&&S.fanDirty?' — apply it to put it in force':''));};
   const fname=$('#fanname');
   if(fname){
     fname.oninput=()=>{S.fanName=fname.value;};
-    const save=async()=>{const name=fname.value.trim();
-      if(!name){fmsg('give it a name',true);return;}
-      const d=await fpost('/api/fan/profiles/save',{name,curves:{cpu:S.fan.cpu,gpu:S.fan.gpu}});
-      if(d&&d.ok){S.fan.profiles=d.profiles;S.fanName='';S.fanSel=name;render();
-        fmsg(`saved ${name}`+(S.fanDirty?' — apply it to put it in force':''));}
-      else fmsg('failed: '+((d&&d.error)||'no response'),true);};
-    fname.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save();}};
-    $('#fansave').onclick=save;
+    const named=()=>{const n=fname.value.trim();if(n)save(n);else fmsg('give it a name',true);};
+    fname.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();named();}};
+    $('#fansave').onclick=named;
   }
+  const dsave=$('#fandraftsave');
+  if(dsave)dsave.onclick=()=>save(S.fanDraft.name);
   const fdel=$('#fandelete');
   if(fdel)fdel.onclick=async()=>{
-    const on=S.fanDirty?null:S.fan.active_profile, name=on||S.fanSel;if(!name)return;
+    const name=fanOther()?S.fanDraft&&S.fanDraft.name:(S.fanDirty?null:S.fan.active_profile)||S.fanSel;
+    if(!name)return;
     if(fdel.dataset.sure!=='1'){fdel.dataset.sure='1';fdel.textContent=`Delete ${name}?`;return;}
     const d=await fpost('/api/fan/profiles/delete',{name});
-    if(d&&d.ok){S.fan.profiles=d.profiles;S.fanSel=null;render();
+    if(d&&d.ok){S.fan.profiles=d.profiles;S.fanSel=null;S.fanDraft=null;render();
       fmsg(`deleted ${name} — the curves in force stay until you change them`);}
     else fmsg('failed: '+((d&&d.error)||'no response'),true);};
   const ap=$('#fanapply');
