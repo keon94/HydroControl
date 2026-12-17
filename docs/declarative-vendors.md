@@ -51,6 +51,13 @@ sees none of it.
 | `patches/` | The kernel driver's additions, as C the driver compiles: one hook per chassis, one machine entry per variant. GPL-2.0-or-later | Anything HydroControl's Python reads at runtime, except the flags the loader checks |
 | The engine in `hydroc/` | When to act (UI, boot restore, resume, Performance button), saving settings, reporting, operating-system checks, generic concepts such as presets and the fan-curve editor | Any knowledge of registers, chassis, brands or models. It imports only `vendors.protocols`, `vendors.loader` and `vendors.models` |
 
+**The config is the source; the kernel driver is the fallback, not the
+other way round.** A capability the variant's class implements from its
+YAML registers is used even where the driver offers the same feature. The
+driver supplies only what the class leaves out, through sysfs, and a
+register the driver owns can't be marked `rw` in the YAML. See "The kernel
+driver" for the order and the ownership rule.
+
 ## Layout
 
 ```
@@ -163,68 +170,69 @@ variants:
         product_sku: [HYDROC-16 G1]
       chassis: { project_id: 0x19 }
 
-    # base_firmware: { ec: "1.17", bios: N.1.09ELUK }
-    #   Left unset on purpose, so the loader recognises a G1 and refuses it.
-    #   The G1 was measured on EC 1.17, but the BIOS is uncertain:
-    #   tools/diagnostics/hydroc16_g1/FIRMWARE-118-PLAN.md says N.1.09ELUK, while tools/diagnostics/hydroc16_g1/BIOS-SETUP-OFFSETS.md was
-    #   extracted from N.1.11ELU08. Nobody here has a G1 to check. What
-    #   follows is a record of what was measured, not a promise it is safe.
+    refused: This project has no G1 left to check its data on.
 
-    registers:
-      mode:            { addr: 0x0751, access: rw, fields: { boost: { bit: 6 }, fan_user: { bit: 7 } } }  # bit 7 stopped the fans with empty tables
-      custom_profile:  { addr: 0x0727, access: rw, fields: { armed: { bit: 6 }, double_pl4: { bit: 7 } } }
-      ap_oem:          { addr: 0x0741, access: rw, fields: { manual_control: { bit: 0 }, rgb_reactive: { bit: 3 } } }
-      charge:          { addr: 0x07A6, access: ro, fields: { profile: { bit: 4, width: 2 } } }
-      pl1:             { addr: 0x0783, access: rw }
-      pl2:             { addr: 0x0784, access: rw }
-      pl4:             { addr: 0x0785, access: rw }   # half scale when custom_profile.double_pl4
-      tcc_offset:      { addr: 0x0786, access: rw, fields: { offset: { bit: 0, width: 7 }, enable: { bit: 7 } } }
-      fan_universal:   { addr: 0x07C5, access: rw }
-      fan_enable:      { addr: 0x07C6, access: rw }
-      fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
-      fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
-      fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
-      fan_gpu_up:      { addr: 0x0F30, length: 16, access: rw }
-      fan_gpu_down:    { addr: 0x0F40, length: 16, access: rw }
-      fan_gpu_duty:    { addr: 0x0F50, length: 16, access: rw }
-      fan_caps:        { addr: 0x078E, access: ro, fields: { charge_profile: { bit: 3 }, fan_control: { bit: 6 } } }
-      limits_balanced: { addr: 0x0730, length: 3, access: ro }   # the EC's own PL1/PL2/PL4 per mode
-      limits_office:   { addr: 0x0734, length: 3, access: ro }
-      limits_beast:    { addr: 0x07A7, length: 3, access: ro }
-      tcc_defaults:    { addr: 0x07D8, length: 3, access: ro }   # balanced, office, beast
-      pl1_live:        { addr: 0x046A, access: ro }
-      pl2_live:        { addr: 0x046B, access: ro }
-      pl4_live:        { addr: 0x046F, access: ro }
-      charge_cycles:   { addr: 0x04A6, width: 2, endian: little, access: ro }
+    ec:
+      versions: ["1.17"]
+      registers:
+        mode:            { addr: 0x0751, access: rw, fields: { boost: { bit: 6 }, fan_user: { bit: 7 } } }  # bit 7 stopped the fans with empty tables
+        custom_profile:  { addr: 0x0727, access: rw, fields: { armed: { bit: 6 }, double_pl4: { bit: 7 } } }
+        ap_oem:          { addr: 0x0741, access: rw, fields: { manual_control: { bit: 0 }, rgb_reactive: { bit: 3 } } }
+        charge:          { addr: 0x07A6, access: ro, fields: { profile: { bit: 4, width: 2 } } }
+        pl1:             { addr: 0x0783, access: rw }
+        pl2:             { addr: 0x0784, access: rw }
+        pl4:             { addr: 0x0785, access: rw }   # half scale when custom_profile.double_pl4
+        tcc_offset:      { addr: 0x0786, access: rw, fields: { offset: { bit: 0, width: 7 }, enable: { bit: 7 } } }
+        fan_universal:   { addr: 0x07C5, access: rw }
+        fan_enable:      { addr: 0x07C6, access: rw }
+        fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
+        fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
+        fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
+        fan_gpu_up:      { addr: 0x0F30, length: 16, access: rw }
+        fan_gpu_down:    { addr: 0x0F40, length: 16, access: rw }
+        fan_gpu_duty:    { addr: 0x0F50, length: 16, access: rw }
+        fan_caps:        { addr: 0x078E, access: ro, fields: { charge_profile: { bit: 3 }, fan_control: { bit: 6 } } }
+        limits_balanced: { addr: 0x0730, length: 3, access: ro }   # the EC's own PL1/PL2/PL4 per mode
+        limits_office:   { addr: 0x0734, length: 3, access: ro }
+        limits_beast:    { addr: 0x07A7, length: 3, access: ro }
+        tcc_defaults:    { addr: 0x07D8, length: 3, access: ro }   # balanced, office, beast
+        pl1_live:        { addr: 0x046A, access: ro }
+        pl2_live:        { addr: 0x046B, access: ro }
+        pl4_live:        { addr: 0x046F, access: ro }
+        charge_cycles:   { addr: 0x04A6, width: 2, endian: little, access: ro }
 
-    modes:
-      beast:    { value: 0x10, description: "Turbo: the EC's own 205 / 205 / 200 W." }
-      balanced: { value: 0x00, description: "Gaming: the EC's own 75 / 75 / 125 W." }
-      office:   { value: 0xA0, description: "The EC's own 45 / 45 / 125 W. Sets bit 7: fan tables must be loaded first." }
-    mode_cycle: [office, balanced, beast]
-
-    # Uniwill sections, shaped by config/schema/chassis/uniwill.yaml:
-    gpu_mode:
-      variables:
-        - { name: UniWillVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
-        - { name: TpvSetup,        guid: 1c3483d5-1e7e-4450-9806-dede002c974b, offset: 0x01, size: 11 }
       modes:
-        igpu:    { value: 0x01, label: iGPU only, igpu_on_bus: true,  dgpu_on_bus: false }
-        dgpu:    { value: 0x02, label: dGPU only, igpu_on_bus: false, dgpu_on_bus: true }
-        dynamic: { value: 0x04, label: Dynamic,   igpu_on_bus: true,  dgpu_on_bus: true }
+        beast:    { value: 0x10, description: "Turbo: the EC's own 205 / 205 / 200 W." }
+        balanced: { value: 0x00, description: "Gaming: the EC's own 75 / 75 / 125 W." }
+        office:   { value: 0xA0, description: "The EC's own 45 / 45 / 125 W. Sets bit 7: fan tables must be loaded first." }
+      mode_cycle: [office, balanced, beast]
 
-    defaults:
-      presets:                        # Custom with chosen numbers; PL4 must be even
-        office:      { pl1: 35,  pl2: 45,  pl4: 90,  gpu_ctgp_offset: 0 }
-        balanced:    { pl1: 75,  pl2: 90,  pl4: 150, gpu_ctgp_offset: 10 }
-        performance: { pl1: 110, pl2: 125, pl4: 250, gpu_ctgp_offset: 25 }
-      fan_curves:                     # Control Center's, read off a G1: [up °C, down °C, duty %], 0xFF unused
-        office:
-          cpu: [[55, 0, 0], [57, 48, 30], [59, 58, 30], [61, 60, 30],
-                [63, 62, 30], [65, 64, 35], [67, 66, 35], [69, 68, 45],
-                [255, 70, 55], [255, 255, 55], [255, 255, 55], [255, 255, 55],
-                [255, 255, 55], [255, 255, 55], [255, 255, 55], [255, 255, 55]]
-          # gpu, and balanced / beast, as in nativemode.CURVES
+      # Uniwill sections, shaped by config/schema/chassis/uniwill.yaml:
+      defaults:
+        presets:                        # Custom with chosen numbers; PL4 must be even
+          office:      { pl1: 35,  pl2: 45,  pl4: 90,  gpu_ctgp_offset: 0 }
+          balanced:    { pl1: 75,  pl2: 90,  pl4: 150, gpu_ctgp_offset: 10 }
+          performance: { pl1: 110, pl2: 125, pl4: 250, gpu_ctgp_offset: 25 }
+        fan_curves:                     # Control Center's, read off a G1: [up °C, down °C, duty %], 0xFF unused
+          office:
+            cpu: [[55, 0, 0], [57, 48, 30], [59, 58, 30], [61, 60, 30],
+                  [63, 62, 30], [65, 64, 35], [67, 66, 35], [69, 68, 45],
+                  [255, 70, 55], [255, 255, 55], [255, 255, 55], [255, 255, 55],
+                  [255, 255, 55], [255, 255, 55], [255, 255, 55], [255, 255, 55]]
+            # gpu, and balanced / beast, as in nativemode.CURVES
+
+    bios:
+      # Which BIOS is uncertain: tools/diagnostics/hydroc16_g1 has notes
+      # from both, so the range holds both.
+      versions: [N.1.09ELUK, N.1.11ELU08]
+      gpu_mode:
+        variables:
+          - { name: UniWillVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
+          - { name: TpvSetup,        guid: 1c3483d5-1e7e-4450-9806-dede002c974b, offset: 0x01, size: 11 }
+        modes:
+          igpu:    { value: 0x01, label: iGPU only, igpu_on_bus: true,  dgpu_on_bus: false }
+          dgpu:    { value: 0x02, label: dGPU only, igpu_on_bus: false, dgpu_on_bus: true }
+          dynamic: { value: 0x04, label: Dynamic,   igpu_on_bus: true,  dgpu_on_bus: true }
 
   g2:
     name: HYDROC-16 G2
@@ -234,36 +242,39 @@ variants:
         sys_vendor: [Eluktronics Inc.]
         product_name: [HYDROC-16 G2]
       chassis: { project_id: 0x1A }
-    base_firmware: { ec: "1.50", bios: N.1.39ELU10 }
+    ec:                               # what the EC firmware owns
+      versions: ["1.50"]
 
-    registers:
-      mode:        { addr: 0x0751, access: rw }
-      mode_record: { addr: 0x07E8, access: ro, fields: { beast: { bit: 4 }, office: { bit: 7 } } }  # the firmware updates it after a mode change
-      ap_oem:      { addr: 0x0741, access: ro, fields: { manual_control: { bit: 0 } } }             # uniwill-laptop sets bit 0 on load
+      registers:
+        mode:        { addr: 0x0751, access: rw }
+        mode_record: { addr: 0x07E8, access: ro, fields: { beast: { bit: 4 }, office: { bit: 7 } } }  # the firmware updates it after a mode change
+        ap_oem:      { addr: 0x0741, access: ro, fields: { manual_control: { bit: 0 } } }             # uniwill-laptop sets bit 0 on load
 
-    modes:
-      beast:    { value: 0x30, reads: [0x10], icon: "🚀", description: "The machine's own top mode: 145 W sustained, purple LED." }
-      balanced: { value: 0x20, reads: [0x00], icon: "⚖️", description: "85 W sustained, blue LED." }
-      office:   { value: 0xA0,                icon: "🍃", description: "45 W sustained, green LED." }
-    mode_cycle: [beast, balanced, office]   # icon: optional, shown before the name ("🚀 Beast")
-
-    gpu_mode:
-      variables:
-        - { name: OemMagicVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
-      unlock: { name: OemMagicDoor, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593 }   # written 0x01 just before
-      igpu_vendor: amd
       modes:
-        dynamic: { value: 0x00, label: Hybrid,    panel: amd }
-        dgpu:    { value: 0x01, label: dGPU only, panel: nvidia }
-        igpu:    { value: 0x02, label: iGPU only, panel: amd, writable: false }   # no BIOS setting to switch back
+        beast:    { value: 0x30, reads: [0x10], icon: "🚀", description: "The machine's own top mode: 145 W sustained, purple LED." }
+        balanced: { value: 0x20, reads: [0x00], icon: "⚖️", description: "85 W sustained, blue LED." }
+        office:   { value: 0xA0,                icon: "🍃", description: "45 W sustained, green LED." }
+      mode_cycle: [beast, balanced, office]   # icon: optional, shown before the name ("🚀 Beast")
 
-    # no defaults: power limits and fan curves are not measured on the G2
+      # no defaults: power limits and fan curves are not measured on the G2
 
-    # patches:                        # none yet: only the base firmware has been measured
-    #   - firmwares:
-    #       - { ec: "1.52", bios: N.1.41ELU10 }
-    #     registers:
-    #       mode_record: { addr: 0x07E9 }
+    bios:                             # what the BIOS owns: UEFI variables, the SMU
+      versions: [N.1.39ELU10]
+      gpu_mode:
+        variables:
+          - { name: OemMagicVariable, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593, offset: 0x62, size: 180 }
+        unlock: { name: OemMagicDoor, guid: 9f33f85c-13ca-4fd1-9c4a-96217722c593 }   # written 0x01 just before
+        igpu_vendor: amd
+        modes:
+          dynamic: { value: 0x00, label: Hybrid,    panel: amd }
+          dgpu:    { value: 0x01, label: dGPU only, panel: nvidia }
+          igpu:    { value: 0x02, label: iGPU only, panel: amd, writable: false }   # no BIOS setting to switch back
+
+    # patches:                        # none yet: each section measured on one version
+    #   ec:
+    #     - versions: ["1.52", -1]    # 1.52 and later
+    #       registers:
+    #         mode_record: { addr: 0x07E9 }
 ```
 
 Notes on the example:
@@ -321,11 +332,14 @@ level defines.
 ### What each level defines
 
 - **Core:** `brand`, `family`, `chassis`, `variants`; per variant `name`,
-  `cpu`, `match.dmi`, `base_firmware`, `patches`, `registers`, `modes`,
-  `mode_cycle`; the shared `$defs` (`byte`, `register`, `field`, `firmware`).
+  `cpu`, `match.dmi`, `refused`, `ec`, `bios`, `patches`; in `ec`
+  (`$defs/ec`) `versions`, `registers`, `modes`, `mode_cycle`; in `bios`
+  (`$defs/bios`) `versions`, `cpu_power`; the shared `$defs` (`byte`,
+  `register`, `field`, `versions`, `patch`).
 - **Chassis (Uniwill):** the `config/chassis/uniwill.yaml` file itself;
-  `match.chassis.project_id`; `gpu_mode` (UEFI variables); the shapes of
-  `defaults.presets` and `defaults.fan_curves` (16 `[up, down, duty]` slots).
+  `match.chassis.project_id`; in `ec`, `fan_curve`, `gpu_power` and the
+  shapes of `defaults.presets` and `defaults.fan_curves` (16 `[up, down,
+  duty]` slots); in `bios`, `gpu_mode` (UEFI variables).
 - **Brand (Eluktronics):** nothing yet; later the LPP dock's section.
 
 ### Rules
@@ -334,8 +348,8 @@ level defines.
 - Every field has a `description`, which is the documentation of the
   format. A test walks all three levels and fails on any property, `$defs`
   entry or array `items` without one.
-- `ec` and `bios` must be strings. PyYAML loads an unquoted `ec: 1.50` as the
-  float `1.5` and `cpu: no` as `False`; the schema rejects both.
+- Versions must be strings. PyYAML loads an unquoted `versions: [1.50]` as
+  the float `1.5` and `cpu: no` as `False`; the schema rejects both.
 - Names are keys, numbers are values. Register and mode names are map keys;
   byte values never are, so a mode's extra readings are a list
   (`reads: [0x10]`), not `{0x10: beast}`. PyYAML turns `0x10` into the
@@ -422,38 +436,53 @@ The full file is `config/schema/core.yaml`.
 
 ## Firmware versions
 
-Each variant has one `base_firmware: {ec, bios}`. All of its data was
-measured on that firmware. `patches` is an optional list; each patch has a
-list of `firmwares` and the fields that differ on them.
+A variant's data is split by the firmware that owns it, since the two
+update separately:
 
-1. **Matching is exact string equality on both `ec` and `bios`.** There are
-   no ranges and no comparators.
-2. **Picking the data:**
-   - Running firmware equals `base_firmware`: the base data.
-   - Running firmware is in a patch's `firmwares`: the base with that patch
-     on top.
-   - Neither: the base data, and the UI says the firmware isn't verified and
-     names the base firmware. The runtime checks in the class (for example
-     the G2 waiting for `mode_record` to follow) still catch firmware that
-     doesn't respond.
-3. **Merging:** nested maps merge one key at a time. Lists (`mode_cycle`,
-   `reads`) are replaced as a whole. Each patch applies to the base
-   only. Patches never build on each other, so their order doesn't matter.
-4. **Turning something off on a firmware:** a patch sets `access: ro`.
+- `ec`: what the EC firmware owns. Registers, their meaning, the modes,
+  the fan tables, the GPU power registers, the defaults written to them.
+- `bios`: what the BIOS owns. The UEFI variables (`gpu_mode`) and the SMU
+  firmware it carries (`cpu_power`).
+
+Identity (`name`, `cpu`, `match`, `peripherals`) stays at the variant's
+top level: it doesn't change with firmware.
+
+1. **Each section has `versions: [min, max]`,** both included. One item
+   means min = max. `-1` for either means no limit on that side.
+2. **Versions compare as versions,** with natsort: runs of digits by value,
+   the rest as text. So `1.9` < `1.50` and `N.1.9ELUK` < `N.1.11ELU08`.
+   Quote them: YAML reads an unquoted `1.50` as the number 1.5.
+3. **Patches are per section:** `patches: {ec: [...], bios: [...]}`. Each
+   patch has its own `versions` and the fields that differ there.
+4. **Picking the data,** each section on its own firmware's version
+   (`/sys/class/dmi/id/ec_firmware_release`, `bios_version`):
+   - in the section's `versions`: the section as written;
+   - in a patch's `versions`: the section with that patch on top;
+   - neither, or unreadable: the section as written, flagged unverified.
+     The UI names which firmware and what it was measured on. The runtime
+     checks in the class (for example the G2 waiting for `mode_record` to
+     follow) still catch firmware that doesn't respond.
+   So a BIOS update leaves the EC data verified, and the other way round.
+5. **Merging:** nested maps merge one key at a time. Lists (`mode_cycle`,
+   `reads`) are replaced as a whole. Each patch applies to its section only.
+   Patches never build on each other, so their order doesn't matter.
+6. **Turning something off on a firmware:** a patch sets `access: ro`.
    Removing keys isn't supported.
-5. **The loader rejects:**
-   - A patch key that isn't in the base.
-   - A firmware combination listed in two patches, or twice in one.
-   - A patch firmware equal to `base_firmware`.
+7. **The loader rejects:**
+   - A patch field that isn't in its section (a patch changes, never adds).
+   - Two ranges of one section that overlap, the section's own included.
+   - A range whose min is above its max.
+   - A section, with a patch applied, that fails its schema or the rules.
 
-There is no per-register `verified:` field. Anything in a variant counts as
-measured on its base firmware or its patch's firmwares, and git history
-records when. Adding a firmware means measuring it, then adding a patch,
-which may be empty if nothing changed.
+There is no per-register `verified:` field. Anything in a section counts as
+measured on its versions or its patch's, and git history records when.
+Adding a firmware version means measuring it, then either widening the
+section's range (nothing changed) or adding a patch.
 
-### A variant without `base_firmware` is refused
+### A refused variant
 
-It's recognised, so the app shows its name, reads sensors and explains why
+`refused: <why>` marks a variant whose data can't be checked. It's
+recognised, so the app shows its name, reads sensors and explains why
 nothing can be changed, but it gets no class and nothing is written. That's
 the G1: its data stays as a record, and its runtime code is removed rather
 than ported, since nobody here can run it on hardware.
@@ -508,8 +537,8 @@ class G2(MachineProtocol):
   generic helper, a procedure shared by some models (named for what it
   does, not for a model).
 - At startup the loader imports every module under `vendors/` so `@variant`
-  registers the classes, then checks both directions: every variant with a
-  `base_firmware` has a class, and every class has a variant.
+  registers the classes, then checks both directions: every variant not
+  `refused` has a class, and every class has a variant.
 
 ## Identification
 
@@ -719,12 +748,14 @@ Not built now; the design leaves room for them.
 
 ## Dependencies
 
-PyYAML and `jsonschema` (4.18 or later, for 2020-12 and `referencing`). On
-Fedora they're `python3-pyyaml` and `python3-jsonschema`; on Arch,
-`python-yaml` and `python-jsonschema`. Both are installed on the G2 already.
-CI installs them, `pyproject.toml` lists them, and a test keeps them to
-`vendors/loader.py`, which imports them lazily: without them the daemon
-still starts, with the machine unidentified. Still to do, in step 4: the
+PyYAML, `jsonschema` (4.18 or later, for 2020-12 and `referencing`) and
+natsort (firmware version ranges). Each distribution's package names are in
+its `install/<distribution>.py`, and the installer prints that
+distribution's command when one is missing. CI installs them,
+`pyproject.toml` lists them, and a test keeps them to `vendors/loader.py`,
+which checks for them before loading (natsort is imported by the version
+ranges only when one is compared): without them the daemon still starts,
+with the machine unidentified. Still to do, in step 4: the
 installer's prerequisites. `make-bundle.sh` ships `vendors/` and `config/`
 since step 3, and `bundle_smoke.py` checks that the bundled config loads.
 

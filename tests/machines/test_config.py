@@ -49,7 +49,7 @@ class Files(unittest.TestCase):
 
     def test_the_g1_is_refused_and_the_g2_is_not(self):
         v = _config().variants
-        self.assertIn("no base_firmware", v["eluktronics/hydroc-16/g1"].refused)
+        self.assertIn("no G1 left", v["eluktronics/hydroc-16/g1"].refused)
         self.assertIsNone(v["eluktronics/hydroc-16/g2"].refused)
 
     def test_the_g2_has_its_machine_file_and_the_g1_none(self):
@@ -71,10 +71,10 @@ class Files(unittest.TestCase):
         for m in machine.matches:
             self.assertTrue(m.accepts(G2_DMI[m.field]), m)
 
-    def test_the_g2_base_firmware_is_this_machines(self):
+    def test_the_g2_firmware_is_this_machines(self):
         g2 = _config().variants["eluktronics/hydroc-16/g2"]
         r = loader.resolve(g2, loader.firmware_from_dmi(G2_DMI))
-        self.assertEqual(r.status, "base")
+        self.assertEqual((r.ec, r.bios), ("base", "base"))
 
 
 class Identification(unittest.TestCase):
@@ -154,7 +154,7 @@ class G1Agrees(unittest.TestCase):
     """config/ against the G1's frozen register code (tools/diagnostics/hydroc16_g1/g1)."""
 
     def setUp(self):
-        self.v = _config().variants["eluktronics/hydroc-16/g1"].data
+        self.v = loader.flatten(_config().variants["eluktronics/hydroc-16/g1"].data)
 
     def test_modes_and_fan_curves(self):
         from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode

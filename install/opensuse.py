@@ -25,6 +25,8 @@ class OpenSUSE(Platform):
         "python": "python3", "pipx": "python3-pipx",
         "gtk4": "typelib-1_0-Gtk-4_0", "webkit": "typelib-1_0-WebKit-6_0",
         "gobject": "python3-gobject",
+        "pyyaml": "python3-PyYAML", "jsonschema": "python3-jsonschema",
+        "natsort": "python3-natsort",
     }
 
     @override

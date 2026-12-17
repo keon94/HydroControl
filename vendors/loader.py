@@ -30,9 +30,13 @@ The rules past the schema:
   `endian`; a table (`length`) has no fields; no two registers share a byte.
 - A value selects or reads as one mode only; `mode_cycle` lists modes.
 - A CPU power limit's min_w is at most its max_w.
-- Patches: only for a variant with `base_firmware`; every key already in the
-  variant; no firmware in two patches, twice in one, or equal to the base;
-  and the variant with each patch applied passes every check above.
+- Firmware: a variant's EC and BIOS sections are each checked against
+  their own combined schema ($defs/ec, $defs/bios of every level that has
+  one), then the variant with both flattened in passes the checks above.
+  A range's min is at most its max.
+- Patches, per section: every key already in the section; no two ranges
+  of one section overlap, the section's own included; and the section with
+  each patch applied passes its schema and the variant every check above.
 - Whatever the chassis package's `check()` adds.
 - A machine file in patches/brands/<brand>/<family>-<variant>.h names a
   variant whose chassis declares a driver, and passes that chassis's
@@ -44,14 +48,15 @@ from __future__ import annotations
 
 import copy
 import importlib
+import importlib.util
 import os
 import pkgutil
 import re
 from typing import Callable, Mapping
 
-from vendors.models import (Config, Detected, Firmware, FirmwareStatus, Identity,
+from vendors.models import (PARTS, Config, Detected, Firmware, Identity,
                             KeyboardSpec, PanelProfile, Peripherals, RegisterSet,
-                            Resolved, Schemas, Variant, VariantData)
+                            Resolved, Schemas, Variant, VariantData, VersionRange)
 
 CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                           "config")
@@ -136,16 +141,18 @@ def _validator(schemas: Schemas, schema: dict):
     return Draft202012Validator(schema, registry=schemas.registry)
 
 
-def _jsonschema():
+def _libraries():
     try:
         from jsonschema import Draft202012Validator   # noqa: F401 -- 4.0
         import referencing                            # noqa: F401 -- 4.18
     except ImportError as e:
         raise ConfigError([f"jsonschema 4.18 or later is not installed ({e})"]) from e
+    if importlib.util.find_spec("natsort") is None:  # firmware versions (VersionRange)
+        raise ConfigError(["natsort is not installed"])
 
 
 def load_schemas(config_dir: str = CONFIG_DIR) -> Schemas:
-    _jsonschema()
+    _libraries()
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError
     from referencing import Registry, Resource
@@ -308,16 +315,23 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
         raise ConfigError(problems)
 
     variant_schema = _validator(schemas, _combined(*(f"{lv}#/$defs/variant" for lv in levels)))
+    docs = (schemas.core, schemas.chassis[chassis], schemas.brands[brand_dir])
+    sections = {part: _validator(schemas, _combined(
+        *(f"{lv}#/$defs/{part}" for lv, d in zip(levels, docs) if part in d.get("$defs", {}))))
+        for part in PARTS}
     shared = {k: v for k, v in doc.items() if k != "variants"}
     problems += _dock_problems(brand_dir, shared, rel)
     out = []
     for key, data in doc["variants"].items():
         where = f"{rel}: variants/{key}"
         found = _schema_problems(variant_schema, data, where)
+        for part in PARTS if not found else ():
+            found += _schema_problems(sections[part], data[part], f"{where}/{part}")
+            found += _range_problems(data[part]["versions"], f"{where}/{part}/versions")
         if not found:
-            found = _variant_problems(data, where, chassis)
+            found = _variant_problems(flatten(data), where, chassis)
         if not found:
-            found = _patch_problems(data, where, variant_schema, chassis)
+            found = _patch_problems(data, where, sections, chassis)
         if found:
             problems += found
             continue
@@ -372,12 +386,11 @@ def _driver_files(variants: dict[str, Variant], chassis_files: dict,
             except (OSError, UnicodeDecodeError, ValueError) as e:
                 problems.append(f"{rel}: {e}")
                 continue
-            sets = [RegisterSet("", v.data.get("registers", {}))]
-            for i, patch in enumerate(v.data.get("patches", [])):
-                body = {k: val for k, val in patch.items() if k not in PATCH_ONLY}
-                sets.append(RegisterSet(f"patches/{i} applied: ",
-                                        merge(v.data, body).get("registers", {})))
-            problems += pkg.problems(machine, driver, v.data, sets, rel)
+            sets = [RegisterSet("", v.data["ec"].get("registers", {}))]
+            for i, patch in enumerate(v.data.get("patches", {}).get("ec", [])):
+                sets.append(RegisterSet(f"patches/ec/{i} applied: ",
+                                        merge(v.data["ec"], patch).get("registers", {})))
+            problems += pkg.problems(machine, driver, flatten(v.data), sets, rel)
             out[key] = Variant(v.key, v.path, v.brand, v.family, v.chassis, v.data,
                                driver_file=path, driver_flags=machine.flags,
                                family_data=v.family_data)
@@ -404,10 +417,18 @@ def _peripheral_problems(v: dict, where: str) -> list[str]:
 
 
 def _variant_problems(v: dict, where: str, chassis: str) -> list[str]:
-    return _register_problems(v.get("registers", {}), where) + \
-        _mode_problems(v, where) + _power_problems(v, where) + \
+    """The rules past the schema, on the variant flattened (flatten())."""
+    return _register_problems(v.get("registers", {}), f"{where}/ec") + \
+        _mode_problems(v, f"{where}/ec") + _power_problems(v, f"{where}/bios") + \
         _chassis_problems(chassis, v, where) + \
         _peripheral_problems(v, where)
+
+
+def _range_problems(versions: list, where: str) -> list[str]:
+    r = VersionRange.of(versions)
+    if r.backwards:
+        return [f"{where}: {r.lo!r} is above {r.hi!r}, so it holds no version"]
+    return []
 
 
 def _chassis_problems(chassis: str, v: dict, where: str) -> list[str]:
@@ -479,43 +500,40 @@ def _power_problems(v: dict, where: str) -> list[str]:
             if lim["min_w"] > lim["max_w"]]
 
 
-PATCH_ONLY = ("firmwares", "description")
+# What a section has besides the data it holds; never flattened in.
+SECTION_ONLY = ("versions", "description")
 
 
-def _patch_problems(v: dict, where: str, variant_schema, chassis: str) -> list[str]:
-    patches = v.get("patches")
-    if not patches:
-        return []
-    if v.get("base_firmware") is None:
-        return [f"{where}/patches: patches need a base_firmware to differ from"]
+def _patch_problems(v: dict, where: str, sections: Mapping, chassis: str) -> list[str]:
+    """Each section's patches, checked alone and applied."""
     problems = []
-    base = Firmware.of(v["base_firmware"])
-    seen: dict[Firmware, int] = {}
-    for i, patch in enumerate(patches):
-        at = f"{where}/patches/{i}"
-        for fw in map(Firmware.of, patch["firmwares"]):
-            if fw == base:
-                problems.append(f"{at}: {fw} is the base_firmware")
-            elif fw in seen:
-                other = "this patch" if seen[fw] == i else f"patch {seen[fw]}"
-                problems.append(f"{at}: {fw} is already in {other}")
-            seen.setdefault(fw, i)
-        body = {k: val for k, val in patch.items() if k not in PATCH_ONLY}
-        problems += _not_in_base(body, v, at)
-        if problems:
-            continue
-        merged = merge(v, body)
-        found = _schema_problems(variant_schema, merged, f"{at} applied")
-        problems += found or _variant_problems(merged, f"{at} applied", chassis)
+    for part in PARTS:
+        base = v[part]
+        seen = [("the section's own", VersionRange.of(base["versions"]))]
+        for i, patch in enumerate(v.get("patches", {}).get(part, [])):
+            at = f"{where}/patches/{part}/{i}"
+            r = VersionRange.of(patch["versions"])
+            problems += _range_problems(patch["versions"], f"{at}/versions")
+            problems += [f"{at}: versions {r} overlap {name} ({other})"
+                         for name, other in seen if r.overlaps(other)]
+            seen.append((f"patch {i}", r))
+            body = {k: val for k, val in patch.items() if k not in SECTION_ONLY}
+            problems += _not_in_base(body, base, at)
+            if problems:
+                continue
+            applied = merge(base, patch)
+            found = _schema_problems(sections[part], applied, f"{at} applied")
+            problems += found or _variant_problems(flatten(v, **{part: applied}),
+                                                   f"{at} applied", chassis)
     return problems
 
 
 def _not_in_base(patch: dict, base: dict, at: str) -> list[str]:
-    """A patch changes the variant; it never adds to it."""
+    """A patch changes the section; it never adds to it."""
     problems = []
     for k, val in patch.items():
         if k not in base:
-            problems.append(f"{at}/{k}: not in the variant; a patch can only change what is there")
+            problems.append(f"{at}/{k}: not in the section; a patch can only change what is there")
         elif isinstance(val, dict) and isinstance(base[k], dict):
             problems += _not_in_base(val, base[k], f"{at}/{k}")
         elif isinstance(val, dict) != isinstance(base[k], dict):
@@ -537,30 +555,48 @@ def merge(base: dict, patch: dict) -> dict:
 
 # -- firmware ------------------------------------------------------------------
 
-def resolve(variant: Variant, running: Firmware | None) -> Resolved:
-    """The data to use on `running` firmware.
+def flatten(data: Mapping, **sections: Mapping) -> dict:
+    """The variant as its class sees it: identity, then the EC and BIOS
+    sections' data side by side. `sections` replaces the variant's own
+    (a section with a patch applied)."""
+    out = {k: copy.deepcopy(val) for k, val in data.items()
+           if k not in (*PARTS, "patches", "refused")}
+    for part in PARTS:
+        section = sections.get(part, data[part])
+        out.update({k: copy.deepcopy(val) for k, val in section.items()
+                    if k not in SECTION_ONLY})
+    return out
 
-    Exact matches only: the base data on base_firmware, the base with a
-    patch on a firmware that patch lists, and the base, marked unverified,
-    on anything else. The class's own checks on the hardware still catch
-    firmware that doesn't respond as measured.
-    """
-    base = {k: val for k, val in variant.data.items() if k != "patches"}
-    if variant.base_firmware is None:
+
+def _resolve_part(variant: Variant, part: str, version: str | None) -> tuple[dict, str]:
+    """One section for `version`: as written within its versions, with
+    the patch whose versions hold it, else as written and unverified."""
+    base = variant.data[part]
+    if version in variant.versions(part):
+        return base, "base"
+    for patch in variant.data.get("patches", {}).get(part, []):
+        if version in VersionRange.of(patch["versions"]):
+            return merge(base, patch), "patch"
+    return base, "unverified"
+
+
+def resolve(variant: Variant, running: Firmware | None) -> Resolved:
+    """The data to use on `running` firmware: each section resolved on its
+    own firmware's version (_resolve_part), then flattened. The class's
+    own checks on the hardware still catch firmware that doesn't respond
+    as measured."""
+    if variant.refused:
         raise ValueError(variant.refused)
-    if running == variant.base_firmware:
-        return Resolved(variant, base, "base", running)
-    for patch in variant.data.get("patches", []):
-        if running is not None and running in map(Firmware.of, patch["firmwares"]):
-            body = {k: val for k, val in patch.items() if k not in PATCH_ONLY}
-            return Resolved(variant, merge(base, body), "patch", running)
-    return Resolved(variant, base, "unverified", running)
+    ec, ec_status = _resolve_part(variant, "ec", running.ec if running else None)
+    bios, bios_status = _resolve_part(variant, "bios", running.bios if running else None)
+    return Resolved(variant, flatten(variant.data, ec=ec, bios=bios),
+                    ec_status, bios_status, running)
 
 
 def firmware_from_dmi(dmi: Mapping[str, str]) -> Firmware | None:
-    """The running firmware from DMI fields, or None if either is missing."""
+    """The running firmware from DMI fields; None if neither can be read."""
     ec, bios = dmi.get("ec_firmware_release", "").strip(), dmi.get("bios_version", "").strip()
-    return Firmware(ec, bios) if ec and bios else None
+    return Firmware(ec or None, bios or None) if ec or bios else None
 
 
 # -- identification ------------------------------------------------------------
@@ -644,23 +680,23 @@ def import_vendors() -> list[str]:
 
 
 def class_problems(config: Config, classes: Mapping[str, type] | None = None) -> list[str]:
-    """Every variant with a base_firmware has a class, every class has a
-    variant, and each class has exactly the capabilities it declares."""
+    """Every variant not refused has a class, every class has a variant,
+    and each class has exactly the capabilities it declares."""
     from vendors import protocols
     if classes is None:
         classes = protocols.registered()
     problems = []
     for key, v in sorted(config.variants.items()):
-        if v.base_firmware is not None and key not in classes:
-            problems.append(f"{v.path}: variants/{key.rsplit('/', 1)[1]} has a "
-                            f"base_firmware but no class registers @variant({key!r})")
+        if not v.refused and key not in classes:
+            problems.append(f"{v.path}: variants/{key.rsplit('/', 1)[1]} is not "
+                            f"refused, but no class registers @variant({key!r})")
     for key, cls in sorted(classes.items()):
         if key not in config.variants:
             problems.append(f"{cls.__module__}.{cls.__qualname__}: "
                             f"@variant({key!r}) names no variant in config/")
-        elif config.variants[key].base_firmware is None:
+        elif config.variants[key].refused:
             problems.append(f"{cls.__module__}.{cls.__qualname__}: "
-                            f"@variant({key!r}) is a variant without base_firmware, "
+                            f"@variant({key!r}) is a refused variant, "
                             f"which is never given a class")
         problems += protocols.check_class(cls)
     return problems
@@ -752,7 +788,7 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
     try:
         data = VariantData(
             key=v.key, name=v.name, chassis=config.chassis[v.chassis], data=resolved.data,
-            firmware=FirmwareStatus(resolved.status, resolved.running, resolved.note),
+            firmware=resolved.status(),
             driver=driver_adapter(v.chassis, config.chassis[v.chassis], sys_root),
             peripherals=peripherals(v, config.chassis[v.chassis]))
         machine = cls(data)

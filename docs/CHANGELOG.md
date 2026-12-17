@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Firmware versions by range, the EC and BIOS apart
+
+- A machine's data is now split by the firmware that owns it: the EC's
+  (registers, modes, fan tables, GPU power) and the BIOS's (GPU mode, CPU
+  power). Each is checked against its own firmware version, so a BIOS
+  update no longer marks the EC's data unverified, and the other way round.
+- Each part lists the versions it was measured on as a range,
+  `versions: [min, max]` (one version for an exact match, -1 for no limit),
+  compared as versions: 1.9 is below 1.50. Patches for other versions are
+  per part, each with its own range; ranges may not overlap.
+- A model that can't be checked says why, in `refused:`. The G1's uncertain
+  BIOS is now the range N.1.09ELUK to N.1.11ELU08.
+- **New dependency: natsort,** for the version comparison. The installer
+  names it in your distribution's package manager's terms when it's
+  missing (Fedora: `python3-natsort`, Arch: `python-natsort`, openSUSE:
+  `python3-natsort`).
+
 ### The Fans page no longer waits on the machine
 
 - The server reads the fan curves in the background when it starts and

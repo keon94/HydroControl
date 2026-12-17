@@ -50,17 +50,18 @@ class FloorTest(unittest.TestCase):
         got = self.matrix()
         self.assertEqual(got, sorted(set(got), key=self.key))
 
-    def test_the_two_dependencies_and_no_more(self):
+    def test_the_three_dependencies_and_no_more(self):
         """The daemon runs as root at boot, and every dependency is something
-        that can fail to import there. Two are allowed, to read and check the
-        machine data in config/ (docs/declarative-vendors.md); a third
+        that can fail to import there. Three are allowed, to read and check the
+        machine data in config/ (docs/declarative-vendors.md): PyYAML,
+        jsonschema, and natsort to compare firmware versions. A fourth
         appearing here means someone should ask why."""
-        self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18"]', self.toml)
+        self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18", "natsort>=8"]', self.toml)
         lock = read("uv.lock")
         m = re.search(r'name = "hydrocontrol"\n.*?dependencies = \[(.*?)\]', lock, re.S)
         self.assertIsNotNone(m, "uv.lock has no entry for the project")
         self.assertEqual(re.findall(r'name = "([^"]+)"', m.group(1)),
-                         ["jsonschema", "pyyaml"])
+                         ["jsonschema", "natsort", "pyyaml"])
 
     def test_ci_tests_what_the_lock_says(self):
         """uv manages the dependencies; pip appearing means something is
@@ -70,7 +71,8 @@ class FloorTest(unittest.TestCase):
 
     def test_only_the_loader_imports_them(self):
         """So that without them the daemon still starts, and the loader
-        reports the machine unidentified instead."""
+        reports the machine unidentified instead. natsort is checked there
+        too, and imported by the version ranges only when one is compared."""
         found = []
         for top in ("hydroc", "vendors", "ui"):
             for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
@@ -80,8 +82,10 @@ class FloorTest(unittest.TestCase):
                     path = os.path.join(dirpath, name)
                     with open(path, encoding="utf-8") as fh:
                         text = fh.read()
-                    if re.search(r"^\s*(import|from)\s+(yaml|jsonschema|referencing)\b",
-                                 text, re.M):
+                    if re.search(r"^(import|from)\s+(yaml|jsonschema|referencing|natsort)\b",
+                                 text, re.M) or \
+                            re.search(r"^\s*(import|from)\s+(yaml|jsonschema|referencing)\b",
+                                      text, re.M):
                         found.append(os.path.relpath(path, _ROOT))
         self.assertEqual(found, [os.path.join("vendors", "loader.py")])
 

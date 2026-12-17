@@ -245,83 +245,10 @@ $defs:
                   strings can be blanked by a firmware flash; this can't.
                 $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
 
-      gpu_mode:
-        description: >
-          The firmware's GPU mode: one byte in UEFI variables, which the BIOS
-          applies at the next boot.
-        type: object
-        additionalProperties: false
-        required: [variables, modes, recovery]
-        properties:
-          variables:
-            description: >
-              Every variable holding the mode byte. A write changes all of
-              them; a read must find them agreeing.
-            type: array
-            minItems: 1
-            items:
-              description: One variable holding the mode byte, with its offset and size.
-              $ref: "#/$defs/uefi_variable"
-              required: [name, guid, offset, size]
-          unlock:
-            description: >
-              A one-byte variable written 0x01 just before the mode variables,
-              without which the firmware throws the write away.
-            $ref: "#/$defs/uefi_variable"
-          igpu_vendor:
-            description: >
-              The integrated GPU's PCI vendor, used to find it on the bus. Left
-              out, the GPUs are found by their PCI addresses.
-            enum: [amd, intel]
-          recovery:
-            description: >
-              How to get back if the machine doesn't come up after a switch.
-              Shown with every write, because when it's needed the machine may
-              not boot far enough to read anything else.
-            type: string
-            minLength: 1
-          modes:
-            description: The GPU modes, by their generic names.
-            type: object
-            minProperties: 1
-            propertyNames:
-              description: igpu (integrated only), dgpu (discrete only) or dynamic (both).
-              enum: [igpu, dgpu, dynamic]
-            additionalProperties:
-              description: One GPU mode.
-              type: object
-              additionalProperties: false
-              required: [value, label, note]
-              properties:
-                value:
-                  description: The byte the variables hold in this mode. One mode per byte.
-                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
-                label:
-                  description: The mode's name in the UI.
-                  type: string
-                  minLength: 1
-                note:
-                  description: What the mode means for the machine, shown in the UI.
-                  type: string
-                  minLength: 1
-                writable:
-                  description: >
-                    false for a mode that is read and shown but never written,
-                    such as one the BIOS menu can't switch back from. true if
-                    left out.
-                  type: boolean
-                igpu_on_bus:
-                  description: Whether the integrated GPU is on the PCI bus once the mode is in force.
-                  type: boolean
-                dgpu_on_bus:
-                  description: Whether the discrete GPU is on the PCI bus once the mode is in force.
-                  type: boolean
-                panel:
-                  description: >
-                    Which GPU drives the built-in panel in this mode, by
-                    vendor. Used where bus presence can't tell modes apart.
-                  enum: [amd, intel, nvidia]
-
+  ec:
+    description: The Uniwill sections of a variant's EC section.
+    type: object
+    properties:
       fan_curve:
         description: >
           The user's fan curves, written into the EC's split CPU and GPU
@@ -481,3 +408,84 @@ $defs:
                 gpu:
                   description: The GPU fan's table.
                   $ref: "#/$defs/fan_curve"
+
+  bios:
+    description: The Uniwill sections of a variant's BIOS section.
+    type: object
+    properties:
+      gpu_mode:
+        description: >
+          The firmware's GPU mode: one byte in UEFI variables, which the BIOS
+          applies at the next boot.
+        type: object
+        additionalProperties: false
+        required: [variables, modes, recovery]
+        properties:
+          variables:
+            description: >
+              Every variable holding the mode byte. A write changes all of
+              them; a read must find them agreeing.
+            type: array
+            minItems: 1
+            items:
+              description: One variable holding the mode byte, with its offset and size.
+              $ref: "#/$defs/uefi_variable"
+              required: [name, guid, offset, size]
+          unlock:
+            description: >
+              A one-byte variable written 0x01 just before the mode variables,
+              without which the firmware throws the write away.
+            $ref: "#/$defs/uefi_variable"
+          igpu_vendor:
+            description: >
+              The integrated GPU's PCI vendor, used to find it on the bus. Left
+              out, the GPUs are found by their PCI addresses.
+            enum: [amd, intel]
+          recovery:
+            description: >
+              How to get back if the machine doesn't come up after a switch.
+              Shown with every write, because when it's needed the machine may
+              not boot far enough to read anything else.
+            type: string
+            minLength: 1
+          modes:
+            description: The GPU modes, by their generic names.
+            type: object
+            minProperties: 1
+            propertyNames:
+              description: igpu (integrated only), dgpu (discrete only) or dynamic (both).
+              enum: [igpu, dgpu, dynamic]
+            additionalProperties:
+              description: One GPU mode.
+              type: object
+              additionalProperties: false
+              required: [value, label, note]
+              properties:
+                value:
+                  description: The byte the variables hold in this mode. One mode per byte.
+                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                label:
+                  description: The mode's name in the UI.
+                  type: string
+                  minLength: 1
+                note:
+                  description: What the mode means for the machine, shown in the UI.
+                  type: string
+                  minLength: 1
+                writable:
+                  description: >
+                    false for a mode that is read and shown but never written,
+                    such as one the BIOS menu can't switch back from. true if
+                    left out.
+                  type: boolean
+                igpu_on_bus:
+                  description: Whether the integrated GPU is on the PCI bus once the mode is in force.
+                  type: boolean
+                dgpu_on_bus:
+                  description: Whether the discrete GPU is on the PCI bus once the mode is in force.
+                  type: boolean
+                panel:
+                  description: >
+                    Which GPU drives the built-in panel in this mode, by
+                    vendor. Used where bus presence can't tell modes apart.
+                  enum: [amd, intel, nvidia]

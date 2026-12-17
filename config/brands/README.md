@@ -13,11 +13,15 @@ Before changing anything:
   `0x0786` is the G1's CPU temperature limit and a fan default on the G2.
 - Keep `access: ro` on everything you haven't measured writing. Only `rw`
   registers can be written, and nothing else stops a bad write.
-- Don't add `base_firmware` to a variant whose data you can't check on that
-  firmware. Without it the variant is recognised but never written to,
-  which is why the G1 has none.
-- Add a firmware by measuring it, then adding a patch (which may be empty
-  if nothing changed). Firmware matches exactly; there are no ranges.
+- Mark a variant `refused: <why>` when its data can't be checked on the
+  machine. It's recognised but never written to, which is the G1.
+- A variant's data is in two sections, `ec` and `bios`, by the firmware
+  that owns it, each with the `versions: [min, max]` it was measured on
+  (one item is min = max; -1 is no limit). Versions compare as versions:
+  1.9 is below 1.50.
+- Add a firmware version by measuring it, then widening the section's
+  range if nothing changed, or adding a patch under `patches: {ec: [...],
+  bios: [...]}` with its own versions and what differs.
 
 The devices beside the EC are here as well: a variant's `peripherals`
 (keyboard lighting and light bar: USB ids, the key matrix, the keyboard's

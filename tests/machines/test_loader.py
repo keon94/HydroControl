@@ -40,18 +40,24 @@ VARIANT = {
     "cpu": "amd",
     "match": {"dmi": {"sys_vendor": ["Acme"], "product_name": ["Rocket 1"]},
               "chassis": {"project_id": 0x30}},
-    "base_firmware": {"ec": "1.00", "bios": "B1"},
-    "registers": {
-        "mode": {"addr": 0x0751, "access": "rw"},
-        "record": {"addr": 0x07E8, "access": "ro", "fields": {"fast": {"bit": 4}}},
-        "table": {"addr": 0x0F00, "length": 16, "access": "ro"},
+    "ec": {
+        "versions": ["1.00"],
+        "registers": {
+            "mode": {"addr": 0x0751, "access": "rw"},
+            "record": {"addr": 0x07E8, "access": "ro", "fields": {"fast": {"bit": 4}}},
+            "table": {"addr": 0x0F00, "length": 16, "access": "ro"},
+        },
+        "modes": {
+            "fast": {"value": 0x30, "reads": [0x10], "label": "Fast", "description": "Fast."},
+            "slow": {"value": 0x20, "label": "Slow", "description": "Slow."},
+        },
+        "mode_cycle": ["fast", "slow"],
     },
-    "modes": {
-        "fast": {"value": 0x30, "reads": [0x10], "label": "Fast", "description": "Fast."},
-        "slow": {"value": 0x20, "label": "Slow", "description": "Slow."},
-    },
-    "mode_cycle": ["fast", "slow"],
+    "bios": {"versions": ["B1"]},
 }
+# Which section a variant() keyword goes to; the rest are the variant's own.
+EC_FIELDS = ("registers", "modes", "mode_cycle", "fan_curve", "gpu_power", "defaults")
+BIOS_FIELDS = ("cpu_power", "gpu_mode")
 
 
 def family(variant=None, **top):
@@ -62,8 +68,17 @@ def family(variant=None, **top):
 
 
 def variant(**changes):
+    """VARIANT with `changes`, each section's fields put in its section."""
     v = copy.deepcopy(VARIANT)
-    v.update(changes)
+    for k, val in changes.items():
+        part = "ec" if k in EC_FIELDS else "bios" if k in BIOS_FIELDS else None
+        (v[part] if part else v)[k] = val
+    return v
+
+
+def refused(v=None):
+    v = copy.deepcopy(VARIANT if v is None else v)
+    v["refused"] = "No Rocket 1 is left to check it on."
     return v
 
 
@@ -111,11 +126,9 @@ class Valid(Fixture):
     def test_a_brand_field_its_schema_defines_is_accepted(self):
         self.load(family(variant(ble_name="Rocket dock")))
 
-    def test_without_base_firmware_the_variant_loads_refused(self):
-        v = variant()
-        del v["base_firmware"]
-        config = self.load(family(v))
-        self.assertIn("no base_firmware", config.variants["acme/rocket/r1"].refused)
+    def test_a_refused_variant_loads_refused(self):
+        config = self.load(family(refused()))
+        self.assertIn("No Rocket 1 is left", config.variants["acme/rocket/r1"].refused)
 
 
 class Schema(Fixture):
@@ -130,7 +143,7 @@ class Schema(Fixture):
 
     def test_typo_in_a_register(self):
         v = variant()
-        v["registers"]["mode"]["acess"] = "rw"
+        v["ec"]["registers"]["mode"]["acess"] = "rw"
         self.rejected(family(v), says="registers/mode")
 
     def test_typo_in_match(self):
@@ -177,7 +190,7 @@ class Schema(Fixture):
 
     def test_access_is_ro_or_rw(self):
         v = variant()
-        v["registers"]["mode"]["access"] = "wo"
+        v["ec"]["registers"]["mode"]["access"] = "wo"
         self.rejected(family(v), says="registers/mode/access")
 
 
@@ -195,9 +208,12 @@ variants:
     match:
       dmi: {{ sys_vendor: [Acme] }}
       chassis: {{ project_id: 0x30 }}
-    base_firmware: {{ ec: {ec}, bios: B1 }}
-    modes:
-      fast: {{ value: 0x30, label: Fast, description: Fast. }}
+    ec:
+      versions: [{ec}]
+      modes:
+        fast: {{ value: 0x30, label: Fast, description: Fast. }}
+    bios:
+      versions: [B1]
 {extra}"""
 
     def text(self, cpu="amd", ec='"1.50"', extra=""):
@@ -207,7 +223,7 @@ variants:
         self.load(self.text())
 
     def test_unquoted_ec_version(self):
-        self.rejected(self.text(ec="1.50"), says="1.5 is not of type 'string'")
+        self.rejected(self.text(ec="1.50"), says="ec/versions/0: 1.5 is not valid")
 
     def test_cpu_no(self):
         self.rejected(self.text(cpu="no"), says="False is not one of")
@@ -215,7 +231,7 @@ variants:
     def test_a_number_as_a_key(self):
         text = self.rejected(self.text(extra="    reads_as: { 0x10: fast }\n"),
                              says="numbers are values, never keys")
-        self.assertIn("rocket.yaml, line 14: key", text)
+        self.assertIn("rocket.yaml, line 17: key", text)
 
     def test_duplicate_key(self):
         self.rejected(self.text(extra="    name: Rocket 2\n"), says="duplicate key 'name'")
@@ -251,7 +267,7 @@ class Paths(Fixture):
 class Registers(Fixture):
     def reg(self, **reg):
         v = variant()
-        v["registers"]["extra"] = reg
+        v["ec"]["registers"]["extra"] = reg
         return family(v)
 
     def test_width_needs_endian(self):
@@ -296,12 +312,12 @@ class Registers(Fixture):
 class Modes(Fixture):
     def test_a_value_reads_as_one_mode(self):
         v = variant()
-        v["modes"]["slow"]["reads"] = [0x10]
+        v["ec"]["modes"]["slow"]["reads"] = [0x10]
         self.rejected(family(v), says="0x10 already reads as fast")
 
     def test_a_value_selects_one_mode(self):
         v = variant()
-        v["modes"]["slow"]["value"] = 0x30
+        v["ec"]["modes"]["slow"]["value"] = 0x30
         self.rejected(family(v), says="0x30 already reads as fast")
 
     def test_the_cycle_lists_modes(self):
@@ -310,7 +326,7 @@ class Modes(Fixture):
 
     def test_a_cycle_needs_modes(self):
         v = variant()
-        del v["modes"]
+        del v["ec"]["modes"]
         self.rejected(family(v), says="mode_cycle: there are no modes")
 
     def test_the_cycle_has_no_repeats(self):
@@ -318,123 +334,152 @@ class Modes(Fixture):
 
 
 class Patches(Fixture):
-    FW2 = {"ec": "1.02", "bios": "B2"}
+    """Each section's patches: versions that overlap nothing else of the
+    section, and only changes to what the section has."""
 
-    def patched(self, *patches, **changes):
-        return family(variant(patches=list(patches), **changes))
+    def patched(self, *ec, bios=(), **changes):
+        patches = {k: list(p) for k, p in (("ec", ec), ("bios", bios)) if p}
+        return family(variant(patches=patches, **changes))
 
     def test_a_patch_loads(self):
-        self.load(self.patched({"firmwares": [self.FW2],
-                                "registers": {"record": {"addr": 0x07E9}}}))
+        self.load(self.patched({"versions": ["1.02"], "registers": {"record": {"addr": 0x07E9}}}))
 
     def test_an_empty_patch_loads(self):
-        self.load(self.patched({"firmwares": [self.FW2]}))
+        self.load(self.patched({"versions": ["1.02"]}))
+
+    def test_a_bios_patch_loads(self):
+        self.load(self.patched(bios=[{"versions": ["B2", -1], "description": "Later."}]))
+
+    def test_a_patch_has_versions(self):
+        self.rejected(self.patched({"registers": {"record": {"addr": 0x07E9}}}),
+                      says="'versions' is a required property")
 
     def test_a_patch_adds_nothing(self):
-        self.rejected(self.patched({"firmwares": [self.FW2],
+        self.rejected(self.patched({"versions": ["1.02"],
                                     "registers": {"new": {"addr": 0x0500, "access": "rw"}}}),
-                      says="registers/new: not in the variant")
+                      says="patches/ec/0/registers/new: not in the section")
 
     def test_a_patch_adds_no_nested_key(self):
-        self.rejected(self.patched({"firmwares": [self.FW2],
+        self.rejected(self.patched({"versions": ["1.02"],
                                     "registers": {"mode": {"fields": {"a": {"bit": 0}}}}}),
-                      says="registers/mode/fields: not in the variant")
+                      says="registers/mode/fields: not in the section")
 
-    def test_a_patch_adds_no_section(self):
-        self.rejected(self.patched({"firmwares": [self.FW2], "gpu_mode": {}}),
-                      says="gpu_mode: not in the variant")
-
-    def test_a_patch_keeps_maps_maps(self):
-        self.rejected(self.patched({"firmwares": [self.FW2], "registers": 5}),
-                      says="a map in one and not the other")
-
-    def test_a_patch_firmware_is_not_the_base(self):
-        self.rejected(self.patched({"firmwares": [{"ec": "1.00", "bios": "B1"}]}),
-                      says="EC 1.00 / BIOS B1 is the base_firmware")
-
-    def test_a_firmware_in_two_patches(self):
-        self.rejected(self.patched({"firmwares": [self.FW2]}, {"firmwares": [self.FW2]}),
-                      says="patches/1: EC 1.02 / BIOS B2 is already in patch 0")
-
-    def test_a_firmware_twice_in_one_patch(self):
-        self.rejected(self.patched({"firmwares": [self.FW2, self.FW2]}),
-                      says="is already in this patch")
-
-    def test_same_ec_other_bios_is_another_firmware(self):
-        self.load(self.patched({"firmwares": [{"ec": "1.00", "bios": "B2"}]}))
-
-    def test_patches_need_a_base_firmware(self):
-        v = variant(patches=[{"firmwares": [self.FW2]}])
-        del v["base_firmware"]
-        self.rejected(family(v), says="patches need a base_firmware")
+    def test_a_patch_adds_no_field_of_the_other_section(self):
+        self.rejected(self.patched({"versions": ["1.02"], "gpu_mode": {}}),
+                      says="gpu_mode: not in the section")
 
     def test_a_patch_changes_no_identity(self):
-        self.rejected(self.patched({"firmwares": [self.FW2], "name": "Rocket 1b"}),
-                      says="patches/0")
+        self.rejected(self.patched({"versions": ["1.02"], "name": "Rocket 1b"}),
+                      says="patches/ec/0/name: not in the section")
 
-    def test_the_patched_variant_passes_the_schema(self):
-        self.rejected(self.patched({"firmwares": [self.FW2],
+    def test_a_patch_keeps_maps_maps(self):
+        self.rejected(self.patched({"versions": ["1.02"], "registers": 5}),
+                      says="a map in one and not the other")
+
+    def test_a_patch_overlaps_not_its_section(self):
+        self.rejected(self.patched({"versions": ["0.90", "1.00"]}),
+                      says="patches/ec/0: versions 0.90 to 1.00 overlap the section's own (1.00)")
+
+    def test_unbounded_overlaps_everything_on_its_side(self):
+        self.rejected(self.patched({"versions": [-1, "1.01"]}),
+                      says="versions any to 1.01 overlap the section's own")
+
+    def test_two_patches_overlap_not(self):
+        self.rejected(self.patched({"versions": ["1.02", "1.10"]}, {"versions": ["1.05", -1]}),
+                      says="patches/ec/1: versions 1.05 to any overlap patch 0 (1.02 to 1.10)")
+
+    def test_ec_and_bios_versions_are_apart(self):
+        self.load(self.patched({"versions": ["B1"]}, bios=[{"versions": ["1.00"]}]))
+
+    def test_versions_compare_as_versions(self):
+        # As text "1.2" is above "1.10", so the range would hold nothing.
+        self.load(self.patched({"versions": ["1.2", "1.10"]}))
+
+    def test_a_backwards_range(self):
+        self.rejected(self.patched({"versions": ["1.10", "1.2"]}),
+                      says="patches/ec/0/versions: '1.10' is above '1.2'")
+
+    def test_a_backwards_section(self):
+        v = variant()
+        v["ec"]["versions"] = ["2.0", "1.0"]
+        self.rejected(family(v), says="variants/r1/ec/versions: '2.0' is above '1.0'")
+
+    def test_the_patched_section_passes_the_schema(self):
+        self.rejected(self.patched({"versions": ["1.02"],
                                     "registers": {"mode": {"access": "wo"}}}),
-                      says="patches/0 applied/registers/mode/access")
+                      says="patches/ec/0 applied/registers/mode/access")
 
     def test_the_patched_variant_passes_the_rules(self):
-        self.rejected(self.patched({"firmwares": [self.FW2],
+        self.rejected(self.patched({"versions": ["1.02"],
                                     "registers": {"record": {"addr": 0x0751}}}),
-                      says="patches/0 applied/registers: mode and record share address 0x0751")
+                      says="patches/ec/0 applied/ec/registers: mode and record share address 0x0751")
 
 
 class Resolve(Fixture):
+    """Each section on its own firmware's version."""
     BASE = Firmware("1.00", "B1")
-    FW2 = {"ec": "1.02", "bios": "B2"}           # as config/ lists it
 
     def variant(self, **changes):
         return self.load(family(variant(**changes))).variants["acme/rocket/r1"]
 
     def test_base_firmware(self):
         r = loader.resolve(self.variant(), self.BASE)
-        self.assertEqual((r.status, r.note), ("base", None))
-        self.assertNotIn("patches", r.data)
+        self.assertEqual((r.ec, r.bios, r.note), ("base", "base", None))
+        self.assertEqual(r.status().status, "base")
+        for section_only in ("patches", "versions", "ec", "bios"):
+            self.assertNotIn(section_only, r.data)
+        self.assertEqual(r.data["mode_cycle"], ["fast", "slow"])
 
-    def test_a_patch_firmware(self):
-        v = self.variant(patches=[{"firmwares": [self.FW2],
-                                   "registers": {"record": {"addr": 0x07E9}},
-                                   "modes": {"fast": {"reads": [0x11]}}}])
-        r = loader.resolve(v, Firmware.of(self.FW2))
-        self.assertEqual(r.status, "patch")
+    def test_an_ec_patch(self):
+        v = self.variant(patches={"ec": [{"versions": ["1.02", -1],
+                                          "registers": {"record": {"addr": 0x07E9}},
+                                          "modes": {"fast": {"reads": [0x11]}}}]})
+        r = loader.resolve(v, Firmware("1.10", "B1"))
+        self.assertEqual((r.ec, r.bios, r.status().status), ("patch", "base", "patch"))
         # Maps merge one key at a time ...
         self.assertEqual(r.data["registers"]["record"],
                          {"addr": 0x07E9, "access": "ro", "fields": {"fast": {"bit": 4}}})
         # ... lists are replaced whole.
         self.assertEqual(r.data["modes"]["fast"]["reads"], [0x11])
-        self.assertNotIn("patches", r.data)
         # The variant as written is untouched.
-        self.assertEqual(v.data["registers"]["record"]["addr"], 0x07E8)
+        self.assertEqual(v.data["ec"]["registers"]["record"]["addr"], 0x07E8)
         self.assertEqual(loader.resolve(v, self.BASE).data["registers"]["record"]["addr"], 0x07E8)
 
-    def test_other_firmware_is_the_base_unverified(self):
+    def test_a_bios_patch(self):
+        v = self.variant(patches={"bios": [{"versions": ["B2", "B4"]}]})
+        r = loader.resolve(v, Firmware("1.00", "B3"))
+        self.assertEqual((r.ec, r.bios), ("base", "patch"))
+
+    def test_each_part_is_verified_on_its_own(self):
         r = loader.resolve(self.variant(), Firmware("1.00", "B9"))
-        self.assertEqual(r.status, "unverified")
+        self.assertEqual((r.ec, r.bios, r.status().status), ("base", "unverified", "unverified"))
         self.assertEqual(r.data["registers"]["mode"]["addr"], 0x0751)
-        self.assertIn("EC 1.00 / BIOS B9", r.note)
-        self.assertIn("measured on EC 1.00 / BIOS B1", r.note)
+        self.assertIn("BIOS B9", r.note)
+        self.assertIn("measured on BIOS B1", r.note)
+        self.assertNotIn("EC", r.note)
 
     def test_unreadable_firmware_is_unverified(self):
         r = loader.resolve(self.variant(), None)
-        self.assertEqual(r.status, "unverified")
+        self.assertEqual((r.ec, r.bios), ("unverified", "unverified"))
         self.assertIn("unreadable", r.note)
 
+    def test_one_part_unreadable(self):
+        r = loader.resolve(self.variant(), Firmware(None, "B1"))
+        self.assertEqual((r.ec, r.bios), ("unverified", "base"))
+        self.assertIn("EC unreadable", r.note)
+
     def test_a_refused_variant_has_no_data(self):
-        v = variant()
-        del v["base_firmware"]
-        refused = self.load(family(v)).variants["acme/rocket/r1"]
+        v = self.load(family(refused())).variants["acme/rocket/r1"]
         with self.assertRaises(ValueError):
-            loader.resolve(refused, self.BASE)
+            loader.resolve(v, self.BASE)
 
     def test_firmware_from_dmi(self):
         self.assertEqual(loader.firmware_from_dmi({"ec_firmware_release": "1.50\n",
                                                    "bios_version": "N.1.39ELU10"}),
                          Firmware("1.50", "N.1.39ELU10"))
-        self.assertIsNone(loader.firmware_from_dmi({"bios_version": "N.1.39ELU10"}))
+        self.assertEqual(loader.firmware_from_dmi({"bios_version": "N.1.39ELU10"}),
+                         Firmware(None, "N.1.39ELU10"))
+        self.assertIsNone(loader.firmware_from_dmi({"bios_version": " "}))
 
 
 class Identify(Fixture):
@@ -502,9 +547,7 @@ class Identify(Fixture):
         self.assertIn("more than one variant", found.why)
 
     def test_a_refused_variant_is_still_identified(self):
-        v = copy.deepcopy(VARIANT)
-        del v["base_firmware"]
-        doc = family(v)
+        doc = family(refused())
         found = loader.identify(self.load(doc), self.DMI, lambda c: {"project_id": 0x30})
         self.assertIsNotNone(found.variant.refused)
 
@@ -590,35 +633,34 @@ UNIWILL_MACHINE(acme_r1, "Acme Rocket 1",
         self.load()
 
     def test_rw_on_a_register_a_flag_writes(self):
-        regs = dict(VARIANT["registers"], fn={"addr": 0x074E, "access": "rw"})
+        regs = dict(VARIANT["ec"]["registers"], fn={"addr": 0x074E, "access": "rw"})
         self.machine()
         self.rejected(family(variant(registers=regs)),
                       says="registers/fn is rw, but 0x074E is written by the driver's fn_lock flag")
 
     def test_rw_on_a_register_the_driver_always_writes(self):
-        regs = dict(VARIANT["registers"], ap={"addr": 0x0740, "length": 2, "access": "rw"})
+        regs = dict(VARIANT["ec"]["registers"], ap={"addr": 0x0740, "length": 2, "access": "rw"})
         self.machine()
         self.rejected(family(variant(registers=regs)),
                       says="registers/ap is rw, but 0x0741 is written by the driver, always")
 
     def test_ro_on_a_driver_register_is_fine(self):
-        regs = dict(VARIANT["registers"], fn={"addr": 0x074E, "access": "ro"},
+        regs = dict(VARIANT["ec"]["registers"], fn={"addr": 0x074E, "access": "ro"},
                     ap={"addr": 0x0741, "access": "ro"})
         self.machine()
         self.load(family(variant(registers=regs)))
 
     def test_rw_on_a_register_another_flag_writes_is_fine(self):
-        regs = dict(VARIANT["registers"], limit={"addr": 0x07B9, "access": "rw"})
+        regs = dict(VARIANT["ec"]["registers"], limit={"addr": 0x07B9, "access": "rw"})
         self.machine()
         self.load(family(variant(registers=regs)))
 
     def test_rw_in_a_firmware_patch(self):
-        regs = dict(VARIANT["registers"], fn={"addr": 0x074E, "access": "ro"})
-        patch = {"firmwares": [{"ec": "1.02", "bios": "B2"}],
-                 "registers": {"fn": {"access": "rw"}}}
+        regs = dict(VARIANT["ec"]["registers"], fn={"addr": 0x074E, "access": "ro"})
+        patch = {"versions": ["1.02"], "registers": {"fn": {"access": "rw"}}}
         self.machine()
-        self.rejected(family(variant(registers=regs, patches=[patch])),
-                      says="patches/0 applied: registers/fn is rw")
+        self.rejected(family(variant(registers=regs, patches={"ec": [patch]})),
+                      says="patches/ec/0 applied: registers/fn is rw")
 
 
 class Merge(unittest.TestCase):

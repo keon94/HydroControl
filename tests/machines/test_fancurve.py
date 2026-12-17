@@ -16,7 +16,7 @@ def _recorded() -> dict:
     """Every fan table in config/, by "<variant>.<mode>.<fan>"."""
     out = {}
     for key, v in loader.load().variants.items():
-        for mode, pair in ((v.data.get("defaults") or {}).get("fan_curves") or {}).items():
+        for mode, pair in ((v.data["ec"].get("defaults") or {}).get("fan_curves") or {}).items():
             for fan, curve in pair.items():
                 out[f"{key}.{mode}.{fan}"] = curve
     return out

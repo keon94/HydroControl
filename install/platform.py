@@ -134,6 +134,8 @@ class Platform:
             "gcc": "gcc", "make": "make", "dkms": "dkms", "patch": "patch",
             "python": "python3", "pipx": "pipx", "gtk4": "GTK 4",
             "webkit": "WebKitGTK 6.0", "gobject": "PyGObject",
+            "pyyaml": "PyYAML", "jsonschema": "jsonschema (4.18 or later)",
+            "natsort": "natsort",
         }[need]
 
     def install_command(self, packages: list[str]) -> str | None:

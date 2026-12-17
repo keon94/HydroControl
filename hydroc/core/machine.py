@@ -10,7 +10,7 @@ then asks capabilities, never models:
         m.apply_mode("office")
 
 `get()` is None whenever nothing may be written: config/ is broken, no
-variant matches (a retired one among them: its data has no base_firmware), or the
+variant matches (a refused one among them, like a retired model), or the
 class couldn't be built. `current().why` says which.
 """
 

@@ -24,6 +24,8 @@ class Arch(Platform):
         "patch": "base-devel",
         "python": "python", "pipx": "python-pipx",
         "gtk4": "gtk4", "webkit": "webkitgtk-6.0", "gobject": "python-gobject",
+        "pyyaml": "python-yaml", "jsonschema": "python-jsonschema",
+        "natsort": "python-natsort",
     }
 
     @override

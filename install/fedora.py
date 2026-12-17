@@ -21,6 +21,8 @@ class Fedora(Platform):
         "gcc": "gcc", "make": "make", "dkms": "dkms", "patch": "patch",
         "python": "python3", "pipx": "pipx",
         "gtk4": "gtk4", "webkit": "webkitgtk6.0", "gobject": "python3-gobject",
+        "pyyaml": "python3-pyyaml", "jsonschema": "python3-jsonschema",
+        "natsort": "python3-natsort",
     }
 
     @override

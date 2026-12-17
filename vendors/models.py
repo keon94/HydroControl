@@ -7,8 +7,9 @@ Data only. The interfaces are in protocols.py, the loading in loader.py.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING, Mapping, Sequence
 
 if TYPE_CHECKING:
     from vendors.protocols import DockAdapter, DriverAdapter, LightbarAdapter, MachineProtocol
@@ -16,27 +17,87 @@ if TYPE_CHECKING:
 
 # -- firmware ------------------------------------------------------------------
 
+# The two firmwares a variant's data depends on, each with its own section
+# of the variant: the EC's registers and the BIOS's UEFI variables and SMU.
+PARTS = ("ec", "bios")
+UNBOUNDED = -1                       # in config/: no limit on that side
+
+
+@functools.cache
+def _version_key():
+    """Firmware versions compared as versions: runs of digits by value, the
+    rest as text, so 1.9 < 1.50 and N.1.9ELUK < N.1.11ELU08. natsort is
+    checked by the loader before any range exists."""
+    from natsort import natsort_keygen
+    return natsort_keygen()
+
+
 @dataclass(frozen=True)
-class Firmware:
-    """A pair of firmware versions, as DMI reports them and config/ lists
-    them. Matched exactly: there are no comparators."""
-    ec: str
-    bios: str
+class VersionRange:
+    """Firmware versions from `lo` to `hi`, both included, compared as
+    versions (_version_key). None: no limit on that side."""
+    lo: str | None
+    hi: str | None
 
     @classmethod
-    def of(cls, data: Mapping) -> Firmware:
-        """From a config/ entry: {ec, bios}."""
-        return cls(data["ec"], data["bios"])
+    def of(cls, versions: Sequence) -> VersionRange:
+        """From config/'s [min, max], or [version] for min = max."""
+        lo, hi = versions[0], versions[-1]
+        return cls(None if lo == UNBOUNDED else lo, None if hi == UNBOUNDED else hi)
+
+    def __contains__(self, version: object) -> bool:
+        if not isinstance(version, str):
+            return False
+        return _at_most(self.lo, version) and _at_most(version, self.hi)
+
+    def overlaps(self, other: VersionRange) -> bool:
+        return _at_most(self.lo, other.hi) and _at_most(other.lo, self.hi)
+
+    @property
+    def backwards(self) -> bool:
+        """Whether lo is above hi, which holds no version."""
+        return not _at_most(self.lo, self.hi)
 
     def __str__(self) -> str:
-        return f"EC {self.ec} / BIOS {self.bios}"
+        if self.lo == self.hi and self.lo is not None:
+            return self.lo
+        return f"{self.lo or 'any'} to {self.hi or 'any'}"
+
+
+def _at_most(a: str | None, b: str | None) -> bool:
+    """a <= b as versions; a missing limit is always within."""
+    key = _version_key()
+    return a is None or b is None or key(a) <= key(b)
+
+
+@dataclass(frozen=True)
+class Firmware:
+    """The running firmware versions, as DMI reports them. None: unreadable."""
+    ec: str | None
+    bios: str | None
+
+    def part(self, name: str) -> str | None:
+        return getattr(self, name)
+
+    def __str__(self) -> str:
+        return f"EC {self.ec or 'unreadable'} / BIOS {self.bios or 'unreadable'}"
 
 
 @dataclass(frozen=True)
 class FirmwareStatus:
-    status: str                      # "base", "patch" or "unverified"
-    running: Firmware | None         # None if unreadable
+    """Whether each firmware's data was measured on the running version:
+    "base" (in the section's versions), "patch" (in a patch's), or
+    "unverified" (neither; the base data is used)."""
+    ec: str = "unverified"
+    bios: str = "unverified"
+    running: Firmware | None = None
     note: str | None = None          # what to tell people; None when measured
+
+    @property
+    def status(self) -> str:
+        """The two as one: unverified if either is."""
+        both = (self.ec, self.bios)
+        return "unverified" if "unverified" in both else "patch" if "patch" in both else "base"
 
 
 # -- config/ as loaded ---------------------------------------------------------
@@ -68,19 +129,18 @@ class Variant:
     def name(self) -> str:
         return self.data["name"]
 
-    @property
-    def base_firmware(self) -> Firmware | None:
-        fw = self.data.get("base_firmware")
-        return Firmware.of(fw) if fw is not None else None
+    def versions(self, part: str) -> VersionRange:
+        """The versions of `part` ("ec" or "bios") its section was measured on."""
+        return VersionRange.of(self.data[part]["versions"])
 
     @property
     def refused(self) -> str | None:
         """Why nothing may be written to this variant, or None."""
-        if self.base_firmware is None:
-            return (f"{self.name} has no base_firmware in {self.path}: its data "
-                    f"has not been verified on any firmware, so it is shown "
-                    f"and read but never written to")
-        return None
+        why = self.data.get("refused")
+        if why is None:
+            return None
+        return (f"{self.name} is refused in {self.path}: {why.strip()} It is "
+                f"shown and read, but never written to")
 
 
 @dataclass(frozen=True)
@@ -102,18 +162,25 @@ class RegisterSet:
 class Resolved:
     """A variant's data for the firmware running now."""
     variant: Variant
-    data: dict = field(repr=False)               # base, with the matching patch applied
-    status: str                                  # "base", "patch" or "unverified"
+    data: dict = field(repr=False)               # flat: both sections, patches applied
+    ec: str                                      # "base", "patch" or "unverified"
+    bios: str
     running: Firmware | None                     # None if unreadable
 
     @property
     def note(self) -> str | None:
         """What to tell people about the firmware, or None when it was measured."""
-        if self.status != "unverified":
+        off = [p for p in PARTS if getattr(self, p) == "unverified"]
+        if not off:
             return None
-        now = str(self.running) if self.running else "unreadable firmware versions"
-        return (f"This firmware ({now}) has not been verified with this "
-                f"app; its data was measured on {self.variant.base_firmware}.")
+        now = [f"{p.upper()} {(self.running.part(p) if self.running else None) or 'unreadable'}"
+               for p in off]
+        was = [f"{p.upper()} {self.variant.versions(p)}" for p in off]
+        return (f"This firmware ({', '.join(now)}) has not been verified with "
+                f"this app; its data was measured on {', '.join(was)}.")
+
+    def status(self) -> FirmwareStatus:
+        return FirmwareStatus(self.ec, self.bios, self.running, self.note)
 
 
 @dataclass(frozen=True)
@@ -128,7 +195,7 @@ class Detected:
     """What this machine is, and the object to drive it with, if any.
 
     `machine` is None whenever nothing may be written: the config is broken,
-    no variant matches, or the variant is refused (no base_firmware). The
+    no variant matches, or the variant is refused (its `refused`). The
     daemon still starts and reads what it can; `why` says which.
     """
     machine: MachineProtocol | None
@@ -229,7 +296,7 @@ class VariantData:
     name: str
     chassis: Mapping = field(repr=False)     # config/chassis/<chassis>.yaml
     data: Mapping = field(repr=False)        # the variant, patch applied
-    firmware: FirmwareStatus = FirmwareStatus("unverified", None)
+    firmware: FirmwareStatus = FirmwareStatus()
     driver: DriverAdapter | None = None      # None: the chassis declares no driver
     peripherals: Peripherals = Peripherals()
 

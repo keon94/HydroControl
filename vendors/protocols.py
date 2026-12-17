@@ -29,8 +29,8 @@ The driver's answer is live: it changes when the driver is bound or not,
 so ask supports() when it matters, not once at startup.
 
 Classes register with @variant("<brand>/<family>/<variant>"), the key the
-loader builds from the YAML, and the loader checks that every variant with a
-base_firmware has a class and every class has a variant.
+loader builds from the YAML, and the loader checks that every variant not
+refused has a class and every class has a variant.
 """
 
 from __future__ import annotations

@@ -113,16 +113,19 @@ def modinfo_ok(name: str) -> bool:
 # By DMI alone: the chassis reading that confirms it needs acpi_call, which
 # this installs. The daemon confirms it before writing anything.
 
-def check_hardware(dmi_dir: str = DMI) -> Variant | None:
+# What the system Python needs to read the machine data in config/.
+DATA_LIBRARIES = ["pyyaml", "jsonschema", "natsort"]
+
+
+def check_hardware(plat: Platform, dmi_dir: str = DMI) -> Variant | None:
     step("Checking hardware")
     verdict = machine.by_dmi(dmi_dir)
     if verdict.config_error is not None:
         bad(verdict.why)
+        hint = plat.missing_hint(DATA_LIBRARIES, os.uname().release)
         raise Abort(f"{verdict.config_error}\n"
-                    "       The machine data needs PyYAML and jsonschema 4.18 or later\n"
-                    "       for the system Python (Fedora: python3-pyyaml python3-jsonschema;\n"
-                    "       Arch: python-yaml python-jsonschema; openSUSE: python3-PyYAML\n"
-                    "       python3-jsonschema).")
+                    "       The machine data needs these for the system Python:\n"
+                    + "\n".join(f"         {line}" for line in hint))
     where = f"{verdict.vendor} / {verdict.shown}"
     if verdict.supported:
         ok(where)
@@ -786,7 +789,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import repair
             return repair.main(plat)
 
-        variant = check_hardware()
+        variant = check_hardware(plat)
         check_system()
         prereq = check_prerequisites(plat)
         if args.action == "check":

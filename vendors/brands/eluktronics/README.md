@@ -8,7 +8,7 @@ in this package.
 | Machine | Status |
 |---|---|
 | **HYDROC-16 G2** (Ryzen 9 9955HX3D / RTX 5090) | Developed on. Partly supported: each EC control is unlocked only after it has been measured on this machine. Needs kernel 7.3 or later. |
-| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target. Nobody working on the project has one any more, so its support is retired: its data stays in `config/` without a `base_firmware`, and the daemon refuses it. Its research record is in [`tools/diagnostics/hydroc16_g1/`](../../../tools/diagnostics/hydroc16_g1/README.md). |
+| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target. Nobody working on the project has one any more, so its support is retired: its data stays in `config/`, marked `refused`, and the daemon never writes to it. Its research record is in [`tools/diagnostics/hydroc16_g1/`](../../../tools/diagnostics/hydroc16_g1/README.md). |
 
 ## What works
 

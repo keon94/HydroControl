@@ -169,7 +169,7 @@ def diagnose(hw) -> list[dict]:
     #
     # The hard stop this exists for is unchanged: EC register layouts differ
     # between chassis, and a machine config/ doesn't list is not one to
-    # write. A variant config/ refuses (one with no base_firmware) fails too,
+    # write. A variant config/ refuses (marked refused) fails too,
     # with the reason.
     #
     # An escape hatch for the one case DMI cannot cover: it comes back blank

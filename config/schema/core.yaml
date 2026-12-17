@@ -7,7 +7,9 @@
 #
 # The root of this document is the core part of a family file. $defs/variant
 # is the core part of one variant; the loader combines it with the chassis's
-# and brand's $defs/variant the same way.
+# and brand's $defs/variant the same way. A variant's EC and BIOS sections
+# are combined and checked on their own, from each level's $defs/ec and
+# $defs/bios: what each firmware owns, measured on its own versions.
 #
 # Every subschema here has a description: they are the documentation of the
 # format, and tests/machines/test_config_schemas.py fails without them.
@@ -77,27 +79,24 @@ $defs:
     type: string
     pattern: "^[a-z][a-z0-9_]*$"
 
-  firmware:
+  versions:
     description: >
-      One firmware combination, matched by exact string equality on both
-      parts. Quote the EC version: YAML reads an unquoted 1.50 as the number
-      1.5.
-    type: object
-    additionalProperties: false
-    required: [ec, bios]
-    properties:
-      ec:
-        description: >
-          The EC firmware version as the operating system reports it
-          (/sys/class/dmi/id/ec_firmware_release on Linux).
-        type: string
-        minLength: 1
-      bios:
-        description: >
-          The BIOS version as the operating system reports it
-          (/sys/class/dmi/id/bios_version on Linux).
-        type: string
-        minLength: 1
+      The firmware versions a section (or a patch) was measured on, as
+      [min, max], both included. Versions are compared as versions
+      (natsort): runs of digits by value, the rest as text, so "1.9" is
+      below "1.50" and N.1.9ELUK below N.1.11ELU08. Write them as the
+      firmware reports them (/sys/class/dmi/id/ec_firmware_release for the
+      EC, bios_version for the BIOS), and quote them, since YAML reads an
+      unquoted 1.50 as the number 1.5. One item means min = max. -1 for
+      either means no limit on that side.
+    type: array
+    minItems: 1
+    maxItems: 2
+    items:
+      description: A version, or -1 for no limit.
+      oneOf:
+        - { type: string, minLength: 1 }
+        - { const: -1 }
 
   field:
     description: A named bit, or run of bits, inside a register.
@@ -212,29 +211,17 @@ $defs:
 
   patch:
     description: >
-      Differences on other firmware. The fields besides firmwares and
-      description are the variant's own, with only what differs: nested maps
-      merge one key at a time, lists are replaced whole. Every key must
-      already be in the variant (a patch changes, it never adds), and the
-      variant with the patch applied must still pass this schema. Patches
-      apply to the variant alone, never to each other.
+      One patch of a section: its versions, what changed there, and the
+      section's fields that differ (checked by applying it, not here).
     type: object
-    required: [firmwares]
+    required: [versions]
     properties:
-      firmwares:
-        description: >
-          The firmware combinations this patch is for. Each may appear in one
-          patch only, and never equal base_firmware.
-        type: array
-        minItems: 1
-        items: { $ref: "#/$defs/firmware" }
+      versions:
+        description: The firmware versions this patch is for.
+        $ref: "#/$defs/versions"
       description:
-        description: What changed on these firmwares, and how it was measured.
+        description: What changed on these versions, and how it was measured.
         type: string
-    propertyNames:
-      description: Identity can't differ by firmware, so a patch may not change it.
-      not:
-        enum: [name, cpu, match, base_firmware, patches]
 
   usb_id:
     description: A USB device's vendor and product ids, as lsusb prints them (048d:600b).
@@ -375,7 +362,7 @@ $defs:
   variant:
     description: The core part of one variant.
     type: object
-    required: [name, cpu, match]
+    required: [name, cpu, match, ec, bios]
     properties:
       name:
         description: The model's name, for people ("HYDROC-16 G2").
@@ -423,17 +410,68 @@ $defs:
               What the chassis's own transport must read back (on a Uniwill
               chassis, the EC's project ID). Shaped by the chassis schema.
             type: object
-      base_firmware:
+      refused:
         description: >
-          The firmware all of this variant's data was measured on. Left out,
-          the variant is recognised but refused: shown by name and read, but
-          given no class and never written to.
-        $ref: "#/$defs/firmware"
+          Why nothing may be written to this variant, for people. Set, the
+          variant is recognised, shown by name and read, but given no class
+          and never written to: its data is kept as a record.
+        type: string
+        minLength: 1
+      ec:
+        description: >
+          What the EC firmware owns: its registers and what they mean.
+          Shaped by every level's $defs/ec, checked on its own.
+        type: object
+      bios:
+        description: >
+          What the BIOS owns: its UEFI variables and the SMU firmware it
+          carries. Shaped by every level's $defs/bios, checked on its own.
+        type: object
       patches:
-        description: Other firmware the data was measured on, and what differs there.
-        type: array
-        minItems: 1
-        items: { $ref: "#/$defs/patch" }
+        description: >
+          Other firmware versions the data was measured on, and what differs
+          there: a list for each section. Each patch is that section's
+          versions and only the fields that differ: nested maps merge one
+          key at a time, lists are replaced whole. Every field must already
+          be in the section (a patch changes, it never adds), and the section
+          with the patch applied must pass its schema. Patches apply to the
+          section alone, never to each other, and no two of one section's
+          versions (its own included) overlap.
+        type: object
+        additionalProperties: false
+        minProperties: 1
+        properties:
+          ec:
+            description: The EC section's patches.
+            type: array
+            minItems: 1
+            items: { $ref: "#/$defs/patch" }
+          bios:
+            description: The BIOS section's patches.
+            type: array
+            minItems: 1
+            items: { $ref: "#/$defs/patch" }
+      peripherals:
+        description: >
+          Devices this variant has that the engine drives without an EC
+          register in between. config/ says which there are and what they
+          enumerate as; the code that speaks to each names it as its
+          controller.
+        $ref: "#/$defs/peripherals"
+
+  ec:
+    description: >
+      The core part of a variant's EC section: what the EC firmware owns.
+      The loader combines it with the chassis's and brand's $defs/ec.
+    type: object
+    required: [versions]
+    properties:
+      versions:
+        description: The EC firmware versions this section was measured on.
+        $ref: "#/$defs/versions"
+      description:
+        description: Anything people should know about the EC firmware's data.
+        type: string
       registers:
         description: The registers this variant's class may use, by name.
         type: object
@@ -455,6 +493,20 @@ $defs:
         items:
           description: A mode name.
           type: string
+
+  bios:
+    description: >
+      The core part of a variant's BIOS section: what the BIOS owns. The
+      loader combines it with the chassis's and brand's $defs/bios.
+    type: object
+    required: [versions]
+    properties:
+      versions:
+        description: The BIOS versions this section was measured on.
+        $ref: "#/$defs/versions"
+      description:
+        description: Anything people should know about the BIOS's data.
+        type: string
       cpu_power:
         description: >
           The CPU power limits the variant's class sets, through the AMD
@@ -524,10 +576,3 @@ $defs:
           note:
             description: What people should know about the limits, shown in the UI.
             type: string
-      peripherals:
-        description: >
-          Devices this variant has that the engine drives without an EC
-          register in between. config/ says which there are and what they
-          enumerate as; the code that speaks to each names it as its
-          controller.
-        $ref: "#/$defs/peripherals"

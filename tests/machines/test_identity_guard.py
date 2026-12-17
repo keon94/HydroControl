@@ -9,7 +9,7 @@ write there.
 
 What the stop is for hasn't changed: EC register layouts differ between
 chassis, and writing HYDROC-16 addresses elsewhere could set anything at
-all. A machine config/ refuses (the G1, which has no base_firmware) is
+all. A machine config/ refuses (the G1, marked refused) is
 stopped too, with the reason.
 """
 
@@ -51,11 +51,11 @@ def row(test, **fields):
 def installer_accepts(test, **fields):
     """True accepted, False refused."""
     from install import install
-    from install.platform import Abort
+    from install.platform import Abort, Platform
     d = dmi_dir(test, fields)
     with mock.patch("sys.stdout"):
         try:
-            install.check_hardware(d)
+            install.check_hardware(Platform(), d)
             return True
         except Abort:
             return False
@@ -84,7 +84,7 @@ class VerdictTest(Clean):
         v = self.verdict(**G1)
         self.assertFalse(v.supported)
         self.assertEqual(v.variant.name, "HYDROC-16 G1")
-        self.assertIn("base_firmware", v.why)
+        self.assertIn("is refused", v.why)
 
     def test_another_vendor_is_nothing(self):
         """The hard stop. Same chassis family, different brand stamping."""
@@ -122,7 +122,7 @@ class DoctorTest(Clean):
         r = row(self, **G1)
         self.assertFalse(r["ok"])
         self.assertIn("HYDROC-16 G1", r["detail"])
-        self.assertIn("base_firmware", r["detail"])
+        self.assertIn("is refused", r["detail"])
 
     def test_a_refusal_mentions_re_stamping(self):
         """Otherwise the failure after a firmware flash reads as 'wrong
@@ -155,9 +155,9 @@ class InstallerAgreesTest(Clean):
 
     def test_a_refusal_mentions_re_stamping(self):
         from install import install
-        from install.platform import Abort
+        from install.platform import Abort, Platform
         with mock.patch("sys.stdout"), self.assertRaises(Abort) as cm:
-            install.check_hardware("/nonexistent")
+            install.check_hardware(Platform(), "/nonexistent")
         self.assertIn("re-stamping", cm.exception.why)
 
 

@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests import REPO_ROOT
 from tests.machines.fake_machine import FakeMachine, G2_DMI
-from tests.machines.test_loader import Fixture, family, variant
+from tests.machines.test_loader import Fixture, family, refused, variant
 from vendors import loader, protocols
 from vendors.compat import override
 from vendors.models import Mode, Toggle, VariantData
@@ -163,7 +163,7 @@ class Registry(unittest.TestCase):
 
 class ClassChecks(Fixture):
 
-    def test_a_variant_with_base_firmware_needs_a_class(self):
+    def test_a_variant_not_refused_needs_a_class(self):
         problems = loader.class_problems(self.load(), {})
         self.assertIn("no class registers @variant('acme/rocket/r1')", problems[0])
 
@@ -174,10 +174,8 @@ class ClassChecks(Fixture):
         self.assertIn("names no variant", problems[0])
 
     def test_a_refused_variant_gets_no_class(self):
-        v = variant()
-        del v["base_firmware"]
-        problems = loader.class_problems(self.load(family(v)), {"acme/rocket/r1": _cls()})
-        self.assertIn("without base_firmware", problems[0])
+        problems = loader.class_problems(self.load(family(refused())), {"acme/rocket/r1": _cls()})
+        self.assertIn("is a refused variant", problems[0])
 
     def test_a_class_is_held_to_its_capabilities(self):
         problems = loader.class_problems(self.load(),
@@ -209,9 +207,9 @@ class UniwillChecks(Fixture):
 
     def test_a_patch_is_checked_too(self):
         v = variant(gpu_mode=self.GPU)
-        v["patches"] = [{"firmwares": [{"ec": "1.01", "bios": "B1"}],
-                         "gpu_mode": {"modes": {"dynamic": {"value": 1}}}}]
-        self.rejected(family(v), says="patches/0 applied/gpu_mode/modes/dgpu")
+        v["patches"] = {"bios": [{"versions": ["B2"],
+                                  "gpu_mode": {"modes": {"dynamic": {"value": 1}}}}]}
+        self.rejected(family(v), says="patches/bios/0 applied/gpu_mode/modes/dgpu")
 
 
 class TransportGuard(unittest.TestCase):
@@ -321,7 +319,7 @@ class Detect(unittest.TestCase):
         d = loader.detect()
         self.assertIsNone(d.machine)
         self.assertEqual(d.name, "HYDROC-16 G1")
-        self.assertIn("no base_firmware", d.why)
+        self.assertIn("no G1 left", d.why)
 
     def test_dmi_and_ec_disagreeing(self):
         self.machine(regs={0x0740: 0x19})
