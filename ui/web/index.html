@@ -738,6 +738,7 @@ async function refreshState(){
   if(!d){S.status={offline:true};render();return;}
   S.state=d.state||{};S.profile=d.profile||{};S.drift=d.drift||{};S.status=d.status||{};
   if(d.monitoring)S.monitoring=d.monitoring;
+  if(d.charge_estimate)S.chargeEstimate=d.charge_estimate;
   // The daemon serves a different page than this one: an update landed while
   // the window was open. Reload, unless something here is half-edited; then
   // the banner offers it, and it happens once the edit is done.
@@ -3100,7 +3101,7 @@ function vSettings(){
       <button class="sw" id="showlogs" aria-pressed="${L.on}"${TOKEN?'':' disabled'}><i></i></button></div>
     ${TOKEN?'':`<div class="lbl">The log needs the HydroControl app window: this page was opened without its token.</div>`}
   </div>
-  ${statsCard()}${monitoringCard()}`;
+  ${statsCard()}${monitoringCard()}${chargeEstimateCard()}`;
 }
 function statsCard(){
   return `<div class="card" style="margin-top:var(--space-4)">
@@ -3143,6 +3144,23 @@ function monitoringCard(){
     <div class="lbl" id="monitormsg"></div>
   </div>`;
 }
+// How many of the EC's steps the battery's rate is averaged over.
+function chargeEstimateCard(){
+  const c=S.chargeEstimate;
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">Charge estimation</div>
+    <div class="lbl">The EC reports the battery's charge in coarse steps, minutes apart. Each step is
+      a sample of the rate; the rate is their moving average, and carries the charge between steps.</div>
+    ${c?`<div class="row" style="margin-top:var(--space-3)">
+      <div><div style="font-size:13px">Charge Estimation Samples</div><div class="lbl">How many steps
+        the rate is averaged over. Fewer follow a change of load sooner; more are steadier.
+        ${c.min}–${c.max}, ${c.default} by default.</div></div>
+      <span class="kv"><input type="number" class="num" id="chargesamples" min="${c.min}" max="${c.max}"
+        step="1" value="${c.samples}" aria-label="Charge Estimation Samples"> steps</span></div>`
+      :'<div class="lbl">Not known yet.</div>'}
+    <div class="lbl" id="chargesamplesmsg"></div>
+  </div>`;
+}
 function bindStats(){
   const on=$('#statson');
   if(on)on.onclick=()=>{ST.on=!ST.on;saveStats();renderStats();render();};
@@ -3161,6 +3179,11 @@ function bindStats(){
     const d=await postJSON('/api/monitoring',{[i.dataset.monitor]:Number(i.value)});
     if(d&&d.ok){S.monitoring=d.monitoring;note('#monitormsg',`${i.dataset.monitor==='ec'?'EC':'Kernel'}: every ${i.value} ms`);}
     else{i.value=S.monitoring[i.dataset.monitor].ms;note('#monitormsg','failed: '+((d&&d.error)||'no response'),true);}});
+  const cs=$('#chargesamples');
+  if(cs)cs.onchange=async()=>{
+    const d=await postJSON('/api/charge-estimate',{samples:Number(cs.value)});
+    if(d&&d.ok){S.chargeEstimate=d.charge_estimate;note('#chargesamplesmsg',`Averaged over ${cs.value} steps`);}
+    else{cs.value=S.chargeEstimate.samples;note('#chargesamplesmsg','failed: '+((d&&d.error)||'no response'),true);}};
 }
 
 // ── log pane ──

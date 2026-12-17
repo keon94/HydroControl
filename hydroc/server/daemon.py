@@ -20,7 +20,7 @@ from hydroc import cli
 from hydroc.apply import ApplyService, apply_saved
 from hydroc.battery import dimming, estimate, powersaver
 from hydroc.battery import events as battery_events
-from hydroc.battery.estimate import ChargeEstimator
+from hydroc.battery.estimate import ChargeEstimator, ChargeSamples
 from hydroc.battery.watcher import PowerWatcher
 from hydroc.core import events, machine
 from hydroc.core.gate import FirmwareGate
@@ -147,7 +147,8 @@ class Daemon:
         # while a page asks (?gpu=1), so a window showing none never queries it.
         self.kernel_telemetry = Sampled(self.hw.kernel_telemetry)
         self.ec_telemetry = Sampled(self.hw.ec_telemetry)
-        self.charge = ChargeEstimator(samples=estimate.ema_samples())
+        self.charge = ChargeEstimator(samples=estimate.FALLBACK.default)
+        self.charge_samples = ChargeSamples(estimator=self.charge, load=self.load, save=self.save)
         reader = GpuReadings(dgpu)
         self.gpu_telemetry = Sampled(lambda: dataclasses.asdict(reader.read()))
         self.monitoring = MonitoringService(
@@ -196,6 +197,7 @@ class Daemon:
             Simple("presets", self._subscribe),
             Simple("power", self.power.start),
             Simple("monitoring", self.monitoring.start),
+            Simple("charge_samples", self.charge_samples.start),
             self.dock,
             Simple("events", hub.start, hub._stop_monitor, hub.status),
         )

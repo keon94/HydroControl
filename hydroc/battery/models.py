@@ -20,3 +20,17 @@ class ChargeEstimate:
         """As /api/telemetry serves it."""
         return {"est_charge_mah": self.charge_mah, "est_rate_ma": self.rate_ma,
                 "est_samples": self.samples}
+
+
+@dataclass(frozen=True)
+class SampleBounds:
+    """How many of the EC's steps the charge's rate can be averaged over
+    (config/app.yaml battery_estimate.ema_samples), and the number in
+    force until one is picked."""
+    min: int
+    max: int
+    default: int
+
+    def holds(self, n) -> bool:
+        """Whether `n` is a number that can be picked."""
+        return isinstance(n, int) and not isinstance(n, bool) and self.min <= n <= self.max

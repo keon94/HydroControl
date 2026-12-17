@@ -8,11 +8,14 @@
   HYDROC-16 G2), about two minutes apart at 2 A, while the current it
   reports holds still. The service now takes each step it reports as a
   sample of the rate (the step over the time since the last), averages
-  them (an exponential moving average over up to 50, set in
-  `config/app.yaml` `battery_estimate`), and carries the charge forward
-  at that rate between steps, never more than a step from what the EC
-  says. Until two steps have been seen, and again after plugging in or
-  unplugging, the rate is the EC's own current.
+  them (an exponential moving average over up to 5), and carries the
+  charge forward at that rate between steps, never more than a step from
+  what the EC says. Until two steps have been seen, and again after
+  plugging in or unplugging, the rate is the EC's own current.
+- Settings, Charge Estimation Samples: how many steps the rate is
+  averaged over, 1 to 50 (`config/app.yaml` `battery_estimate`), 5 until
+  one is picked. Fewer follow a change of load sooner; more are steadier.
+  Kept in the profile (`POST /api/charge-estimate`), in force at once.
 - The Statistics pane and the tray show the rate as `+31.05 Wh/h, +0.52
   Wh/m`, the charge as `57 % (56.47 Wh/99.07 Wh)` (two decimals), and the
   time to full or empty from both. `/api/telemetry` serves the estimate

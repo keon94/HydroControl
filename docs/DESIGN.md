@@ -650,9 +650,12 @@ name. The engine's own `EC` object writes nothing. See
    - The battery's charge and rate between the EC's reports
      (`hydroc/battery/estimate.py`): the EC can report the charge in
      coarse steps minutes apart, so each step is a sample of the rate (the
-     step over the time since the last) and their EMA, over up to
-     `battery_estimate.ema_samples` of them (`config/app.yaml`), carries
-     the charge forward, within a step of what the EC says. The first step
+     step over the time since the last) and their EMA carries the charge
+     forward, within a step of what the EC says. How many it averages
+     over is picked in Settings (Charge Estimation Samples,
+     `charge_ema_samples` in the profile, `POST /api/charge-estimate`)
+     within `battery_estimate.ema_samples` (`config/app.yaml`); a change
+     keeps the average so far. The first step
      seen starts no sample (when it happened is unknown); a turn from
      charging to draining starts again, from the EC's own current.
    - Every preset put in force is logged with the one it replaces and its

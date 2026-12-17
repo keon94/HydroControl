@@ -10,7 +10,9 @@ each step it reports is taken as a sample of the rate: the step over the
 time since the step before. The samples' exponential moving average, over
 up to `ema_samples` of them (config/app.yaml battery_estimate), is the
 rate; the charge is the last one reported, carried forward at that rate,
-and never more than a step from it.
+and never more than a step from it. How many is the user's (Settings,
+Charge Estimation Samples; ChargeSamples below), within config/app.yaml's
+bounds.
 
 Until two steps have been seen in one direction (at start, and after the
 battery turns from charging to discharging or back) the rate is the EC's
@@ -26,24 +28,30 @@ import threading
 import time
 from collections.abc import Callable
 
-from hydroc.battery.models import ChargeEstimate
+from hydroc.battery.models import ChargeEstimate, SampleBounds
 from hydroc.core import appconfig
 from vendors.loader import ConfigError
 
 log = logging.getLogger("hydroc.battery")
 
-FALLBACK_SAMPLES = 50
+FALLBACK = SampleBounds(min=1, max=50, default=5)
+PROFILE_KEY = "charge_ema_samples"
 SIGN = {"Charging": 1, "Discharging": -1}        # the battery's status: the rate's sign
 SECONDS_PER_HOUR = 3600
 
 
-def ema_samples(path: str = appconfig.APP_CONFIG, schema: str = appconfig.APP_SCHEMA) -> int:
-    """How many steps the rate is averaged over, from config/app.yaml."""
+def bounds(path: str = appconfig.APP_CONFIG, schema: str = appconfig.APP_SCHEMA) -> SampleBounds:
+    """How many steps the rate can be averaged over, from config/app.yaml.
+    FALLBACK, logged, if the file can't be read or they don't hold."""
     try:
-        return appconfig.load(path, schema)["battery_estimate"]["ema_samples"]
+        b = SampleBounds(**appconfig.load(path, schema)["battery_estimate"]["ema_samples"])
     except (ConfigError, KeyError) as e:
-        log.error("battery estimate: %s; averaging over %d steps", e, FALLBACK_SAMPLES)
-        return FALLBACK_SAMPLES
+        log.error("battery estimate: %s; the built-in bounds apply", e)
+        return FALLBACK
+    if not b.holds(b.default):
+        log.error("battery estimate: %s isn't min <= default <= max; the built-in bounds apply", b)
+        return FALLBACK
+    return b
 
 
 class ChargeEstimator:
@@ -55,6 +63,13 @@ class ChargeEstimator:
         self._clock = clock
         self._lock = threading.Lock()
         self._reset(None)
+
+    def set_samples(self, samples: int) -> None:
+        """Average over up to `samples` from now on: the average so far is
+        kept, and weighs as if from no more than that many."""
+        with self._lock:
+            self._max = samples
+            self._count = min(self._count, samples)
 
     def observe(self, tel: dict) -> ChargeEstimate:
         """The estimate now, given the EC's latest reading `tel`."""
@@ -102,3 +117,42 @@ class ChargeEstimator:
         if self._step_size:
             est = min(max(est, self._charge - self._step_size), self._charge + self._step_size)
         return min(max(est, 0.0), full) if full else max(est, 0.0)
+
+
+class ChargeSamples:
+    """The setting: how many steps the estimator averages over, the
+    profile's (PROFILE_KEY) within `limits`, else the default."""
+
+    def __init__(self, *, estimator: ChargeEstimator, load: Callable[[], tuple[dict, str | None]],
+                 save: Callable[[dict], str], limits: SampleBounds | None = None) -> None:
+        self._estimator = estimator
+        self._load = load
+        self._save = save
+        self._bounds = limits or bounds()
+
+    def start(self) -> None:
+        """Put the saved number in force."""
+        self._estimator.set_samples(self.samples(self._load()[0]))
+
+    def samples(self, profile: dict) -> int:
+        n = profile.get(PROFILE_KEY)
+        return n if self._bounds.holds(n) else self._bounds.default
+
+    def status(self, profile: dict) -> dict:
+        """What the app shows: the number in force and its bounds."""
+        b = self._bounds
+        return {"samples": self.samples(profile), "min": b.min, "max": b.max, "default": b.default}
+
+    def set(self, body: dict) -> tuple[dict, int]:
+        """Pick the number ({"samples": n}); saved, and in force at once."""
+        n, b = body.get("samples"), self._bounds
+        if not b.holds(n):
+            return {"ok": False, "error": f"samples: a whole number, {b.min} to {b.max}"}, 400
+        profile, _ = self._load()
+        was = self.samples(profile)
+        profile[PROFILE_KEY] = n
+        self._save(profile)
+        self._estimator.set_samples(n)
+        if n != was:
+            log.info("battery estimate: averaged over %d steps (was %d)", n, was)
+        return {"ok": True, "charge_estimate": self.status(profile)}, 200

@@ -35,6 +35,9 @@ monitoring:
 # can report it in coarse steps (whole percent on some machines), minutes
 # apart. Each step it reports is a sample of the rate (the step over the
 # time since the last); their exponential moving average, over up to
-# `ema_samples` of them, carries the charge forward between steps.
+# `ema_samples` of them, carries the charge forward between steps. The
+# number is picked in Settings (Charge Estimation Samples) within these
+# bounds. A step is accurate to about 2 % on its own, so a few are enough;
+# more follow a change of load more slowly (a step is 36 s to 3 min apart).
 battery_estimate:
-  ema_samples: 50
+  ema_samples: { min: 1, max: 50, default: 5 }

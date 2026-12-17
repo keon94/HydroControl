@@ -74,7 +74,15 @@ def state(d: DaemonDep) -> dict:
     now = d.hw.read_state()
     return {"state": now, "profile": profile, "profile_source": src,
             "drift": d.hw.drift(profile, now), "status": d.hw.status(),
-            "monitoring": d.monitoring.status(profile), "ui": d.ui.get()}
+            "monitoring": d.monitoring.status(profile),
+            "charge_estimate": d.charge_samples.status(profile), "ui": d.ui.get()}
+
+
+@routes.post("/api/charge-estimate")
+def set_charge_estimate(d: DaemonDep, body: Payload):
+    """How many of the EC's steps the battery's rate is averaged over:
+    {"samples": n}."""
+    return reply(*d.charge_samples.set(body or {}))
 
 
 @routes.post("/api/monitoring")

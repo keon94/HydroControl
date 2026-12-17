@@ -2,11 +2,15 @@
 """The battery's charge and rate between the EC's steps
 (hydroc/battery/estimate.py)."""
 
+import os
+import tempfile
 import unittest
 
 from hydroc.battery import estimate
 from hydroc.battery.estimate import ChargeEstimator
-from hydroc.battery.models import ChargeEstimate
+from hydroc.battery.models import ChargeEstimate, SampleBounds
+from hydroc.core import appconfig
+from tests.engine.daemon_stub import client, make_daemon
 
 FULL, STEP = 6400, 64                     # the G2's: whole percent of 6400 mAh
 
@@ -94,13 +98,76 @@ class Estimate(unittest.TestCase):
 
 class Config(unittest.TestCase):
 
-    def test_the_samples_from_app_yaml(self):
-        self.assertEqual(estimate.ema_samples(), 50)
+    def tearDown(self):
+        estimate.appconfig.load.cache_clear()
+
+    def test_the_apps_own(self):
+        self.assertEqual(estimate.bounds(), SampleBounds(min=1, max=50, default=5))
 
     def test_a_broken_file_the_fallback(self):
-        estimate.appconfig.load.cache_clear()
-        self.addCleanup(estimate.appconfig.load.cache_clear)
-        self.assertEqual(estimate.ema_samples("/nonexistent.yaml"), estimate.FALLBACK_SAMPLES)
+        with self.assertLogs(estimate.log, "ERROR"):
+            self.assertEqual(estimate.bounds("/nonexistent.yaml"), estimate.FALLBACK)
+
+    def test_a_default_out_of_its_bounds_the_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "app.yaml")
+            with open(appconfig.APP_CONFIG) as src, open(path, "w") as fh:
+                fh.write(src.read().replace("default: 5 }", "default: 80 }"))
+            with self.assertLogs(estimate.log, "ERROR"):
+                self.assertEqual(estimate.bounds(path), estimate.FALLBACK)
+
+
+class Fewer(unittest.TestCase):
+    """Fewer samples picked while running: the average so far is kept."""
+
+    def test_the_average_kept_and_weighed_as_from_fewer(self):
+        clock = Clock()
+        est = ChargeEstimator(samples=50, clock=clock)
+        for t, charge in ((0, 3000), (100, 3064), (200, 3128), (300, 3192), (400, 3256)):
+            clock.t = t
+            got = est.observe(reading(charge))
+        self.assertEqual(got.samples, 3)
+        est.set_samples(2)
+        clock.t = 600
+        got = est.observe(reading(3320))
+        self.assertEqual(got.samples, 2)
+        self.assertAlmostEqual(got.rate_ma, 2304 + 2 / 3 * (1152 - 2304))
+
+
+class Picked(unittest.TestCase):
+    """The daemon's setting, its route, and the estimator it drives."""
+
+    def setUp(self):
+        self.d = make_daemon()
+        self.client = client(self.d)
+
+    def test_none_picked_is_the_default(self):
+        self.d.charge_samples.start()
+        got = self.client.get("/api/state").json()["charge_estimate"]
+        self.assertEqual(got, {"samples": 5, "min": 1, "max": 50, "default": 5})
+        self.assertEqual(self.d.charge._max, 5)
+
+    def test_picked_is_saved_and_in_force_at_once(self):
+        r = self.client.post("/api/charge-estimate", json={"samples": 8})
+        self.assertEqual(r.status_code, 200, r.json())
+        self.assertEqual(r.json()["charge_estimate"]["samples"], 8)
+        self.assertEqual(self.d.profiles.profile[estimate.PROFILE_KEY], 8)
+        self.assertEqual(self.d.charge._max, 8)
+
+    def test_out_of_bounds_or_not_a_number_is_refused_and_nothing_saved(self):
+        for body in ({"samples": 0}, {"samples": 51}, {"samples": "five"}, {"samples": 5.5},
+                     {"samples": True}, {}):
+            self.assertEqual(self.client.post("/api/charge-estimate", json=body).status_code, 400, body)
+        self.assertNotIn(estimate.PROFILE_KEY, self.d.profiles.profile)
+
+    def test_a_saved_one_out_of_bounds_is_the_default(self):
+        self.d.profiles.profile[estimate.PROFILE_KEY] = 200      # the bounds moved since
+        self.d.charge_samples.start()
+        self.assertEqual(self.d.charge._max, 5)
+
+    def test_it_needs_the_token(self):
+        bare = client(self.d, token=False)
+        self.assertEqual(bare.post("/api/charge-estimate", json={"samples": 8}).status_code, 403)
 
 
 if __name__ == "__main__":

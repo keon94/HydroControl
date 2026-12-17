@@ -59,5 +59,15 @@ class MonitoringIntervals(unittest.TestCase):
         self.assertIn("${graphSpan()}", self.src)
 
 
+
+class ChargeEstimationSamples(unittest.TestCase):
+
+    def test_settings_sets_the_number_from_the_service(self):
+        src = ui()
+        self.assertIn("${statsCard()}${monitoringCard()}${chargeEstimateCard()}", src)
+        self.assertIn("Charge Estimation Samples", src)
+        self.assertIn("postJSON('/api/charge-estimate',{samples:Number(cs.value)})", src)
+        self.assertIn("if(d.charge_estimate)S.chargeEstimate=d.charge_estimate;", src)
+
 if __name__ == "__main__":
     unittest.main()

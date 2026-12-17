@@ -43,7 +43,15 @@ properties:
     required: [ema_samples]
     additionalProperties: false
     properties:
-      ema_samples: { type: integer, minimum: 1, maximum: 1000 }
+      ema_samples:
+        description: The least and most that can be picked, and the one in force until one is.
+        type: object
+        required: [min, max, default]
+        additionalProperties: false
+        properties:
+          min: { type: integer, minimum: 1 }
+          max: { type: integer, maximum: 1000 }
+          default: { type: integer }
 $defs:
   interval:
     description: >
