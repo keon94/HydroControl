@@ -14,7 +14,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from hydroc.cli import REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD
+from hydroc.support.health import REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD
 from install import install, repair
 from install.arch import Arch
 from install.fedora import Fedora

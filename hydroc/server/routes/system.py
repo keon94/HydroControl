@@ -13,11 +13,11 @@ import subprocess
 
 from pydantic import BaseModel
 
-from hydroc.cli import diagnose
 from hydroc.core import found
 from hydroc.server.deps import DaemonDep, Payload, reply
 from hydroc.server.routing import router
 from hydroc.support import stats
+from hydroc.support.health import diagnose
 from hydroc.support.logs import log_changes
 from hydroc.support.models import Figures
 

@@ -241,7 +241,7 @@ class PowerWatcher:
                     log.info("power watcher: recovered")
                 self.error = None
             except (Exception, SystemExit) as e:            # noqa: BLE001
-                # SystemExit: an unreadable profile (hydroc.cli.load_profile).
+                # SystemExit: an unreadable profile (profile_store.load_profile).
                 if str(e) != self.error:
                     log.exception("power watcher: %s (trying again in %d s)",
                                   e, self.REASSERT_S)

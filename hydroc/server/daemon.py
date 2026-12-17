@@ -16,13 +16,12 @@ import logging
 import os
 from collections.abc import Callable
 
-from hydroc import cli
 from hydroc.apply import ApplyService, apply_saved
 from hydroc.battery import dimming, estimate, powersaver
 from hydroc.battery import events as battery_events
 from hydroc.battery.estimate import ChargeEstimator, ChargeSamples
 from hydroc.battery.watcher import PowerWatcher
-from hydroc.core import events, machine
+from hydroc.core import events, machine, profile_store
 from hydroc.core.gate import FirmwareGate
 from hydroc.core.hardware import Hardware
 from hydroc.core.models import ProfileRefs
@@ -69,13 +68,13 @@ def _refs(key: str) -> ProfileRefs:
 
 
 class ProfileFile:
-    """The saved profile, where the command line keeps it (hydroc.cli)."""
+    """The saved profile (hydroc.core.profile_store), the command line's too."""
 
     def load(self) -> tuple[dict, str | None]:
-        return cli.load_profile()
+        return profile_store.load_profile()
 
     def save(self, profile: dict) -> str:
-        return cli.save_profile(profile)
+        return profile_store.save_profile(profile)
 
 
 class UiBuild:

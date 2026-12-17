@@ -27,6 +27,7 @@ class Arch(Platform):
         "pyyaml": "python-yaml", "jsonschema": "python-jsonschema",
         "natsort": "python-natsort",
         "fastapi": "python-fastapi", "uvicorn": "python-uvicorn",
+        "typer": "python-typer",
     }
 
     @override

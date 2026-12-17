@@ -241,15 +241,7 @@ def check_prerequisites(plat: Platform) -> dict:
         if not have("pipx"):
             needs.append("pipx")
 
-    # The daemon's HTTP server: without it there is no daemon.
-    web = deps.check("server")
-    if web["unknown"]:
-        warn(f"{web['label']} -- not checked; re-run as root")
-    elif web["ok"]:
-        ok(f"{web['label']}: {web['detail']}")
-    else:
-        bad(f"{web['label']} not importable by root")
-        needs += ["fastapi", "uvicorn"]
+    _check_required(needs)
 
     # bleak drives the LPP cooling dock. Optional: most owners have no dock.
     bl = deps.check("bleak")
@@ -271,6 +263,24 @@ def check_prerequisites(plat: Platform) -> dict:
             print(f"  {e}")
         raise Abort("missing prerequisites")
     return {"bleak": bool(bl["ok"])}
+
+
+# The Python packages HydroControl can't run without, by the deps check
+# that finds each set: the daemon's HTTP server, and the command line.
+REQUIRED = {"server": ["fastapi", "uvicorn"], "cli": ["typer"]}
+
+
+def _check_required(needs: list[str]) -> None:
+    """Check each REQUIRED set is importable by root; add the missing to `needs`."""
+    for name, packages in REQUIRED.items():
+        dep = deps.check(name)
+        if dep["unknown"]:
+            warn(f"{dep['label']} -- not checked; re-run as root")
+        elif dep["ok"]:
+            ok(f"{dep['label']}: {dep['detail']}")
+        else:
+            bad(f"{dep['label']} not importable by root")
+            needs += packages
 
 
 def require_root() -> None:

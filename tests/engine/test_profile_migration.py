@@ -9,7 +9,7 @@ is: add renames to LEGACY_KEYS, never alias them in read_state.
 
 import unittest
 
-from hydroc.cli import LEGACY_KEYS, migrate_profile
+from hydroc.core.profile_store import LEGACY_KEYS, migrate_profile
 
 
 class MigrateProfileTest(unittest.TestCase):

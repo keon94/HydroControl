@@ -50,20 +50,35 @@ class FloorTest(unittest.TestCase):
         got = self.matrix()
         self.assertEqual(got, sorted(set(got), key=self.key))
 
-    def test_the_five_dependencies_and_no_more(self):
+    def test_the_six_dependencies_and_no_more(self):
         """The daemon runs as root at boot, and every dependency is something
-        that can fail to import there. Five are allowed: to read and check the
+        that can fail to import there. Six are allowed: to read and check the
         machine data in config/ (docs/declarative-vendors.md), PyYAML,
-        jsonschema, and natsort to compare firmware versions; and FastAPI and
-        uvicorn, the daemon's HTTP server. A sixth appearing here means
-        someone should ask why."""
+        jsonschema, and natsort to compare firmware versions; FastAPI and
+        uvicorn, the daemon's HTTP server; and Typer, the command line's (the
+        daemon never imports it). A seventh appearing here means someone
+        should ask why."""
         self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18", "natsort>=8",\n'
-                      '                "fastapi>=0.132", "uvicorn>=0.30"]', self.toml)
+                      '                "fastapi>=0.132", "uvicorn>=0.30", "typer>=0.12"]',
+                      self.toml)
         lock = read("uv.lock")
         m = re.search(r'name = "hydrocontrol"\n.*?dependencies = \[(.*?)\]', lock, re.S)
         self.assertIsNotNone(m, "uv.lock has no entry for the project")
         self.assertEqual(sorted(set(re.findall(r'name = "([^"]+)"', m.group(1)))),
-                         ["fastapi", "jsonschema", "natsort", "pyyaml", "uvicorn"])
+                         ["fastapi", "jsonschema", "natsort", "pyyaml", "typer", "uvicorn"])
+
+    def test_only_the_command_line_imports_typer(self):
+        """The daemon, the window and the tray start without it."""
+        found = []
+        for top in ("hydroc", "vendors", "ui", "install"):
+            for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
+                for name in files:
+                    path = os.path.relpath(os.path.join(dirpath, name), _ROOT)
+                    if name.endswith(".py") and re.search(
+                            r"^\s*(import|from)\s+typer\b", read(path), re.M):
+                        found.append(path)
+        self.assertTrue(found)
+        self.assertEqual([p for p in found if not p.startswith(os.path.join("hydroc", "cli"))], [])
 
     def test_ci_tests_what_the_lock_says(self):
         """uv manages the dependencies; pip appearing means something is

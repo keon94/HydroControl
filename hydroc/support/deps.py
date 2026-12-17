@@ -4,7 +4,7 @@
 Three surfaces used to ask this question independently and disagree about it:
 
   * `install.sh` imported the library in whatever shell ran the installer
-  * `hydroc.cli.diagnose` asked whether *this* process could reach the hardware
+  * the doctor (now `hydroc.support.health`) asked whether *this* process could reach the hardware
   * `hydroc.lpp.service` asks at runtime, as root under systemd, and printed its own
     remedy text
 
@@ -50,6 +50,16 @@ DEPS: dict[str, Dep] = {
                 "  sudo dnf install python3-fastapi python3-uvicorn      (Fedora)\n"
                 "  sudo pacman -S python-fastapi python-uvicorn          (Arch)\n"
                 "  sudo zypper install python3-fastapi python3-uvicorn   (openSUSE)"),
+        optional=False,
+    ),
+    "cli": Dep(
+        label="Typer (the command line)",
+        probe="import typer, sys; sys.stdout.write(f'typer {typer.__version__}')",
+        remedy=("hydroc's command line (doctor, apply, drift) needs it. Install it\n"
+                "for ROOT, from the distribution's packages:\n"
+                "  sudo dnf install python3-typer       (Fedora)\n"
+                "  sudo pacman -S python-typer          (Arch)\n"
+                "  sudo zypper install python3-typer    (openSUSE)"),
         optional=False,
     ),
     "bleak": Dep(

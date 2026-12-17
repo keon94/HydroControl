@@ -28,6 +28,7 @@ class OpenSUSE(Platform):
         "pyyaml": "python3-PyYAML", "jsonschema": "python3-jsonschema",
         "natsort": "python3-natsort",
         "fastapi": "python3-fastapi", "uvicorn": "python3-uvicorn",
+        "typer": "python3-typer",
     }
 
     @override

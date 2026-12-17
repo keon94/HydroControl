@@ -133,16 +133,20 @@ class Cli(unittest.TestCase):
     """`hydroc apply` waits for the same answer."""
 
     def test_apply_is_held(self):
-        from hydroc import cli
-        with mock.patch.object(cli.machine, "current", return_value=detected(ec="unverified")), \
+        import typer
+
+        from hydroc.cli import hardware
+        with mock.patch.object(hardware.machine, "current", return_value=detected(ec="unverified")), \
                 self.assertLogs("hydroc.gate", "WARNING"), \
-                self.assertRaisesRegex(SystemExit, "apply is held: measured on EC 1.50"):
-            cli.check_gate()
+                mock.patch.object(hardware, "fail", side_effect=typer.Exit(1)) as failed, \
+                self.assertRaises(typer.Exit):
+            hardware._check_gate()
+        self.assertRegex(failed.call_args.args[0], "apply is held: measured on EC 1.50")
 
     def test_apply_on_measured_firmware(self):
-        from hydroc import cli
-        with mock.patch.object(cli.machine, "current", return_value=detected()):
-            cli.check_gate()
+        from hydroc.cli import hardware
+        with mock.patch.object(hardware.machine, "current", return_value=detected()):
+            hardware._check_gate()
 
 
 class Server(unittest.TestCase):

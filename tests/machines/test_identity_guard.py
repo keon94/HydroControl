@@ -18,8 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import cli
 from hydroc.core import machine
+from hydroc.support.health import diagnose
 from tests.machines.fake_machine import G2_KEY
 from vendors import loader
 from vendors.models import Silicon
@@ -47,7 +47,7 @@ def row(test, **fields):
     d = dmi_dir(test, fields)
     real = machine.by_dmi
     with mock.patch.object(machine, "by_dmi", lambda: real(d)):
-        rows = cli.diagnose(mock.MagicMock())
+        rows = diagnose(mock.MagicMock())
     return next(r for r in rows if r["name"] == "supported model")
 
 

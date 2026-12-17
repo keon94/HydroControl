@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### The command line on Typer
+
+- `python3 -m hydroc.cli` is now a package, `hydroc/cli/`, built on
+  [Typer](https://typer.tiangolo.com/): a module per concept (the
+  hardware's state and apply, the doctor, the lock keys, the display's
+  colour modes, the panel's colour profile). The commands, their options,
+  messages and exit statuses are as before; `--help` now works on each,
+  and a mistyped command, option or choice exits 2 with Typer's message.
+- The saved profile moved to `hydroc/core/profile_store.py` and the
+  doctor's checks to `hydroc/support/health.py`, so the service, the
+  window and the installer no longer import the command line.
+- **New dependency:** Typer, for root. The installer checks it and names
+  the package (`python3-typer` on Fedora and openSUSE, `python-typer` on
+  Arch). The service, the window and the tray don't need it.
+
 ### The tray: the figures in its menu; Set preset no longer left greyed
 
 - **Show stats** in the tray's menu lists the figures as they read, a

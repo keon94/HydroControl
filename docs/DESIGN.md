@@ -499,7 +499,7 @@ As built:
 | `hydroc-display` (`hydroc/display/daemon.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
 | desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
 | tray icon (`ui/tray/`) | user, XDG autostart | A StatusNotifierItem with a `com.canonical.dbusmenu` menu, over Gio alone (no toolkit): the figures in its tooltip and, live, in its menu (changed in place by ItemsPropertiesUpdated; `enabled` always sent, as Plasma applies only the properties sent), the presets in its menu, through the daemon's API. One per session (`com.eluktronics.HydroControl.Tray` on the session bus). |
-| `hydroc.cli` | either | status · state · telemetry · drift · apply · doctor |
+| `hydroc.cli` (`hydroc/cli/`, on Typer) | either | status · state · telemetry · drift · apply · doctor · locks · display · icc; a module per concept, the root app built from a table of commands (`hydroc/cli/app.py`). The service never imports it. |
 
 **One process, separate services.** What the server does on its own is a `Service`
 (`hydroc/core/services.py`), started in order, stopped in reverse, and reported at
@@ -555,7 +555,8 @@ worker and share one EC lock.
 user can control: `performance` (the machine's modes, presets, the profile
 button), `fans` (fan curves and their profiles per cooling), `gpu`, `battery`,
 `lighting`, `keyboard`, `display`, `lpp`; plus `core` (which machine, the
-settings surface), `security` and `support`. `hydroc/cli.py` and `hydroc/server/` stay at the top: they
+settings surface; the saved profile in `core/profile_store.py`), `security` and `support` (the doctor's
+checks in `support/health.py`). `hydroc/cli/` and `hydroc/server/` stay at the top: they
 serve every feature. `ui/` holds the interfaces — `ui/web` (the page the
 daemon serves), `ui/app` (the desktop window, `python -m ui.app`, and the
 shell plugins in `ui/app/plugins/`) and `ui/tray` (the tray icon,

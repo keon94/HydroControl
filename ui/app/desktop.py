@@ -198,7 +198,7 @@ def launch_report() -> dict:
     prevent, or visibly degrade, a launch appear.
     """
     try:
-        from hydroc.cli import REPAIR_MODPROBE, REPAIR_MODULE, diagnose
+        from hydroc.support.health import REPAIR_MODPROBE, REPAIR_MODULE, diagnose
         from hydroc.core.hardware import Hardware
         checks = diagnose(Hardware())
     except Exception as e:
