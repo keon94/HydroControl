@@ -25,6 +25,13 @@ def presets(d: DaemonDep) -> dict:
     return {**d.presets.listing(), "button": d.button.status()}
 
 
+@routes.get("/api/tools/runs")
+def tool_runs(d: DaemonDep) -> dict:
+    """How each part's tools last went, with what a failed one said. A
+    guarded GET (server.guard): that's what a program run as root printed."""
+    return {"ok": True, "runs": d.hw.tools.last()}
+
+
 class Preset(BaseModel):
     preset: str = ""
 

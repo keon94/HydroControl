@@ -3,7 +3,7 @@
 hydroc.performance.presets — what the app offers as one click.
 
 Every preset is one of the machine's own modes (hydroc.performance.modes)
-with the CPU and GPU power, the CPU's frequency range, and a tool for
+with the CPU and GPU power, the CPU's frequency range, and tools for
 each of the CPU and GPU (hydroc.performance.tools), on top of it:
 
   * the built-in presets are the modes themselves, with all of those left
@@ -169,8 +169,8 @@ def check_freq(m, raw) -> dict[str, int] | None:
 
 # What checks each of SETTINGS.
 def _tool_check(key: str):
-    """What checks the tool `key` (tools.check), for any machine."""
-    def check_tool(m, raw) -> dict[str, str] | None:
+    """What checks the tools `key` (tools.check), for any machine."""
+    def check_tool(m, raw) -> list[dict[str, str]] | None:
         try:
             return tools.check(key, raw)
         except tools.ToolError as e:
@@ -417,8 +417,8 @@ def summary(m, p: Preset) -> str:
     if _gpu_spec(m) is not None:
         parts.append("GPU: system" if p.gpu_ctgp_offset is None
                      else f"GPU +{p.gpu_ctgp_offset} W")
-    parts.extend(f"{tools.part(k).upper()}: {getattr(p, k)['name']}" for k in tools.TOOLS
-                 if getattr(p, k) is not None)
+    parts.extend(f"{tools.part(k).upper()}: {', '.join(t['name'] for t in getattr(p, k))}"
+                 for k in tools.TOOLS if getattr(p, k) is not None)
     if m is not None and m.supports("fan_curve"):
         parts.append(f"fans: {p.fan_profile or 'system'}")
     if p.cooling != AIR.id:
@@ -492,7 +492,7 @@ def _kept_blocks(m, was: dict | None, given: dict, coolings: list[str]) -> dict:
 
 def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
          pid: str | None = None, *, cpu_freq_mhz=None, fan_profile=None,
-         dock_profile=None, cpu_tool=None, gpu_tool=None,
+         dock_profile=None, cpu_tools=None, gpu_tools=None,
          cooling: str | None = None,
          coolings: list[str] | None = None,
          variants: Mapping[str, Mapping] | None = None) -> tuple[dict, Preset]:
@@ -512,7 +512,7 @@ def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
     if variants is None:
         block = {"cpu_power_w": cpu_power_w, "gpu_ctgp_offset": gpu_ctgp_offset,
                  "cpu_freq_mhz": cpu_freq_mhz, FAN: fan_profile, DOCK: dock_profile,
-                 "cpu_tool": cpu_tool, "gpu_tool": gpu_tool}
+                 "cpu_tools": cpu_tools, "gpu_tools": gpu_tools}
         variants = {c: block for c in ([cooling] if cooling else coolings)}
     if not variants:
         raise PresetError("no settings to save")

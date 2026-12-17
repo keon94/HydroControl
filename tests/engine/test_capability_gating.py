@@ -14,6 +14,7 @@ from unittest import mock
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import Hardware
 from hydroc.fans.state import FanState
+from hydroc.performance import tools
 from tests.engine.stub_machine import NoModes, StubMachine, detected
 
 
@@ -23,6 +24,7 @@ class _Stub:
     def __init__(self, actual):
         self._actual = actual
         self.fan_state = FanState()
+        self.tools = tools.ToolRuns()
 
     def read_state(self):
         return dict(self._actual)

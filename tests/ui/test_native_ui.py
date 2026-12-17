@@ -75,36 +75,55 @@ class UIExposesNativeModesTest(unittest.TestCase):
             i = self.src.index(card)
             self.assertIn("shown()", self.src[i:i + 500])
         cards = self.src[self.src.index("function bindPowerCards"):self.src.index("function presetReply")]
-        # three switches, three sliders, a choice, and a tool's switch,
+        # three switches, three sliders, a choice, and a tool's +, −,
         # name and first key
-        self.assertEqual(cards.count("redraft({"), 10)
+        self.assertEqual(cards.count("redraft({"), 11)
         self.assertNotIn("applySettings(", cards)
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
 
-    def test_cpu_and_gpu_cards_open_with_a_tool(self):
-        """Each card's first section is Use tool: a switch, and while it's
-        on a choice of the tools the app lists and a line of arguments that
-        survives the auto-reload; the tool is saved with the preset and sent
-        with a draft applied. No free shell anywhere."""
-        for card, key in (("function cpuCard", "cpu_tool"), ("function gpuPresetCard", "gpu_tool")):
+    def test_cpu_and_gpu_cards_open_with_their_tools(self):
+        """Each card's first section is Run tools: + adds one, each a choice
+        of the tools the app lists and a line of arguments that survives the
+        auto-reload, with − beside it to remove it. They're saved with the
+        preset and sent with a draft applied. No free shell anywhere."""
+        for card, key in (("function cpuCard", "cpu_tools"), ("function gpuPresetCard", "gpu_tools")):
             body = self.src[self.src.index(card):][:600]
             first = body.index("${toolSection('" + key)
             self.assertTrue(all(first < body.index(s) for s in ("Section(f.spec", "gpuPowerSection(")
                                 if s in body), body)
-        sec = self.src[self.src.index("function toolSection"):][:2000]
-        self.assertIn("Use tool", sec)
-        self.assertIn("<select", sec)
-        self.assertIn("toolNames(k)", sec)
-        self.assertIn("data-keep", sec)
-        self.assertIn("if(!names.length&&!on)return '';", sec)
+        sec = self.src[self.src.index("function toolSection"):][:1400]
+        self.assertIn("Run tools", sec)
+        self.assertIn('id="${k}-add"', sec)
+        self.assertIn(">+</button>", sec)
+        self.assertIn("if(!names.length&&!list.length)return '';", sec)
+        self.assertNotIn('class="sw"', sec)
+        row = self.src[self.src.index("function toolRow"):][:1400]
+        self.assertIn("<select", row)
+        self.assertLess(row.index('id="${k}-args-${i}"'), row.index("${toolError(k,t,i)}"))
+        self.assertLess(row.index("${toolError(k,t,i)}"), row.index("data-toolrm"))
+        self.assertIn(">−</button>", row)
+        self.assertIn("data-keep", row)
         self.assertNotIn("<textarea", self.src)
-        self.assertIn("S.tools=pz.tools", self.src)
+        bind = self.src[self.src.index("function bindTool"):][:1400]
+        self.assertIn("[...list(),{name:toolNames(k)[0],args:''}]", bind)
+        self.assertIn("list().filter((_,i)=>i!==+b.dataset.i)", bind)
+        save = self.src[self.src.index("async function saveShown"):][:700]
+        self.assertIn("cpu_tools:toolsOf(vs,'cpu_tools')", save)
+        self.assertIn("out[k+'_system']=t==null", self.src[self.src.index("function settingsOf"):][:900])
         # The list the toolkit draws for the choice is dark, its text light.
         self.assertIn(".toolrow select{color-scheme:dark;color:var(--fg)}", self.src)
         self.assertIn(".toolrow option{background:var(--surface-2);color:var(--fg)}", self.src)
-        save = self.src[self.src.index("async function saveShown"):][:700]
-        self.assertIn("cpu_tool:toolOf(vs,'cpu_tool')", save)
-        self.assertIn("out[k+'_system']=t==null", self.src[self.src.index("function settingsOf"):][:900])
+
+    def test_a_tool_that_failed_shows_a_red_mark_saying_why(self):
+        """Beside its arguments, while it's a tool that failed last, with
+        those arguments: hovered, what the program said. That comes from a
+        GET that needs the token, as it's what a program run as root printed."""
+        self.assertIn("api('/api/tools/runs',{headers:{'X-HydroControl-Token':TOKEN}})", self.src)
+        fn = self.src[self.src.index("function toolError"):][:600]
+        self.assertIn("find(r=>!r.ok&&r.name===t.name&&(r.args||'').trim()===args)", fn)
+        self.assertIn('class="toolerr"', fn)
+        self.assertIn('title="${esc(r.said)}"', fn)
+        self.assertIn("background:var(--danger)", self.src[self.src.index(".toolerr{"):][:300])
 
     def test_undo_save_and_apply_are_in_a_bar_at_the_foot(self):
         bar = self.src[self.src.index("function actionBar"):self.src.index("function bindActionBar")]

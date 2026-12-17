@@ -110,7 +110,9 @@ class PresetService:
         self.seq += 1
         self._notify(p, cooling, [c for c in changes if not c.ok])
         failed = {c.setting for c in changes if not c.ok}
-        self._record(profile, settings, failed)
+        # A tool that failed is still the preset's: kept, to run again at
+        # boot and to show what it said beside it.
+        self._record(profile, settings, failed - set(tools.TOOLS))
         self._record_fans(profile, p.fan_profile, failed)
         profile[presets.LAST_KEY] = p.id
         profile = presets.activate(profile, p)

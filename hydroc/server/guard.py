@@ -37,7 +37,7 @@ from hydroc.security import apitoken
 log = logging.getLogger("hydroc.server")
 
 # GETs that need the app as much as a POST does.
-GUARDED_GETS = frozenset({"/api/logs/stream"})
+GUARDED_GETS = frozenset({"/api/logs/stream", "/api/tools/runs"})
 # POSTs the firmware gate lets through: the answer to it.
 UNHELD = frozenset({"/api/gate"})
 

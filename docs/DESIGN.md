@@ -616,19 +616,25 @@ name. The engine's own `EC` object writes nothing. See
    - Putting a preset in force goes through the same apply as everything
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
-   - A preset may run a tool for the CPU and one for the GPU
-     (`hydroc/performance/tools.py`), another program for what the app has
-     no control of. Only those `config/app.yaml` lists for that part can be
-     run (`supported_tools`: a name, the paths it may be at, and the
-     arguments that always come first); a preset names one and gives the
-     rest of the arguments. They are settings like the others (`gpu_tool`,
-     `{name, args}`, with `gpu_tool_system` True while off), run as root by
+   - A preset may run tools for the CPU and for the GPU, up to 8 each, in
+     order (`hydroc/performance/tools.py`): other programs, for what the
+     app has no control of. Only those `config/app.yaml` lists for that part
+     can be run (`supported_tools`: a name, the paths it may be at, and the
+     arguments that always come first); a preset names each and gives the
+     rest of its arguments. They are settings like the others (`gpu_tools`,
+     a list of `{name, args}`, with `gpu_tools_system` True for none), run as root by
      the apply after the mode, which may reset what they set, and before the
      groups, so the app's own settings have the last word. They run each
      time they're applied: a preset put in force, at boot and on waking, but
      not on a bare mode change. Nothing reads them back, so they are never
      drift; one that fails, or runs past 60 s, is a failed change and the
-     rest go on.
+     rest go on. It stays in the profile all the same, to run again. How
+     each last went is kept in memory (`ToolRuns`); what a failed one
+     printed is served only by `/api/tools/runs`, a GET that needs the token
+     (`hydroc/server/guard.py`), as it's a root program's output. The
+     change's error, which an apply's status shows openly, is just the exit
+     status. Profiles that held one tool a part (`gpu_tool`) are upgraded
+     to its list at start.
    - What cools is part of a preset. Each cooling's settings name a fan
      profile of that cooling (`fan_profile`) and, in a dock's cooling, a
      dock profile (`dock_profile`); either left out is the system's, and a

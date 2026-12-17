@@ -54,6 +54,14 @@ class TokenRouteTest(unittest.TestCase):
         self.assertEqual(code, 200)
         m.assert_called_once()
 
+    def test_what_the_tools_said_needs_the_token(self):
+        """A failed tool's output is what a program run as root printed:
+        the window has it, nothing else on the machine does."""
+        self.assertEqual(self.client.get("/api/tools/runs").status_code, 403)
+        r = self.client.get("/api/tools/runs", headers={apitoken.HEADER: self.d.tokens.token})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"ok": True, "runs": {}})
+
     def test_get_needs_no_token(self):
         self.d.telemetry = Sampled(lambda: {"cpu_temp_c": 50})
         r = self.client.get("/api/telemetry")

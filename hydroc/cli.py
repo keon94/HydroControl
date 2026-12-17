@@ -39,9 +39,9 @@ DEFAULT_PROFILE = {
     "fan_curve_system": True,
     "cpu_freq_system": True,
     # The CPU's and the GPU's tools (hydroc/performance/tools.py): off
-    # (True) until the user turns one on; its {name, args} sit beside it.
-    "cpu_tool_system": True,
-    "gpu_tool_system": True,
+    # (True) until the user adds one; their list of {name, args} sits beside it.
+    "cpu_tools_system": True,
+    "gpu_tools_system": True,
     # The machine's settings -- charge mode (a `charge_modes` id), charge
     # limit (percent), and its toggles by id -- are absent until the user
     # sets one: what a machine has is its own, and an absent key leaves the

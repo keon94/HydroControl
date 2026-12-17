@@ -25,6 +25,7 @@ from unittest import mock
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import Hardware
 from hydroc.performance import presets, service, tools
+from hydroc.performance.models import ToolRun
 from hydroc.server import daemon
 from hydroc.server.daemon import Daemon
 from tests.engine.daemon_stub import Gate
@@ -32,9 +33,9 @@ from tests.engine.test_tools import listed
 from tests.engine.stub_machine import CURVE, NoModes, StubMachine, StubPower, detected
 
 CPU = {"sustained": 90, "short": 110}
-NO_TOOLS = {"cpu_tool_system": True, "gpu_tool_system": True}
+NO_TOOLS = {"cpu_tools_system": True, "gpu_tools_system": True}
 CURVE_L = [list(p) for p in CURVE]
-C, G = {"name": "False", "args": ""}, {"name": "Echo", "args": "x"}
+C, G = [{"name": "False", "args": ""}], [{"name": "Echo", "args": "x"}]
 
 
 def mine(**over) -> dict:
@@ -738,19 +739,21 @@ class Tools(ServerStub):
 
     def setUp(self):
         super().setUp()
-        self.ran = []
+        self.ran, self.failing = [], set()
         listed(self)
 
         def run(key, tool, dry_run=False):
             self.m.log.append(("tool", key))
             self.ran.append(tool["name"])
-            return hardware.Change(key, None, "ran")
+            bad = tool["name"] in self.failing
+            return ToolRun(key, tool["name"], tool["args"], ok=not bad,
+                           said="exit 1\nno such profile" if bad else "")
         p = mock.patch.object(hardware.tools, "run", side_effect=run)
         p.start()
         self.addCleanup(p.stop)
 
     def test_they_run_after_the_mode_and_before_the_overrides(self):
-        self.profile = {presets.KEY: [mine(cpu_power_w=CPU, cpu_tool=C, gpu_tool=G)]}
+        self.profile = {presets.KEY: [mine(cpu_power_w=CPU, cpu_tools=C, gpu_tools=G)]}
         self.m.mode = "even"
         out = self.d.presets.apply("user-cool")
         self.assertTrue(out["ok"], out)
@@ -759,38 +762,40 @@ class Tools(ServerStub):
         self.assertEqual(self.ran, ["False", "Echo"])
 
     def test_they_run_again_each_time_and_at_boot(self):
-        self.profile = {presets.KEY: [mine(gpu_tool=G)]}
+        self.profile = {presets.KEY: [mine(gpu_tools=G)]}
         self.d.presets.apply("user-cool")
         self.d.presets.apply("user-cool")
         self.assertEqual(self.ran, ["Echo", "Echo"])
-        self.assertIs(self.profile["gpu_tool_system"], False)
+        self.assertIs(self.profile["gpu_tools_system"], False)
         Hardware().apply(self.profile)                 # what boot and waking apply
         self.assertEqual(self.ran, ["Echo"] * 3)
 
     def test_a_builtin_turns_them_off(self):
-        self.profile = {"gpu_tool_system": False, "gpu_tool": G}
+        self.profile = {"gpu_tools_system": False, "gpu_tools": G}
         self.d.presets.apply("fast")
         self.assertEqual(self.ran, [])
-        self.assertIs(self.profile["gpu_tool_system"], True)
+        self.assertIs(self.profile["gpu_tools_system"], True)
 
     def test_one_not_listed_never_runs_whatever_the_profile_says(self):
-        self.profile = {"gpu_tool_system": False, "gpu_tool": {"name": "sh", "args": "-c id"}}
+        self.profile = {"gpu_tools_system": False, "gpu_tools": [{"name": "sh", "args": "-c id"}]}
         with self.assertLogs(tools.log, "WARNING"):
             Hardware().apply(self.profile)
         self.assertEqual(self.ran, [])
 
     def test_saved_per_cooling_and_shown_in_the_list(self):
         self.profile, p = presets.save(self.m, {}, "Lact", "quiet", cooling="air",
-                                       gpu_tool={"name": "Echo", "args": " profile set x "})
-        self.assertEqual(p.gpu_tool, {"name": "Echo", "args": "profile set x"})
-        self.assertIsNone(p.cpu_tool)
-        self.assertIn("GPU: Echo", presets.summary(self.m, p))
-        for bad in ({"name": "sh"}, {"name": "Echo", "args": "'open"}):
+                                       gpu_tools=[{"name": "Echo", "args": " profile set x "},
+                                                  {"name": "Echo", "args": "y"}])
+        self.assertEqual(p.gpu_tools, [{"name": "Echo", "args": "profile set x"},
+                                       {"name": "Echo", "args": "y"}])
+        self.assertIsNone(p.cpu_tools)
+        self.assertIn("GPU: Echo, Echo", presets.summary(self.m, p))
+        for bad in ([{"name": "sh"}], [{"name": "Echo", "args": "'open"}], {"name": "Echo"}):
             with self.subTest(bad=bad), self.assertRaises(presets.PresetError):
-                presets.save(self.m, {}, "Bad", "quiet", gpu_tool=bad)
+                presets.save(self.m, {}, "Bad", "quiet", gpu_tools=bad)
 
     def test_whats_in_force_counts_the_tool(self):
-        self.profile = {presets.KEY: [mine(gpu_tool=G), mine(id="user-b", label="B")]}
+        self.profile = {presets.KEY: [mine(gpu_tools=G), mine(id="user-b", label="B")]}
         self.d.presets.apply("user-cool")
         state = self.d.hw.read_state()
         self.assertEqual(presets.match(self.m, self.profile, state), "user-cool")
@@ -798,8 +803,20 @@ class Tools(ServerStub):
     def test_the_listing_offers_the_installed_ones(self):
         self.assertEqual(self.d.presets.listing()["tools"], {"cpu": ["False"], "gpu": ["Echo"]})
 
+    def test_the_guarded_route_says_how_each_last_went(self):
+        self.profile = {presets.KEY: [mine(cpu_tools=C, gpu_tools=G)]}
+        self.failing = {"False"}
+        out = self.d.presets.apply("user-cool")
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.d.hw.tools.last(), {
+            "cpu_tools": [{"name": "False", "args": "", "ok": False, "said": "exit 1\nno such profile"}],
+            "gpu_tools": [{"name": "Echo", "args": "x", "ok": True, "said": ""}]})
+        self.assertNotIn("tool_runs", self.d.presets.listing())   # an open GET: never there
+        # The one that failed is still in force, to run again at boot.
+        self.assertEqual((self.profile["cpu_tools_system"], self.profile["cpu_tools"]), (False, C))
+
     def test_never_drift(self):
-        prof = {"gpu_tool_system": False, "gpu_tool": G}
+        prof = {"gpu_tools_system": False, "gpu_tools": G}
         self.assertEqual(Hardware().drift(prof), {})
 
 

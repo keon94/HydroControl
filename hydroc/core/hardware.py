@@ -317,6 +317,7 @@ class Hardware:
         self._coulomb = None         # running charge integral, see _coulomb_step
         self.fan_state = FanState()  # whether the fan curves can be read now
         self._cpu = CpuLoad()        # load needs the reading before
+        self.tools = tools.ToolRuns()  # a preset's tools, and how each last went
 
     # -- availability ------------------------------------------------------
 
@@ -629,7 +630,7 @@ class Hardware:
         #     mode (which may reset what they set) and before the app's
         #     overrides, which have the last word. Run every time they're
         #     applied: nothing reads them back.
-        changes.extend(tools.run_all(desired, dry_run))
+        changes.extend(self.tools.run_all(desired, dry_run))
 
         # 0b. What sits on top of the mode. A mode change may reset any of
         #     it (the firmware sets its own limits with the mode), so after

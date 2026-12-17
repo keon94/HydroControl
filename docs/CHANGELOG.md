@@ -5,19 +5,22 @@
 ### Other tools for the CPU and GPU, in a preset
 
 - The Performance page's **CPU** card, and a **GPU** card in place of
-  "GPU power" (with **Power** as one of its sections), each open with **Use
-  tool**, where the app has a tool for that part. Switched on, it picks one
-  of the tools the app runs and takes its arguments: for what the app has
-  no control of, e.g. `profile set Gaming` for LACT.
+  "GPU power" (with **Power** as one of its sections), each open with **Run
+  tools**, where the app has a tool for that part. **+** adds a tool: pick
+  one of the tools the app runs and give its arguments, for what the app
+  has no control of, e.g. `profile set Gaming` for LACT. **−** beside it
+  removes it. Up to 8 a part, run in order.
 - The tools are listed in `config/app.yaml`, by part: LACT for the GPU
   (run as `lact cli …`), none yet for the CPU. A tool is offered only once
   it's installed where only root can change it.
-- A preset's tool runs each time it's put in force, at boot and on waking:
+- A preset's tools run each time it's put in force, at boot and on waking:
   after the mode, and before the app's own overrides, which have the last
-  word. It runs as root, by the service, and never through a shell.
+  word. They run as root, by the service, and never through a shell.
 - A tool that fails, or runs past a minute, is reported like any setting
-  that didn't take. What it printed is in the service's log
-  (`journalctl -u hydroc-server`).
+  that didn't take, and stays in the preset to run again. A red **!**
+  beside its arguments says so; hovered, it shows what the tool printed,
+  until the arguments change. Everything it printed is in the service's
+  log (`journalctl -u hydroc-server`).
 
 ### Presets choose the fans and the dock; fan and dock profiles
 

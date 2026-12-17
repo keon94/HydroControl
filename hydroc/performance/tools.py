@@ -3,8 +3,9 @@
 hydroc.performance.tools — other programs a preset runs, for the CPU and
 the GPU.
 
-A preset may run a tool for the CPU and one for the GPU: what the app has
-no control for (another program's settings, e.g. LACT's profiles). Only
+A preset may run tools for the CPU and for the GPU, any number of each,
+in order: what the app has no control for (another program's settings,
+e.g. LACT's profiles). Only
 the tools config/app.yaml lists for that part can be run: the file is
 installed with the app, owned by root, and nothing the API takes changes
 it. A preset names one and gives the arguments that follow the tool's own
@@ -17,9 +18,10 @@ applied (a preset put in force, at boot and on waking), after the mode
 those have the last word. It runs only from a file, in directories, that
 root alone can change.
 
-A tool is a setting like the others: {"name", "args"} under its key, and
-a switch that's True while it's off ("gpu_tool_system", the system's: no
-tool). Nothing reads a tool's effect back, so it is never drift.
+A part's tools are a setting like the others: a list of {"name", "args"}
+under its key, and a switch that's True while there are none
+("gpu_tools_system", the system's). Nothing reads a tool's effect back, so
+it is never drift.
 """
 
 from __future__ import annotations
@@ -31,22 +33,26 @@ import shlex
 import stat
 import subprocess
 from collections.abc import Mapping
+from dataclasses import replace
 
 from hydroc.core.models import Change
-from hydroc.performance.models import Tool
+from hydroc.performance.models import Tool, ToolRun
 from vendors.loader import CONFIG_DIR, ConfigError, load_checked
 
 log = logging.getLogger(__name__)
 
 APP_CONFIG = os.path.join(CONFIG_DIR, "app.yaml")
 APP_SCHEMA = os.path.join(CONFIG_DIR, "schema", "app.yaml")
-# Each tool's key, with the switch that turns it off, in the order run.
-TOOLS = {"cpu_tool": "cpu_tool_system", "gpu_tool": "gpu_tool_system"}
+# Each part's tools' key, with the switch that turns them off, in the order run.
+TOOLS = {"cpu_tools": "cpu_tools_system", "gpu_tools": "gpu_tools_system"}
+MAX_TOOLS = 8               # per part
 MAX_ARGS = 1000             # characters
 TIMEOUT_S = 60
 OUTPUT_LINES = 20           # of what a tool prints, logged
 # What the scripts these replaced kept in the profile and in presets.
 OLD_KEYS = ("cpu_script", "gpu_script", "cpu_script_system", "gpu_script_system")
+# One tool per part, as kept before a part had a list: {old key: new key}.
+SINGLE = {"cpu_tool": "cpu_tools", "gpu_tool": "gpu_tools"}
 
 
 class ToolError(ValueError):
@@ -54,7 +60,7 @@ class ToolError(ValueError):
 
 
 def part(key: str) -> str:
-    """"gpu_tool" -> "gpu", the part config/app.yaml lists its tools under."""
+    """"gpu_tools" -> "gpu", the part config/app.yaml lists its tools under."""
     return key.split("_")[0]
 
 
@@ -76,13 +82,22 @@ def _find(key: str, name: str) -> Tool | None:
     return next((t for t in supported().get(part(key), ()) if t.name == name), None)
 
 
-def check(key: str, raw) -> dict[str, str] | None:
-    """`raw` as the tool `key` runs, {"name", "args"}, or None for none.
-    The name must be one config/app.yaml lists for the part; the
-    arguments, one line a shell would split (they're split the same way,
-    but never given to one)."""
+def check(key: str, raw) -> list[dict[str, str]] | None:
+    """`raw` as the tools `key` runs, in order, each {"name", "args"}, or
+    None for none (an empty list is none)."""
     if raw is None:
         return None
+    if not isinstance(raw, list):
+        raise ToolError("tools are a list of {name, args}")
+    if len(raw) > MAX_TOOLS:
+        raise ToolError(f"at most {MAX_TOOLS} {part(key).upper()} tools")
+    return [check_one(key, t) for t in raw] or None
+
+
+def check_one(key: str, raw) -> dict[str, str]:
+    """`raw` as one of the tools `key` runs, {"name", "args"}. The name must
+    be one config/app.yaml lists for the part; the arguments, one line a
+    shell would split (they're split the same way, but never given to one)."""
     if not isinstance(raw, Mapping) or not isinstance(raw.get("name"), str) \
             or not isinstance(raw.get("args", ""), str):
         raise ToolError("a tool is {name, args}, both text")
@@ -141,48 +156,51 @@ def _parents(path: str) -> list[str]:
 
 def wanted(desired: dict) -> list[tuple[str, dict[str, str]]]:
     """The tools `desired` turns on, (key, {"name", "args"}), in the order
-    run. One that doesn't check out is left out, logged."""
+    run: the CPU's, then the GPU's. A part whose list doesn't check out
+    runs none, logged."""
     out = []
     for key, switch in TOOLS.items():
         if desired.get(switch) is not False:
             continue
         try:
-            tool = check(key, desired.get(key))
+            out.extend((key, t) for t in check(key, desired.get(key)) or [])
         except ToolError as e:
             log.warning("%s not run: %s", key, e)
-            continue
-        if tool is not None:
-            out.append((key, tool))
     return out
 
 
-def run(key: str, tool: Mapping[str, str], dry_run: bool = False) -> Change:
-    """Run one tool to its end (at most TIMEOUT_S), as a Change: ok if it
-    exits 0, else the exit status and the last line it wrote to stderr."""
-    ch = Change(key, None, f"{tool['name']} {tool['args']}".strip())
+def run(key: str, tool: Mapping[str, str], dry_run: bool = False) -> ToolRun:
+    """Run one tool to its end (at most TIMEOUT_S): ok if it exits 0, else
+    its exit status as the error, and in `said` the status with the last
+    lines it wrote, stderr's else stdout's. Only `said` holds what it wrote:
+    the error goes wherever an apply's changes go (its status is an open
+    GET), `said` only to the guarded /api/tools/runs."""
+    ran = ToolRun(key, tool["name"], tool["args"])
     found = _find(key, tool["name"])
     path = _installed(found) if found is not None else None
     if path is None:
-        ch.ok, ch.error = False, f"{tool['name']} isn't installed where only root can change it"
-        return ch
+        return _failed(ran, f"{tool['name']} isn't installed where only root can change it")
     if dry_run:
-        return ch
+        return ran
     argv = [path, *found.args, *shlex.split(tool["args"])]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT_S,
                               stdin=subprocess.DEVNULL, cwd="/", check=False)
     except subprocess.TimeoutExpired:
-        ch.ok, ch.error = False, f"stopped after {TIMEOUT_S} s"
-        log.warning("%s (%s): %s", key, ch.now, ch.error)
-        return ch
+        log.warning("%s (%s): stopped after %d s", key, tool["name"], TIMEOUT_S)
+        return _failed(ran, f"stopped after {TIMEOUT_S} s")
     except OSError as e:
-        ch.ok, ch.error = False, str(e)
-        return ch
+        return _failed(ran, str(e))
     _log_output(key, done)
-    if done.returncode != 0:
-        last = (done.stderr.strip().splitlines() or [""])[-1]
-        ch.ok, ch.error = False, f"exit {done.returncode}" + (f": {last}" if last else "")
-    return ch
+    if done.returncode == 0:
+        return ran
+    lines = (done.stderr.strip() or done.stdout.strip()).splitlines()[-OUTPUT_LINES:]
+    status = f"exit {done.returncode}"
+    return replace(ran, ok=False, error=status, said="\n".join([status, *lines]))
+
+
+def _failed(ran: ToolRun, why: str) -> ToolRun:
+    return replace(ran, ok=False, error=why, said=why)
 
 
 def _log_output(key: str, done: subprocess.CompletedProcess) -> None:
@@ -191,17 +209,47 @@ def _log_output(key: str, done: subprocess.CompletedProcess) -> None:
             log.info("%s %s: %s", key, name, line)
 
 
-def run_all(desired: dict, dry_run: bool = False) -> list[Change]:
-    """Every tool `desired` turns on, in order: one failing doesn't stop
-    the next."""
-    return [run(key, tool, dry_run) for key, tool in wanted(desired)]
+class ToolRuns:
+    """Runs the tools an apply turns on, and keeps how each last went, so
+    the app can show what went wrong beside the tool. Kept in memory: every
+    boot runs them again."""
+
+    def __init__(self) -> None:
+        self._last: dict[str, list[ToolRun]] = {}
+
+    def run_all(self, desired: dict, dry_run: bool = False) -> list[Change]:
+        """Every tool `desired` turns on, in order: one failing doesn't stop
+        the next. A part whose tools it names forgets how the ones before
+        went."""
+        runs = [run(key, tool, dry_run) for key, tool in wanted(desired)]
+        if not dry_run:
+            for key, switch in TOOLS.items():
+                if switch in desired:
+                    self._last[key] = [r for r in runs if r.key == key]
+        return [r.change() for r in runs]
+
+    def last(self) -> dict[str, list[dict]]:
+        """How each part's tools last went, in the order run, as the app
+        shows it."""
+        return {k: [{"name": r.name, "args": r.args, "ok": r.ok, "said": r.said} for r in rs]
+                for k, rs in self._last.items() if rs}
 
 
-def drop_scripts(profile: dict) -> dict:
-    """`profile` (a copy if changed) without the shell scripts that tools
-    replaced, in it and in its presets: they never run again."""
+def upgrade(profile: dict) -> dict:
+    """`profile` (a copy if changed) as tools keep it now, in it and in its
+    presets: without the shell scripts tools replaced, which never run
+    again, and with a part's one tool of before as its list."""
     def clean(d):
-        return {k: v for k, v in d.items() if k not in OLD_KEYS} if isinstance(d, dict) else d
+        if not isinstance(d, dict):
+            return d
+        out = {k: v for k, v in d.items() if k not in OLD_KEYS and k not in SINGLE
+               and k.removesuffix("_system") not in SINGLE}
+        for old, new in SINGLE.items():
+            if isinstance(d.get(old), dict) and new not in d:
+                out[new] = [d[old]]
+            if f"{old}_system" in d and f"{new}_system" not in d:
+                out[f"{new}_system"] = d[f"{old}_system"]
+        return out
 
     def clean_preset(raw):
         out = clean(raw)
