@@ -16,6 +16,7 @@ else.
 """
 
 import unittest
+from unittest import mock
 
 from tests.machines.fake_machine import FakeMachine
 
@@ -91,6 +92,12 @@ class Identity(Recorded):
         self.machine()
         self.assertEqual(machine_name(), "HYDROC-16 G2")
 
+    def test_the_model_block_lists_every_control_it_writes(self):
+        """The UI's banner once said only the modes were written."""
+        self.machine()
+        self.assertEqual(machine.legacy_summary()["ec_writes"],
+                         ["modes", "fan_boost", "fan_curve", "cpu_power", "gpu_power"])
+
 
 class Modes(Recorded):
 
@@ -145,9 +152,15 @@ class Modes(Recorded):
         apply(engine(), {"custom_profile": True, "cpu_pl1": 50,
                          "cpu_pl2": 60, "cpu_pl4": 100,
                          "cpu_tcc_enable": True, "cpu_tcc_offset": 5,
-                         "fan_mode": "manual", "fan_curve_system": False,
-                         "fan_curve_cpu": [[60, 50, 40]] * 16,
-                         "fan_curve_gpu": [[60, 50, 40]] * 16})
+                         "fan_mode": "manual"})
+        self.assertEqual(m.ec_writes, [])
+
+    def test_a_curve_the_tables_cant_take_writes_nothing(self):
+        m = self.machine()
+        got = apply(engine(), {"fan_curve_system": False,
+                               "fan_curve_cpu": [[60, 50, 40]] * 16,
+                               "fan_curve_gpu": [[60, 50, 40]] * 16})
+        self.assertEqual(got, [("fan_curve_cpu", False)])
         self.assertEqual(m.ec_writes, [])
 
     def test_the_button_cycles_purple_blue_green(self):
@@ -259,6 +272,55 @@ class GpuMode(Recorded):
             set_gpu_mode("dgpu")
         self.assertEqual(m.uefi_writes, [])
         self.assertFalse(os.path.exists(os.path.join(m.efivars, DOOR)))
+
+
+class Fans(Recorded):
+    """The fan curves on a G2, measured 2026-12-16, through the engine."""
+
+    CURVE = [[0, 0, 30], [40, 37, 35], [60, 57, 50], [80, 77, 80]]
+    MINE = {"fan_curve_system": False, "fan_curve_cpu": CURVE, "fan_curve_gpu": CURVE}
+
+    def setUp(self):
+        import time
+        p = mock.patch.object(time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_taking_them_and_giving_them_back(self):
+        m = self.machine(regs={0x07C5: 0x60})
+        self.assertEqual(apply(engine(), self.MINE),
+                         [("fan_curve_cpu", True), ("fan_curve_gpu", True)])
+        self.assertEqual(m.ec_writes[0], (0x0727, 0x40))
+        self.assertEqual(m.ec_writes[-1], (0x07C6, 0x04))
+        state = engine().read_state()
+        self.assertEqual(state["fan_curve_cpu"], self.CURVE)
+        self.assertEqual(state["fan_curve_gpu"], self.CURVE)
+
+        m.ec_writes.clear()
+        eng = engine()
+        changes = eng.apply({"fan_curve_system": True}, previous=self.MINE)
+        self.assertEqual([(c.setting, c.ok) for c in changes], [("fan_curve_system", True)])
+        self.assertEqual(m.ec_writes[-1], (0x0727, 0x00))
+        self.assertEqual(m.regs[0x07C5], 0x60)
+        self.assertIsNone(engine().read_state().get("fan_curve_cpu"))
+
+    def test_a_mode_change_keeps_them(self):
+        """Measured 2026-12-17: each mode took with the tables in force,
+        and the tables, the switch and the latch all stayed."""
+        m = self.machine(regs={0x07C5: 0x60})
+        apply(engine(), {"native_mode": "beast", **self.MINE})
+        m.ec_writes.clear()
+        # The curves go on again after a mode, as every group's values do:
+        # no table byte (none changed), no latch (it's held), only the
+        # switch and the re-read edge.
+        self.assertEqual(apply(engine(), {"native_mode": "office", **self.MINE}),
+                         [("native_mode", True), ("fan_curve_cpu", True),
+                          ("fan_curve_gpu", True)])
+        self.assertEqual(m.ec_writes, [(MODE, VALUE["office"]), (0x07C5, 0xC0),
+                                       (0x07C6, 0x00), (0x07C6, 0x04)])
+        state = engine().read_state()
+        self.assertEqual(state["native_mode"], "office")
+        self.assertEqual(state["fan_curve_cpu"], self.CURVE)
 
 
 if __name__ == "__main__":

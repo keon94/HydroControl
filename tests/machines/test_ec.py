@@ -65,3 +65,71 @@ class ReplyTruncationTest(unittest.TestCase):
 
         with mock.patch("builtins.open", fake_open):
             self.assertEqual(ec.read(0x0F0D), 0x3E)
+
+class _Memory(ec_mod.Transport):
+    """EC RAM as a dict: what was written reads back."""
+
+    def __init__(self, writable):
+        super().__init__(writable=writable)
+        self.ram, self.writes = {}, []
+
+    def read(self, addr: int) -> int:
+        return self.ram.get(addr, 0)
+
+    def write(self, addr: int, value: int) -> None:
+        if not self.may_write(addr):
+            raise ec_mod.ECWriteRejected(self.refusal(addr))
+        self.ram[addr] = value
+        self.writes.append((addr, value))
+
+
+class WriteTableTest(unittest.TestCase):
+    REGS = {"t": {"addr": 0x0F00, "length": 4, "access": "rw"},
+            "ro": {"addr": 0x0F10, "length": 4, "access": "ro"},
+            "b": {"addr": 0x07C5, "access": "rw"}}
+
+    def setUp(self):
+        p = mock.patch.object(ec_mod.time, "sleep")
+        p.start()
+        self.addCleanup(p.stop)
+        self.mem = _Memory(frozenset())
+        self.ec = ec_mod.EC({}, self.REGS, self.mem)
+
+    def test_writes_each_byte_that_differs_and_reads_back(self):
+        self.mem.ram[0x0F01] = 7
+        self.ec.write_table("t", bytes([1, 7, 3, 4]))
+        self.assertEqual(self.ec.read("t"), bytes([1, 7, 3, 4]))
+        self.assertEqual(self.mem.writes, [(0x0F00, 1), (0x0F02, 3), (0x0F03, 4)])
+
+    def test_a_wrong_length_writes_nothing(self):
+        with self.assertRaises(ec_mod.ECWriteRejected):
+            self.ec.write_table("t", bytes(3))
+        self.assertEqual(self.mem.writes, [])
+
+    def test_only_a_writable_table(self):
+        for name in ("ro", "b"):
+            with self.subTest(name=name), self.assertRaises(ec_mod.ECWriteRejected):
+                self.ec.write_table(name, bytes(4))
+        with self.assertRaises(ec_mod.ECWriteRejected):
+            self.ec.write("t", 1)                # a table is never one byte
+
+    def test_a_mask_confirms_only_its_bits(self):
+        """0x07C5 on the G2: written 0xC0, the EC sets bit 5 itself."""
+        class Sets5(_Memory):
+            def read(self, addr):
+                return super().read(addr) | (0x20 if addr == 0x07C5 else 0)
+        mem = Sets5(frozenset())
+        e = ec_mod.EC({}, self.REGS, mem)
+        with self.assertRaises(ec_mod.ECWriteRejected):
+            e.write("b", 0xC0)
+        e.write("b", 0xC0, mask=0xC0)
+        self.assertEqual(e.read("b"), 0xE0)
+
+    def test_a_byte_that_wont_stick_is_refused(self):
+        class Stuck(_Memory):
+            def write(self, addr, value):
+                super().write(addr, 0 if addr == 0x0F02 else value)
+        e = ec_mod.EC({}, self.REGS, Stuck(frozenset()))
+        with self.assertRaises(ec_mod.ECWriteRejected) as cm:
+            e.write_table("t", bytes([1, 2, 3, 4]))
+        self.assertIn("0x0F02", str(cm.exception))

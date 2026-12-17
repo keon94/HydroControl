@@ -39,10 +39,9 @@ class Modes(G2Test):
 
     def test_capabilities(self):
         g = self.g2()
-        for cap in ("modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power"):
+        for cap in ("modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power",
+                    "fan_curve"):
             self.assertEqual(g.source(cap), "config", cap)
-        # Fan curves stay off: under the tables the GPU fan stopped.
-        self.assertFalse(g.supports("fan_curve"))
         self.assertFalse(g.supports("power_limits"))
 
     def test_the_modes_in_button_order(self):
@@ -273,12 +272,12 @@ class GpuPower(G2Test):
         g.release_gpu_power()
         self.assertEqual(self.m.ec_writes, [])
 
-    def test_a_mode_that_wont_follow_names_the_latch(self):
-        g = self.g2(follows=False, regs={LATCH: 0x40})
+    def test_a_mode_that_wont_follow_names_the_register(self):
+        g = self.g2(follows=False)
         g.FOLLOW_S = 0.2
         with self.assertRaises(MachineError) as cm:
             g.apply_mode("office")
-        self.assertIn("0x0727", str(cm.exception))
+        self.assertIn("0x07E8", str(cm.exception))
 
 
 class CpuPower(G2Test):

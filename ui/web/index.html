@@ -911,13 +911,10 @@ function renderBanners(){
     h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: EC controls are read-only.</b>
       Power limits, fan curves and performance modes are shown but not written until each is
       verified on this model.${md.why?`<div class="drift">${esc(md.why)}</div>`:''}</div></div>`;
-  }else if(md&&Array.isArray(md.ec_writes)&&!S.status.offline){
-    // Partly unlocked (e.g. its own performance modes only). Presets and
-    // the controls below them are still shown, and still not written.
-    h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: only the machine's own modes are written.</b>
-      Presets, power limits, fan curves and fan boost are shown but not written until each is
-      verified on this model.</div></div>`;
   }
+  // Partly unlocked needs no banner: a control the machine doesn't write
+  // says so where it is (the fan page: "the fans follow the machine's own
+  // curves").
   const dk=Object.keys(S.drift||{});
   if(dk.length){
     h+=`<div class="banner warn"><div style="flex:1">

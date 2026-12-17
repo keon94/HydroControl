@@ -30,7 +30,8 @@ real /sys/kernel/ryzen_smu_drv.
 
 The firmware model is the measured one (2026-12-15, EC 1.50, BIOS
 N.1.39ELU10): writing 0x0751 makes the firmware update its mode record at
-0x07E8, unless `follows` is False.
+0x07E8, unless `follows` is False; with the split fan tables switched on
+(0x07C5 bit 7) the EC sets 0x07C5 bit 5 again itself (2026-12-16).
 """
 
 from __future__ import annotations
@@ -215,6 +216,8 @@ class FakeMachine:
             self.regs[addr] = value
             if addr == 0x0751 and self.follows and value in MODE_RECORD:
                 self.regs[0x07E8] = MODE_RECORD[value]
+            if addr == 0x07C5 and value & 0x80:
+                self.regs[addr] = value | 0x20
             return "0x0"
         return "Error: AE_NOT_FOUND"
 

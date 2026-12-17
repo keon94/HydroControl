@@ -190,12 +190,13 @@ class UIExposesNativeModesTest(unittest.TestCase):
         for cap in ("custom_profile", "tcc_offset"):
             self.assertIn(f"hasCap('{cap}')", self.src)
 
-    def test_a_partly_writable_model_still_gets_a_banner(self):
-        """The read-only banner keyed on ec_writes === 'none'. Unlocking
-        the G2's mode register made that a list, and the banner vanished
-        while presets, power limits and fan curves stayed read-only."""
-        i = self.src.index("md.ec_writes==='none'")
-        self.assertIn("Array.isArray(md.ec_writes)", self.src[i - 400:i + 1200])
+    def test_a_partly_writable_model_gets_no_blanket_banner(self):
+        """A banner once said only the G2's modes were written, after its
+        power, boost and fan curves were too. A control the machine
+        doesn't write says so where it is; the read-only one stays."""
+        self.assertIn("md.ec_writes==='none'", self.src)
+        self.assertNotIn("Array.isArray(md.ec_writes)", self.src)
+        self.assertNotIn("only the machine's own modes are written", self.src)
 
     def test_the_stale_claim_about_the_ec_is_gone(self):
         """The card used to say the EC has no performance modes of its own.

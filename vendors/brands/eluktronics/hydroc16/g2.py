@@ -38,6 +38,18 @@ latch last, put 175 W back. Taking it holds the GPU to base + offset,
 below the firmware's own 175 W (which includes Dynamic Boost), so the
 offset tops out at gpu_ctgp_max (55, i.e. 150 W).
 
+FAN CURVES
+
+The EC's split CPU and GPU tables, measured 2026-12-16: with gpu_latch bit 6
+set, both fans followed two tables in turn; without it the GPU fan stopped.
+FanTables (vendors/chassis/uniwill/fantables.py) writes them. The latch is
+shared with the GPU's power, so neither release clears it while the other
+holds it.
+
+Modes with them in force, measured 2026-12-17 (tmp/g2-fancurve-mode.json):
+each of the three took within 0.01 s, and the tables, the split, the
+custom bit and the latch all stayed; the fans stayed on the table.
+
 CPU POWER
 
 The CPU's limits are the SMU's, sent through ryzen_smu (measured
@@ -61,18 +73,23 @@ written: the G2's BIOS menu can't set it, so the BIOS couldn't undo it.
 from __future__ import annotations
 
 from vendors.chassis.uniwill import ec
+from vendors.chassis.uniwill.fantables import Curves, FanTableError, FanTables
+from vendors.chassis.uniwill.models import FanTableConfig
 from vendors.compat import override
 from vendors.generic import ryzen_smu, uefi
 from vendors.generic.models import Variable, VariableByte
-from vendors.models import CpuPower, GpuMode, GpuModes, GpuPower, Mode, PowerLimit
+from vendors.models import (CpuPower, FanCurves, FanPoint, GpuMode, GpuModes, GpuPower,
+                            Mode, PowerLimit)
 from vendors.protocols import MachineError, MachineProtocol, variant
 
 _EC_ERRORS = (ec.ECUnavailable, ec.ECWriteRejected)
+_FAN_ERRORS = (*_EC_ERRORS, FanTableError)
 
 
 @variant("eluktronics/hydroc-16/g2")
 class G2(MachineProtocol):
-    CAPABILITIES = frozenset({"modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power"})
+    CAPABILITIES = frozenset({"modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power",
+                              "fan_curve"})
 
     FOLLOW_S = 2.0                   # the firmware took 0.5 s; allow four times that
 
@@ -83,6 +100,7 @@ class G2(MachineProtocol):
         self.ec = ec.EC(data.chassis, data.data["registers"], transport)
         self.uefi = variables or uefi.Variables()
         self.smu = smu or ryzen_smu.Smu()
+        self.fans = FanTables(self.ec, FanTableConfig.from_data(data.data["fan_curve"]))
 
     # -- modes ---------------------------------------------------------------
 
@@ -116,16 +134,10 @@ class G2(MachineProtocol):
         got = self.ec.wait_for("mode_record", mask, value & mask, self.FOLLOW_S)
         if got is not None:
             reg = self.ec.registers["mode_record"]["addr"]
-            latch = ""
-            if self.ec.read("gpu_latch") & self.ec.mask("gpu_latch", "take_gpu_power"):
-                # Modes were measured with it clear; with it set, untested.
-                latch = (". The GPU power is taken (0x0727 bit 6), which modes "
-                         "haven't been measured with: hand it back to the "
-                         "system and try again")
             raise MachineError(
                 f"wrote 0x{value:02X} ({spec['label']}) but the firmware did "
                 f"not take it: 0x{reg:04X} still reads 0x{got:02X} after "
-                f"{self.FOLLOW_S:.0f} s{latch}")
+                f"{self.FOLLOW_S:.0f} s")
 
     # -- fan boost -------------------------------------------------------------
 
@@ -143,6 +155,35 @@ class G2(MachineProtocol):
             self.ec.write("mode", raw | bit if on else raw & ~bit)
         except _EC_ERRORS as e:
             raise MachineError(f"fan boost: {e}") from e
+
+    # -- fan curves --------------------------------------------------------------
+
+    @override
+    def fan_curves(self) -> FanCurves:
+        return self.fans.spec()
+
+    @override
+    def current_fan_curves(self) -> dict[str, tuple[FanPoint, ...]] | None:
+        return self.fans.current()
+
+    @override
+    def set_fan_curves(self, curves: Curves) -> None:
+        if not self.ec.field("ap_oem", "manual_control"):
+            raise MachineError("the EC isn't under manual control (uniwill-laptop "
+                               "sets it as it loads), so it would ignore the "
+                               "tables; nothing was written")
+        try:
+            self.fans.put(curves)
+        except _FAN_ERRORS as e:
+            raise MachineError(f"fan curves: {e}. Hand the fans back to the "
+                               f"system to clear what was written") from e
+
+    @override
+    def release_fan_curves(self) -> None:
+        try:
+            self.fans.release(keep_latch=self._gpu_taken())
+        except _FAN_ERRORS as e:
+            raise MachineError(f"fan curves: {e}. A power cycle clears it") from e
 
     # -- GPU power ---------------------------------------------------------------
 
@@ -202,7 +243,8 @@ class G2(MachineProtocol):
                 if self.ec.read(name):
                     self.ec.write(name, 0)
             latch = self.ec.read("gpu_latch")
-            if latch & bit:
+            # The fan tables need it too: without it the GPU fan stopped.
+            if latch & bit and not self.fans.in_force():
                 self.ec.write("gpu_latch", latch & ~bit)
         except _EC_ERRORS as e:
             raise MachineError(f"GPU power: {e}. A power cycle clears it") from e

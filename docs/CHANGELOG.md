@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### The G2's CPU and GPU fan curves
+
+- **Fans → Custom now works on the G2.** The CPU and GPU fans each follow
+  their own curve, 3–11 points of 25–100 %, edited on the Fans page. Two
+  curves come with it, **Quiet** and **Cool**, and you can save your own.
+  **System** hands both fans back to the firmware.
+- This was measured on the machine with a reversible write test first
+  (2026-12-16). The fans followed two tables in turn and went back to the
+  firmware when the test released them.
+- The EC needs 0x0727 bit 6, the latch the GPU's power uses, to keep the GPU
+  fan on its table; without it the GPU fan stopped. The fans and the GPU's
+  power now share the latch: handing either back leaves it set while the
+  other holds it.
+- The fans follow the EC's own temperatures, which read a few degrees above
+  the ones shown (the GPU's by about 7 °C). The Fans page says so.
+- Putting a curve in force takes a few seconds: every byte of the tables is
+  read back after it's written.
+- **Modes work with the fan curves in force** (measured 2026-12-17). Each
+  of the three took at once, and the curves, the switch and the latch all
+  stayed; the fans never left their curve. After a mode the app only
+  pulses the EC's re-read edge, writing no table byte.
+- The banner saying only the G2's modes are written is gone. Its power
+  limits, fan boost and fan curves are written too.
+
 ### Root runs a root-owned copy, in /opt
 
 - **`make install` deploys first.** The checkout's tracked files are copied

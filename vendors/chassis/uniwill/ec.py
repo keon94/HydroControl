@@ -208,8 +208,10 @@ class Transport:
         if raw.startswith("Error"):
             raise ECUnavailable(f"write 0x{addr:04X}: {raw}")
 
-    def write_verify(self, addr: int, value: int, retries: int = 2) -> None:
-        """Write, then confirm by reading back.
+    def write_verify(self, addr: int, value: int, retries: int = 2,
+                     mask: int = 0xFF) -> None:
+        """Write, then confirm by reading back the bits of `mask` (all of
+        them unless the EC is known to change some itself).
 
         Necessary because ECRW returns success for writes the EC ignores.
         """
@@ -220,7 +222,7 @@ class Transport:
                 self.write(addr, value)
                 time.sleep(0.05)
                 got = self.read(addr)
-                if got == value:
+                if got & mask == value & mask:
                     return
             raise ECWriteRejected(
                 f"0x{addr:04X}: wrote 0x{value:02X}, reads back 0x{got:02X}")
@@ -285,16 +287,30 @@ class EC:
             raise KeyError(f"register {name!r} has no field {field!r}")
         return (self.read(name) >> spec["bit"]) & ((1 << spec.get("width", 1)) - 1)
 
-    def write(self, name: str, value: int) -> None:
-        """One byte, confirmed by reading it back."""
+    def write(self, name: str, value: int, *, mask: int = 0xFF) -> None:
+        """One byte, confirmed by reading back the bits of `mask`."""
         reg = self._reg(name)
         if reg["access"] != "rw":
             raise ECWriteRejected(f"{name}: not written -- the data marks it "
                                   f"read-only (access: {reg['access']})")
         if "length" in reg or "width" in reg:
-            raise ECWriteRejected(f"{name}: not written -- only single-byte "
-                                  f"registers are written so far")
-        self.transport.write_verify(reg["addr"], value)
+            raise ECWriteRejected(f"{name}: not written -- a table takes "
+                                  f"write_table(), and wider values aren't written")
+        self.transport.write_verify(reg["addr"], value, mask=mask)
+
+    def write_table(self, name: str, data: bytes) -> None:
+        """A table (`length`), every byte confirmed by reading it back.
+        Only bytes that differ are written; the length must be the table's."""
+        reg = self._reg(name)
+        if reg["access"] != "rw" or "length" not in reg:
+            raise ECWriteRejected(f"{name}: not written -- not a writable table")
+        if len(data) != reg["length"]:
+            raise ECWriteRejected(f"{name}: {len(data)} bytes for a table of "
+                                  f"{reg['length']}; nothing was written")
+        with Transport._lock:
+            for i, v in enumerate(data):
+                if self.transport.read(reg["addr"] + i) != v:
+                    self.transport.write_verify(reg["addr"] + i, v)
 
     def wait_for(self, name: str, mask: int, want: int, timeout_s: float,
                  poll_s: float = 0.1) -> int | None:

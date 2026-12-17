@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
 """The records the Uniwill chassis package passes around: a machine file in
-patches/brands/ as parsed, and the driver's hwmon sensors."""
+patches/brands/ as parsed, the driver's hwmon sensors, and the fan tables."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+
+from vendors.models import FanPoint
 
 
 @dataclass(frozen=True)
@@ -37,3 +40,43 @@ class Sensor:
     @property
     def path(self) -> str:
         return self.file or f"{self.stem}_input"
+
+
+@dataclass(frozen=True)
+class FanTable:
+    """One fan's table as the EC stores it, each part its own register."""
+    up: bytes                        # °C each point starts at; 0xFF unused
+    down: bytes                      # °C it falls back below
+    duty: bytes                      # of FanTableConfig.duty_full
+
+    def parts(self) -> dict[str, bytes]:
+        return {"up": self.up, "down": self.down, "duty": self.duty}
+
+
+@dataclass(frozen=True)
+class FanTableConfig:
+    """A variant's `fan_curve:` block (config/schema/chassis/uniwill.yaml)."""
+    fans: tuple[str, ...]
+    latch_register: str
+    latch_field: str
+    duty_full: int
+    settle_s: float
+    min_points: int
+    max_points: int
+    min_duty: int
+    max_temp_c: int
+    note: str
+    presets: Mapping[str, Mapping[str, tuple[FanPoint, ...]]]
+
+    @classmethod
+    def from_data(cls, d: Mapping) -> FanTableConfig:
+        return cls(
+            fans=tuple(d["fans"]),
+            latch_register=d["latch"]["register"], latch_field=d["latch"]["field"],
+            duty_full=d["duty_full"], settle_s=d["settle_ms"] / 1000,
+            min_points=d["min_points"], max_points=d["max_points"],
+            min_duty=d["min_duty"], max_temp_c=d["max_temp_c"],
+            note=d.get("note", "").strip(),
+            presets={name: {fan: tuple(FanPoint(*p) for p in pts)
+                            for fan, pts in by_fan.items()}
+                     for name, by_fan in d["presets"].items()})

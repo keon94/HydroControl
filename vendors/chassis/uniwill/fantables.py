@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: MIT
+"""The EC's split CPU and GPU fan tables, with the user's curves in them.
+
+Measured on the HYDROC-16 G2, 2026-12-16 (EC 1.50), in the order the
+vendor's Windows tool uses (facts from UCU's documentation of the chassis,
+no code):
+
+  1. the latch bit (config: fan_curve.latch) set -- without it the EC took
+     the tables for the CPU fan only, and the GPU fan stopped;
+  2. the CPU table, a pause, the GPU table, a pause;
+  3. fan_universal: split set, whisper bits 6:5 written 0b10 (the EC sets
+     bit 5 again itself);
+  4. fan_enable: select and custom cleared, a pause, custom set, a pause --
+     the EC reads the tables on that edge. A changed table takes steps 2
+     and 4 again.
+
+Release is the same backwards: fan_enable and fan_universal as found, the
+tables zeroed as found, then the latch, unless something else holds it.
+The firmware had its fans back within a second.
+
+A table is 16 points of up °C, down °C and duty (duty_full = 100 %); the
+points after a curve are marked unused (0xFF) at full duty.
+
+The registers are the variant's, by name: fan_<fan>_up, fan_<fan>_down,
+fan_<fan>_duty, fan_universal, fan_enable and the latch's.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping
+
+from vendors.chassis.uniwill.ec import EC
+from vendors.chassis.uniwill.models import FanTable, FanTableConfig
+from vendors.models import FanCurves, FanPoint
+
+UNUSED = 0xFF                       # the vendor's own end-of-table marker
+
+Curves = Mapping[str, tuple[FanPoint, ...]]
+
+
+class FanTableError(RuntimeError):
+    """A curve the tables can't take, or a write the EC didn't."""
+
+
+class FanTables:
+    """Puts curves in the EC's fan tables and gives the fans back."""
+
+    def __init__(self, ec: EC, config: FanTableConfig, *,
+                 sleep: Callable[[float], None] | None = None):
+        self.ec = ec
+        self.config = config
+        self._sleep = sleep or time.sleep
+
+    # -- what they take --------------------------------------------------------
+
+    def spec(self) -> FanCurves:
+        """The curves' limits and the presets, from config."""
+        c = self.config
+        return FanCurves(fans=c.fans, min_points=c.min_points, max_points=c.max_points,
+                         min_duty=c.min_duty, max_temp_c=c.max_temp_c,
+                         presets=c.presets, note=c.note)
+
+    # -- what's in force -------------------------------------------------------
+
+    def latched(self) -> bool:
+        """Whether the latch bit is set, whoever set it."""
+        c = self.config
+        return bool(self.ec.read(c.latch_register)
+                    & self.ec.mask(c.latch_register, c.latch_field))
+
+    def in_force(self) -> bool:
+        """Whether the EC is following the tables: both switches on."""
+        split = self.ec.read("fan_universal") & self.ec.mask("fan_universal", "split")
+        custom = self.ec.read("fan_enable") & self.ec.mask("fan_enable", "custom")
+        return bool(split and custom)
+
+    def current(self) -> dict[str, tuple[FanPoint, ...]] | None:
+        """The curves in the tables, or None while the firmware's run."""
+        if not (self.in_force() and self.latched()):
+            return None
+        return {fan: self._decode(fan) for fan in self.config.fans}
+
+    # -- writing ---------------------------------------------------------------
+
+    def put(self, curves: Curves) -> None:
+        """Put `curves` (one per fan) in force, in the measured order."""
+        tables = {fan: self._encode(fan, curves) for fan in self.config.fans}
+        self._take_latch()
+        for fan, table in tables.items():
+            self._write(fan, table)
+            self._pause()
+        self._switch_on()
+
+    def release(self, *, keep_latch: bool) -> None:
+        """Give the fans back to the firmware. `keep_latch`: something else
+        (the GPU's power) still needs the latch bit."""
+        off = self.ec.mask("fan_enable", "select", "custom")
+        self.ec.write("fan_enable", self.ec.read("fan_enable") & ~off)
+        self._pause()
+        split = self.ec.mask("fan_universal", "split")
+        self.ec.write("fan_universal", self.ec.read("fan_universal") & ~split)
+        self._pause()
+        for fan in self.config.fans:
+            n = self._length(fan)
+            self._write(fan, FanTable(bytes(n), bytes(n), bytes(n)))
+        if not keep_latch and self.latched():
+            reg = self.config.latch_register
+            bit = self.ec.mask(reg, self.config.latch_field)
+            self.ec.write(reg, self.ec.read(reg) & ~bit)
+
+    # -- the steps -------------------------------------------------------------
+
+    def _pause(self) -> None:
+        self._sleep(self.config.settle_s)
+
+    def _length(self, fan: str) -> int:
+        return self.ec.registers[f"fan_{fan}_up"]["length"]
+
+    def _write(self, fan: str, table: FanTable) -> None:
+        for part, data in table.parts().items():
+            self.ec.write_table(f"fan_{fan}_{part}", data)
+
+    def _take_latch(self) -> None:
+        if not self.latched():
+            reg = self.config.latch_register
+            bit = self.ec.mask(reg, self.config.latch_field)
+            self.ec.write(reg, self.ec.read(reg) | bit)
+
+    def _switch_on(self) -> None:
+        """fan_universal to split with whisper 0b10, then the custom edge."""
+        hi, lo = (self.ec.mask("fan_universal", f) for f in ("whisper_hi", "whisper_lo"))
+        split = self.ec.mask("fan_universal", "split")
+        v = (self.ec.read("fan_universal") | split | hi) & ~lo
+        self.ec.write("fan_universal", v, mask=split | hi)
+        self._pause()
+        off = self.ec.mask("fan_enable", "select", "custom")
+        cleared = self.ec.read("fan_enable") & ~off
+        self.ec.write("fan_enable", cleared)
+        self._pause()
+        self.ec.write("fan_enable", cleared | self.ec.mask("fan_enable", "custom"))
+        self._pause()
+
+    # -- the bytes -------------------------------------------------------------
+
+    def _check(self, fan: str, pts: tuple[FanPoint, ...] | None) -> tuple[FanPoint, ...]:
+        """The limits checked here too: the engine checks first, but
+        nothing reaches the EC unchecked."""
+        c = self.config
+        if not pts or not c.min_points <= len(pts) <= c.max_points:
+            raise FanTableError(f"{fan}: {len(pts or ())} points; the tables take "
+                                f"{c.min_points}-{c.max_points}")
+        for i, p in enumerate(pts):
+            if not c.min_duty <= p.duty <= 100 or not 0 <= p.up_c <= c.max_temp_c:
+                raise FanTableError(f"{fan}[{i}]: {p.duty} % from {p.up_c} °C is "
+                                    f"outside {c.min_duty}-100 %, 0-{c.max_temp_c} °C")
+        return pts
+
+    def _encode(self, fan: str, curves: Curves) -> FanTable:
+        """One fan's curve as its table, padded with unused points at full duty."""
+        pts = self._check(fan, curves.get(fan))
+        full = self.config.duty_full
+        pad = self._length(fan) - len(pts)
+        return FanTable(up=bytes([p.up_c for p in pts] + [UNUSED] * pad),
+                        down=bytes([p.down_c for p in pts] + [UNUSED] * pad),
+                        duty=bytes([round(p.duty * full / 100) for p in pts] + [full] * pad))
+
+    def _decode(self, fan: str) -> tuple[FanPoint, ...]:
+        """One fan's table back as points, up to the first unused one."""
+        up, down, duty = (self.ec.read(f"fan_{fan}_{part}") for part in ("up", "down", "duty"))
+        full = self.config.duty_full
+        out = []
+        for u, dn, du in zip(up, down, duty):
+            if u == UNUSED:
+                break
+            out.append(FanPoint(u, dn, round(du * 100 / full)))
+        return tuple(out)

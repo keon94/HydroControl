@@ -347,6 +347,10 @@ variants:
           0x60 as found. Bit 7 picks the split CPU and GPU tables; bits 6:5
           must be 0b10 to write. Written 0xC0, it read back 0xE0 while the
           tables were in force, and the fans followed them.
+        fields:
+          split: { bit: 7, description: "The CPU and GPU tables, each its own fan's." }
+          whisper_hi: { bit: 6, description: "Set to write the tables." }
+          whisper_lo: { bit: 5, description: "Cleared to write the tables; the EC sets it again itself." }
       fan_enable:
         addr: 0x07C6
         access: rw
@@ -354,6 +358,9 @@ variants:
           0x00 as found. Bits 2:0 cleared, then bit 2 set, after the
           tables: the EC reads them on that edge. A changed table takes
           the same edge again.
+        fields:
+          select: { bit: 0, width: 2, description: "Cleared with custom before the edge, and on release." }
+          custom: { bit: 2, description: "Set after the tables: the EC reads them." }
       fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
       fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
       fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
@@ -412,6 +419,35 @@ variants:
         icon: "🍃"
         description: The machine's own quiet mode. 45 W sustained, green LED.
     mode_cycle: [beast, balanced, office]   # the firmware's own order
+
+    # The fan tables, as the class writes them (registers above; the
+    # sequence is the one measured, in g2.py and chassis/uniwill/fantables.py).
+    # Every mode takes with them in force, and keeps them (measured
+    # 2026-12-17, tmp/g2-fancurve-mode.json).
+    fan_curve:
+      fans: [cpu, gpu]
+      latch: { register: gpu_latch, field: take_gpu_power }
+      duty_full: 200                  # what 100 % is in a duty table
+      settle_ms: 150                  # between the steps, as measured
+      min_points: 3
+      max_points: 11                  # the measured tables: 11 points, then 0xFF
+      min_duty: 25                    # every point: a stopped fan under these tables isn't measured
+      max_temp_c: 100
+      note: >
+        The fans follow the EC's own temperatures, which read a few degrees
+        above the sensors shown here (the GPU's by about 7 °C), and hold a
+        step until the temperature falls below where that step falls back.
+      # The two tables the EC was measured following (2026-12-16), from
+      # 0 °C at their first step's duty, so neither fan ever stops.
+      presets:
+        quiet:
+          cpu: &quiet [[ 0,  0, 30], [31, 29, 30], [39, 37, 30], [47, 45, 35], [55, 53, 35],
+                       [63, 61, 40], [71, 69, 50], [79, 77, 60], [87, 85, 80], [95, 93, 100]]
+          gpu: *quiet
+        cool:
+          cpu: &cool [[ 0,  0, 40], [31, 29, 40], [39, 37, 45], [47, 45, 50], [55, 53, 55],
+                      [63, 61, 60], [71, 69, 70], [79, 77, 80], [87, 85, 90], [95, 93, 100]]
+          gpu: *cool
 
     gpu_power:
       control: 0x05                     # general | cTGP, no Dynamic Boost

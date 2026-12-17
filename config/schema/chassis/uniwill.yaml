@@ -322,6 +322,74 @@ $defs:
                     vendor. Used where bus presence can't tell modes apart.
                   enum: [amd, intel, nvidia]
 
+      fan_curve:
+        description: >
+          The user's fan curves, written into the EC's split CPU and GPU
+          tables (vendors/chassis/uniwill/fantables.py). The tables are
+          registers fan_<fan>_up, fan_<fan>_down and fan_<fan>_duty;
+          fan_universal and fan_enable switch them in.
+        type: object
+        additionalProperties: false
+        required: [fans, latch, duty_full, settle_ms, min_points, max_points,
+                   min_duty, max_temp_c, presets]
+        properties:
+          fans:
+            description: The fans, each with its own table.
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: { description: "A fan: cpu or gpu.", enum: [cpu, gpu] }
+          latch:
+            description: The register bit the EC takes the tables only with.
+            type: object
+            additionalProperties: false
+            required: [register, field]
+            properties:
+              register: { description: "Its register's name.", type: string }
+              field: { description: "The field in it.", type: string }
+          duty_full:
+            description: What 100 % is in a duty table.
+            $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+          settle_ms:
+            description: The pause between the steps of a write, as measured.
+            type: integer
+            minimum: 0
+            maximum: 1000
+          min_points: { description: "Fewest points a curve has.", type: integer, minimum: 2 }
+          max_points:
+            description: Most points a curve has; the rest of the table is marked unused.
+            type: integer
+            minimum: 2
+            maximum: 16
+          min_duty:
+            description: The lowest duty any point may have, percent.
+            type: integer
+            minimum: 1
+            maximum: 100
+          max_temp_c: { description: "The hottest a point may start at.", type: integer, minimum: 50, maximum: 105 }
+          note:
+            description: What people should know about it, shown in the UI.
+            type: string
+          presets:
+            description: Named curves to start from, by fan; each [up °C, down °C, duty %].
+            type: object
+            minProperties: 1
+            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+            additionalProperties:
+              description: One preset, a curve by fan.
+              type: object
+              additionalProperties:
+                description: One fan's curve.
+                type: array
+                minItems: 2
+                maxItems: 16
+                items:
+                  description: One point, [up °C, down °C, duty %].
+                  type: array
+                  minItems: 3
+                  maxItems: 3
+                  items: { description: "A byte.", type: integer, minimum: 0, maximum: 255 }
+
       gpu_power:
         description: >
           The discrete GPU's configurable power (cTGP), set through the EC

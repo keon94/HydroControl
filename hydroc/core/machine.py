@@ -184,6 +184,11 @@ def summary() -> dict:
     return out
 
 
+# The capabilities that write the machine's controls, as the model block
+# lists them.
+_CONTROLS = ("modes", "fan_boost", "fan_curve", "cpu_power", "gpu_power")
+
+
 def legacy_summary() -> dict:
     """The `model` block the UI reads until step 6 replaces its banners:
     name, why, the engine features that are on, and whether the machine
@@ -195,7 +200,8 @@ def legacy_summary() -> dict:
                 "ec_writes": "none", "why": d.why}
     features = [f for f, cap in (("native_mode", "modes"), ("gpu_mode", "gpu_mode"))
                 if m.supports(cap)]
-    # The UI only asks whether this is "none" or a list: the machine's own
-    # modes are the one EC write a machine makes today.
+    # The UI only asks whether this is "none" or a list; a control the
+    # machine doesn't write says so on its own page.
+    writes = [cap for cap in _CONTROLS if m.supports(cap)]
     return {"key": m.KEY.rsplit("/", 1)[-1], "name": d.name, "features": features,
-            "ec_writes": ["modes"] if m.supports("modes") else "none", "why": ""}
+            "ec_writes": writes or "none", "why": ""}

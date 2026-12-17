@@ -686,10 +686,12 @@ Not built now; the design leaves room for them.
   - The engine, its tests and the UI handle all four.
   - The last three are groups the user takes from the firmware one at a
     time. Each has a `release_*` method that hands it back.
-  - The G2 has `fan_boost`, `cpu_power` and `gpu_power` (measured
-    2026-12-16). `fan_curve` waits for its class: the tables are followed only
-    with 0x0727 bit 6 set; without it the GPU fan stopped (measured 2026-12-16,
-    in config/).
+  - The G2 has all four (measured 2026-12-16). Its fan curves are the EC's
+    split CPU and GPU tables, written by `vendors/chassis/uniwill/fantables.py`
+    from the variant's `fan_curve:` block. They're followed only with 0x0727
+    bit 6 set; without it the GPU fan stopped. That latch is shared with the
+    GPU's power, and neither group's release clears it while the other holds
+    it.
 - **Not everything is the laptop.** The LPP dock speaks Bluetooth LE, runs in
   its own thread in the server (`hydroc/lpp/service.py`) and needs `bleak`, which most machines
   don't have. Its frames are `vendors/brands/eluktronics/lpp.py` and its
@@ -770,8 +772,8 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
      it. `tests/machines/test_config.py` still checks the G1's YAML against
      them.
    - The fan-table validator is the EC's table format, so it went to
-     `vendors/chassis/uniwill/fancurve.py`. No machine has `fan_curve`, so
-     `/api/fan` reports it unsupported.
+     `vendors/chassis/uniwill/fancurve.py`. (The G2's tables, which came
+     later, are `fantables.py` beside it.)
    - `presets.py` reads a variant's `defaults.presets`, and offers them only
      on a machine with `power_limits`, which none has. `modes.py` asks the
      machine's class.
