@@ -105,6 +105,12 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("${onPowerCard()}", sys_[:sys_.index("\n}\n")])
         self.assertNotIn("${onPowerCard()}", batt[:batt.index("\n}\n")])
 
+    def test_the_dock_page_stays_while_it_is_disconnected(self):
+        # Listed whenever the dock's link runs; its controls dim, not vanish.
+        self.assertIn("NAV.filter(n=>!n.optional||S.lpp.running)", self.src)
+        lpp = self.src[self.src.index("function vLpp(){"):]
+        self.assertIn("inert", lpp[:lpp.index("\n}\n")])
+
     def test_air_and_water_settings_can_be_viewed(self):
         self.assertIn('id="coolseg"', self.src)
         self.assertIn("variants", self.src)

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The cooling dock can be disconnected
+
+- **Disconnect** on the Cooling dock page lets the dock go: out of fill
+  mode, a pump a curve stopped started again, then the Bluetooth link
+  dropped. The machine is then on air, and the presets and fan profiles
+  follow as when the dock is unplugged.
+- It stays disconnected, across a restart of the service too, until
+  **Connect** (Reconnect before) is pressed.
+- The page's connect and disconnect messages now show; they had nowhere to go.
+- The Cooling dock page stays in the side bar while the dock is
+  disconnected: its fan, pump and fill controls are greyed out until a
+  connect succeeds. It used to disappear, taking Connect with it.
+
 ### The keyboard has Static and Off
 
 - **Static**: one colour on every key, any colour (the effects keep to the

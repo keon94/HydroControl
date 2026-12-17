@@ -212,6 +212,15 @@ class PumpOffTest(Base):
         self.go(d.pump_on_if_off("stopping"))
         self.assertEqual(d.sent, ["pump medium"])
 
+    def test_disconnecting_starts_a_stopped_pump(self):
+        d = self.link({"pump_curve": self.CURVE})
+        d.client = mock.AsyncMock()
+        self.go(d.reapply())
+        d.sent.clear()
+        self.go(d.disconnect())
+        self.assertEqual(d.sent, ["pump medium"])
+        self.assertFalse(d.connected)
+
     def test_a_running_pump_is_left_alone(self):
         d = self.link({"pump_curve": self.CURVE})
         self.temps.gpu = 55.0
@@ -515,6 +524,58 @@ class DockServiceTest(Base):
         self.assertFalse(svc.linked)
         self.assertEqual(stopped, ["stopping"])      # the pump isn't left off
         self.assertFalse(svc.call({"op": "status"})["running"])
+
+
+class HoldTest(Base):
+    """Disconnect lets the dock go until the user connects it again."""
+
+    def held_link(self, saved=None):
+        d = self.link(saved)
+        d.client = mock.AsyncMock()
+        d.connects = 0
+
+        async def connect():
+            d.connects += 1
+            d.connected = d.can_connect
+            return d.connected
+        d.connect = connect
+        d.can_connect = True
+        return d
+
+    def test_disconnect_drops_the_link_and_saves_the_hold(self):
+        d = self.held_link()
+        out = self.go(daemon.dispatch(d, {"op": "disconnect"}))
+        self.assertTrue(out["ok"])
+        self.assertTrue(out["held"])
+        self.assertFalse(out["present"])
+        d.client.disconnect.assert_awaited_once()
+        with open(self.state) as fh:
+            self.assertTrue(json.load(fh)["held"])
+        self.assertTrue(daemon.DockLink(StubDock()).held)      # across a restart
+
+    def test_the_keepalive_waits_while_held_and_connect_lifts_it(self):
+        d = self.held_link()
+        self.go(d.disconnect())
+
+        async def run():
+            task = asyncio.create_task(daemon.keepalive(d))
+            for _ in range(5):
+                await asyncio.sleep(0)       # patched: yields once
+            self.assertEqual(d.connects, 0)
+            out = await daemon.dispatch(d, {"op": "reconnect"})
+            task.cancel()
+            return out
+        out = self.go(run())
+        self.assertTrue(out["ok"])
+        self.assertFalse(out["held"])
+        self.assertEqual(d.connects, 1)
+
+    def test_a_failed_connect_still_lifts_the_hold(self):
+        d = self.held_link({"held": True})
+        d.can_connect = False
+        out = self.go(daemon.dispatch(d, {"op": "reconnect"}))
+        self.assertFalse(out["ok"])
+        self.assertFalse(d.held)         # the keepalive goes on trying
 
 
 if __name__ == "__main__":

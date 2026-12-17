@@ -1385,6 +1385,10 @@ class Handler(BaseHTTPRequestHandler):
             op = "prime_cancel" if payload.get("cancel") else "prime"
             return self._json(lpp_call({"op": op}))
 
+        if route == "/api/lpp/disconnect":
+            # The dock's BLE link drops, so cooling turns to air on its own.
+            return self._json(lpp_call({"op": "disconnect"}))
+
         if route == "/api/lpp/reconnect":
             # A rescan plus connect can take the full scan timeout twice over.
             return self._json(lpp_call({"op": "reconnect"}, timeout=40.0))

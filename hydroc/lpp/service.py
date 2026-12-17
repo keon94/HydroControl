@@ -104,6 +104,9 @@ class DockLink:
         self.flow: bool | None = None            # the dock's flow meter, last report
         self.flow_since: float | None = None
         self.priming: dict | None = None         # the fill routine, while it runs
+        # Let go at the user's word: no reconnecting until they connect it.
+        self.held = False
+        self._release: asyncio.Event | None = None
         self._prime_task: asyncio.Task | None = None
         # Each connect subscribes a new client, and bleak keeps calling the
         # old one's handler too: reports from an older connection are dropped.
@@ -124,6 +127,7 @@ class DockLink:
         addr = saved.get("address")
         if isinstance(addr, str) and addr:
             self.address = addr
+        self.held = saved.get("held") is True
         # A file from before the curves holds a fixed fan and pump: each is
         # read as a flat curve, so the dock runs as it did.
         self.curves, problems = curves.from_state(
@@ -137,7 +141,8 @@ class DockLink:
             os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
             tmp = STATE_PATH + ".tmp"
             with open(tmp, "w") as fh:
-                json.dump({"address": self.address, **curves.to_state(self.curves)},
+                json.dump({"address": self.address, "held": self.held,
+                           **curves.to_state(self.curves)},
                           fh, indent=2)
                 fh.write("\n")
             os.replace(tmp, STATE_PATH)        # never leave a half-written file
@@ -148,6 +153,9 @@ class DockLink:
 
     def _on_disconnect(self, _client) -> None:
         log("disconnected")
+        self._lost()
+
+    def _lost(self) -> None:
         self.connected = False
         self.connected_since = None
         self.flow = self.flow_since = None
@@ -404,6 +412,47 @@ class DockLink:
             await self._reapply()
         return True
 
+    async def disconnect(self) -> None:
+        """Let the dock go, at the user's word, and keep it let go -- across
+        restarts too -- until reconnect(). Out of fill mode, and a pump a curve
+        stopped started, first: as when the service stops."""
+        self.held = True
+        self._save_state()
+        await self.cancel_prime()
+        await self.pump_on_if_off("disconnecting")
+        await self._drop()
+
+    async def reconnect(self) -> bool:
+        """Connect now, and lift a hold: if this attempt fails, the keepalive
+        goes on trying."""
+        await self.cancel_prime()
+        await self._drop()
+        ok = await self.connect()
+        self.held = False
+        self._save_state()
+        self._released().set()
+        return ok
+
+    async def wait_released(self) -> None:
+        """Until reconnect() lifts the hold."""
+        ev = self._released()
+        while self.held:
+            ev.clear()
+            await ev.wait()
+
+    def _released(self) -> asyncio.Event:
+        if self._release is None:                # made on the link's own loop
+            self._release = asyncio.Event()
+        return self._release
+
+    async def _drop(self) -> None:
+        if self.client is not None:
+            try:
+                await self.client.disconnect()
+            except Exception:                    # noqa: BLE001 -- gone either way
+                pass
+        self._lost()
+
     async def _subscribe(self) -> None:
         """Hear what the dock sends, on this connection's client only."""
         self._link_gen += 1
@@ -621,6 +670,7 @@ class DockLink:
             priming = {"elapsed_s": round(elapsed, 1), "total_s": self.priming["total_s"]}
         return {
             "present": self.connected,
+            "held": self.held,
             "address": self.address,
             "fan": self.fan,
             "pump": self.pump,
@@ -664,15 +714,12 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
         return {"ok": True, **dock.status()}
 
     if op == "reconnect":
-        await dock.cancel_prime()
-        if dock.client is not None:
-            try:
-                await dock.client.disconnect()
-            except Exception:
-                pass
-        dock.connected = False
-        ok = await dock.connect()
+        ok = await dock.reconnect()
         return {"ok": ok, **dock.status()}
+
+    if op == "disconnect":
+        await dock.disconnect()
+        return {"ok": True, **dock.status()}
 
     if op == "curves":
         # Saved whether the dock is connected or not: it's intent, put in
@@ -696,13 +743,17 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
 
 
 async def keepalive(dock: DockLink) -> None:
-    """Poll, and rebuild the link when it drops.
+    """Poll, and rebuild the link when it drops -- unless the user let it go.
 
     The dock goes quiet rather than erroring when it wanders out of range, so
     a periodic status frame is the only thing that notices.
     """
     delay_idx = 0
     while True:
+        if dock.held:
+            await dock.wait_released()
+            delay_idx = 0
+            continue
         if dock.connected:
             delay_idx = 0
             await dock.send(dock.proto.status_frame())

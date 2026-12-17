@@ -354,6 +354,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .chart{width:100%;height:280px;display:block;overflow:visible}
 /* The Overview's graphs: one column, two where the window has room for both. */
 .graphwrap{container-type:inline-size;margin-top:var(--space-4)}
+.lppctl[inert]{opacity:.45;filter:grayscale(1)}
 .graphs{display:grid;gap:12px;grid-template-columns:1fr}
 .graphs .chart{height:170px}
 @container (min-width:760px){.graphs{grid-template-columns:1fr 1fr}}
@@ -719,7 +720,7 @@ async function refreshState(){
   // without 'balanced' used to do exactly that.
   const pw=await api('/api/power');if(pw)S.power=pw;
   await loadFan();
-  if(S.section==='lpp'&&!S.lpp.present)S.section='overview';
+  if(S.section==='lpp'&&!S.lpp.running)S.section='overview';
   render();
 }
 // The fan curves. The server never waits on the machine for them: while it
@@ -867,9 +868,10 @@ async function paintLpp(){
   const l=await api('/api/lpp');if(!l||S.section!=='lpp')return;
   const was=S.lpp||{};
   S.lpp={...S.lpp,...l};
-  // The fill routine started or ended, or the flow meter changed outside it:
-  // a render, which those rarely do.
-  if(!!was.priming!==!!l.priming||(!l.priming&&was.flow!==l.flow)){render();return;}
+  // The link came or went, the fill routine started or ended, or the flow
+  // meter changed outside it: a render, which those rarely do.
+  if(was.present!==l.present||was.held!==l.held||!!was.priming!==!!l.priming
+     ||(!l.priming&&was.flow!==l.flow)){render();return;}
   const set=(k,v)=>document.querySelectorAll(`[data-lpp="${k}"]`).forEach(e=>e.textContent=v);
   set('fan',l.fan!=null?l.fan+' %':'—');set('pump',l.pump?pumpName(l.pump):'—');
   const t=lppHot();set('temp',t==null?'—':Math.round(t)+' °C');
@@ -920,7 +922,7 @@ async function showApplied(d){
 
 // ── render ──
 function renderNav(){
-  $('#nav').innerHTML=NAV.filter(n=>!n.optional||S.lpp.present).map(n=>`<button class="nav-item"
+  $('#nav').innerHTML=NAV.filter(n=>!n.optional||S.lpp.running).map(n=>`<button class="nav-item"
     data-sec="${n.id}" title="${n.name}"${S.section===n.id?' aria-current="page"':''}>${NAV_ICON[n.id]||''}<span
     class="nl">${n.name}</span></button>`).join('');
   const cur=NAV.find(n=>n.id===S.section);
@@ -2157,12 +2159,16 @@ function vLpp(){
     <div class="row"><div><div class="card-title" style="font-size:14px">LPP cooling dock</div>
       <div class="lbl">External liquid cooler over Bluetooth LE — not the laptop's EC.
         ${up?`Connected to <span class="kv">${esc(l.address||'?')}</span>${l.uptime?` · up ${Math.round(l.uptime)}s`:''}${flowTag(l)}`
+            :l.held?'<span class="tag">disconnected · the machine is on air</span>'
             :'<span class="tag tag-warn">not connected</span>'}</div></div>
-      <button class="btn" id="lppre">Reconnect</button></div>
-    ${!up&&l.last_error?`<div class="drift">${esc(l.last_error)}</div>`:''}
+      ${up?'<button class="btn btn-secondary" id="lppoff">Disconnect</button>'
+          :'<button class="btn" id="lppre">Connect</button>'}</div>
+    <div class="lbl" id="lppmsg"></div>
+    ${!up&&!l.held&&l.last_error?`<div class="drift">${esc(l.last_error)}</div>`:''}
     ${l.temp_error&&(l.fan_curve||l.pump_curve)?`<div class="drift">${esc(l.temp_error)}</div>`:''}
   </div>
-  ${lppCard('fan')}${lppCard('pump')}${fillCard(l)}
+  ${up?'':'<div class="lbl" style="margin-top:var(--space-4)">Connect the dock to change these.</div>'}
+  <div class="lppctl"${up?'':' inert aria-disabled="true"'}>${lppCard('fan')}${lppCard('pump')}${fillCard(l)}</div>
   <div class="card" style="margin-top:var(--space-4)">
     <div class="lbl">The dock never confirms a write: what's shown is what was <em>sent</em>.
       Curves are kept, and put back each time the dock connects. The temperature is read
@@ -3096,11 +3102,17 @@ function bind(){
   const fs=$('#lppfill');if(fs)fs.onclick=()=>fill(false);
   const fx=$('#lppfillstop');if(fx)fx.onclick=()=>fill(true);
   const lr=$('#lppre');
+  const lo=$('#lppoff');
+  if(lo)lo.onclick=async()=>{msg('#lppmsg','disconnecting…');
+    const d=await api('/api/lpp/disconnect',{method:'POST'});
+    if(d&&d.running!==false)S.lpp=d;
+    render();
+    msg('#lppmsg',d&&d.ok?'disconnected — it stays so until Connect':'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
   if(lr)lr.onclick=async()=>{msg('#lppmsg','scanning for the dock…');
     const d=await api('/api/lpp/reconnect',{method:'POST'});
     S.lpp=d||{running:false};
-    msg('#lppmsg',d&&d.ok?'connected':'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));
-    render();};
+    render();
+    msg('#lppmsg',d&&d.ok?'connected':'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
 
   // keyboard editor
   document.querySelectorAll('[data-key]').forEach(el=>el.onclick=e=>{
