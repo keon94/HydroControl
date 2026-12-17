@@ -54,8 +54,13 @@ class ConfigTest(unittest.TestCase):
         data = {"pump_modes": [{"name": "low", "code": 2}]}
         self.assertTrue(lpp.problems(data, "x"))
 
-    def test_no_pump_off_is_known_yet(self):
-        self.assertIsNone(dock().pump_off)
+    def test_off_is_the_pump_frame_with_on_cleared(self):
+        """Measured 2026-12-16: FE 1C 00 3C 03 stopped the pump; 01 is on."""
+        d = dock()
+        self.assertEqual(d.pump_off, "off")
+        self.assertEqual(d.pump_frame("off"), bytes.fromhex("fe1c003c030000ef"))
+        self.assertEqual(d.pump_frame("medium"), bytes.fromhex("fe1c013c030000ef"))
+        self.assertEqual(d.describe(d.pump_frame("off")), "pump off")
 
     def test_only_the_lowest_mode_may_stop_the_pump(self):
         ok = {"pump_modes": [{"name": "off", "code": 9, "stops": True},
@@ -91,18 +96,18 @@ class PumpModeTest(unittest.TestCase):
 
     def codes(self):
         d = dock()
-        return {m: d.pump_frame(m)[4] for m in d.pump_modes}
+        return {m: d.pump_frame(m)[4] for m in d.pump_modes if m != d.pump_off}
 
     def test_pump_codes_are_not_in_speed_order(self):
         self.assertEqual(self.codes(), {"low": 2, "medium": 3, "high": 0, "max": 1})
 
     def test_modes_are_listed_slowest_first(self):
-        self.assertEqual(dock().pump_modes, ("low", "medium", "high", "max"))
+        self.assertEqual(dock().pump_modes, ("off", "low", "medium", "high", "max"))
 
     def test_speed_order_is_not_code_order(self):
         # If someone "fixes" the table into 0,1,2,3 this fails -- which is the
         # entire point of the test.
-        codes = [self.codes()[name] for name in dock().pump_modes]
+        codes = [self.codes()[name] for name in dock().pump_modes if name in self.codes()]
         self.assertNotEqual(codes, sorted(codes),
                             "pump codes are ordered -- the documented hardware "
                             "quirk has been silently 'corrected'")

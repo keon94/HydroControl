@@ -7,6 +7,7 @@ config/'s (the family's `dock:`); the frames are here:
 
     FE 1B 01 <speed>  00 00 00 EF     fan speed, 0-100 decimal
     FE 1C 01 3C <mode> 00 00 EF       pump mode
+    FE 1C 00 3C <mode> 00 00 EF       pump off (the 01 is "on"; mode: medium's, as measured)
     FE 1E 01 00 B8 FF 00 EF           init, purpose unknown
     FE 33 00 00 00 00 00 EF           status poll / keepalive
 
@@ -51,9 +52,13 @@ def frame(cmd: int, *payload: int) -> bytes:
     return bytes([FRAME_START, cmd, *body, FRAME_END])
 
 
+PUMP_ON, PUMP_OFF = 0x01, 0x00     # the pump frame's third byte
+PUMP_ARG = 0x3C                     # its fourth: always this; others changed nothing
+
+
 def problems(data: Mapping, where: str) -> list[str]:
     names = [m["name"] for m in data["pump_modes"]]
-    codes = [m["code"] for m in data["pump_modes"]]
+    codes = [m["code"] for m in data["pump_modes"] if "code" in m]
     out = []
     if len(set(names)) != len(names) or len(set(codes)) != len(codes):
         out.append(f"{where}: pump_modes repeats a name or a code")
@@ -78,9 +83,9 @@ class Lpp(DockAdapter):
         # The codes are NOT in speed order -- 0 is High, not Low -- and the
         # dock accepts any byte, so a code read as a scale puts it in the
         # wrong mode with no error. Names only, in config/'s order.
-        self._codes = {m["name"]: m["code"] for m in data["pump_modes"]}
+        self._codes = {m["name"]: m["code"] for m in data["pump_modes"] if "code" in m}
         self._names = {c: n for n, c in self._codes.items()}
-        self.pump_modes = tuple(self._codes)
+        self.pump_modes = tuple(m["name"] for m in data["pump_modes"])
         self.pump_volts = {m["name"]: float(m["volts"]) for m in data["pump_modes"]
                            if m.get("volts") is not None}
         self.default_fan, self.default_pump = INIT_FAN, INIT_PUMP     # what init sets
@@ -95,10 +100,13 @@ class Lpp(DockAdapter):
 
     @override
     def pump_frame(self, mode: str) -> bytes:
-        if mode not in self._codes:
+        if mode not in self.pump_modes:
             raise ValueError(f"unknown pump mode {mode!r} "
                              f"(want one of {', '.join(self.pump_modes)})")
-        return frame(CMD_PUMP, 0x01, 0x3C, self._codes[mode])
+        if mode == self.pump_off:
+            # Stopped: "off" with the mode byte as measured, medium's.
+            return frame(CMD_PUMP, PUMP_OFF, PUMP_ARG, self._codes[INIT_PUMP])
+        return frame(CMD_PUMP, PUMP_ON, PUMP_ARG, self._codes[mode])
 
     @override
     def status_frame(self) -> bytes:
@@ -128,6 +136,8 @@ class Lpp(DockAdapter):
         if f[1] == CMD_FAN:
             return f"fan {f[3]}%"
         if f[1] == CMD_PUMP:
+            if f[2] == PUMP_OFF:
+                return "pump off"
             return f"pump {self._names.get(f[4], f[4])}"
         if f[1] == CMD_STATUS:
             return "status"

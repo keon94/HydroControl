@@ -29,11 +29,9 @@
   curve being `{"points": [[°C, value], ...], "hysteresis_c": n}`)
   replaces `/api/lpp/set`. `/api/lpp` reports `fan_curve`, `pump_curve`,
   their defaults and limits, `pump_volts` and the temperature it follows.
-- **The pump can have an Off step**, once the frame that stops it is
-  known: none is yet. `tmp/lpp_pump_off_probe.py` is a listening test to
-  find it (run it with sudo, in a terminal). When config/ marks a mode
-  `stops: true`, it's the pump's lowest step. A curve can use it only at
-  its cool end and must start the pump again by 60 °C. A stopped pump is
+- **The pump has an Off step**, measured on the dock: the pump frame with
+  its "on" byte cleared. It's the pump's lowest step. A curve can use it
+  only at its cool end and must start the pump again by 60 °C. A stopped pump is
   started again (medium) if the temperature can't be read or the service
   stops.
 - **The machine's fan curves use the same editor**, 30-100 °C: points move

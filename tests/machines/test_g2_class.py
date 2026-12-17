@@ -19,6 +19,8 @@ MODE = 0x0751
 VALUE = {"beast": 0x30, "balanced": 0x20, "office": 0xA0}
 LATCH, CONTROL, CTGP, TPP, DB, CTGP_MAX = 0x0727, 0x0743, 0x0744, 0x0745, 0x0746, 0x0788
 GPU_REGS = (LATCH, CONTROL, CTGP, TPP, DB)
+# The fan tables and their two switches, measured 2026-12-16 with the latch.
+FAN_REGS = (0x07C5, 0x07C6, *range(0x0F00, 0x0F60))
 OEM = f"OemMagicVariable-{OEM_GUID}"
 DOOR = f"OemMagicDoor-{OEM_GUID}"
 
@@ -90,11 +92,11 @@ class Modes(G2Test):
 
     def test_only_the_measured_registers_can_be_written(self):
         g = self.g2()
-        self.assertEqual(g.ec.transport.writable, frozenset({MODE, *GPU_REGS}))
-        for name in ("mode_record", "ap_oem", "gpu_ctgp_max"):
+        self.assertEqual(g.ec.transport.writable, frozenset({MODE, *GPU_REGS, *FAN_REGS}))
+        for name in ("mode_record", "ap_oem", "gpu_ctgp_max", "fan_cpu_pwm", "fan_gpu_pwm"):
             with self.assertRaises(ECWriteRejected):
                 g.ec.write(name, 0)
-        for addr in (0x0741, 0x0786, 0x0783, 0x0788, 0x07C5, 0x07C6, 0x0F00):
+        for addr in (0x0741, 0x0786, 0x0783, 0x0788, 0x075B, 0x075C, 0x0F60):
             with self.assertRaises(ECWriteRejected):
                 g.ec.transport.write(addr, 0)
         self.assertEqual(self.m.ec_writes, [])

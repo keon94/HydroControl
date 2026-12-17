@@ -27,7 +27,14 @@ dock:
   # takes any byte without complaint, so a code read as a scale mis-drives it.
   # Each may carry `volts:`, the pump's voltage in that mode, once measured or
   # documented; none is known yet, so none is given.
+  # Off is the pump frame with its third byte 00 instead of 01 (FE 1C 00 3C
+  # 03 00 00 EF): measured 2026-12-16 by ear, the pump stopped and ran
+  # again on the next mode sent (tmp/lpp_pump_off_probe.py). Codes 4-7 and
+  # FF, and a 4th byte other than 3C, did nothing audible.
+  # The dock reports the pump's state on RX: FE 31 05 01 EF after it
+  # stopped, FE 31 05 02 EF when it ran again (one of each seen).
   pump_modes:
+    - { name: "off", stops: true }   # quoted: bare, YAML reads off as false
     - { name: low,    code: 2 }
     - { name: medium, code: 3 }
     - { name: high,   code: 0 }
@@ -299,10 +306,56 @@ variants:
         addr: 0x0727
         access: rw
         description: >
-          Bit 6 makes the EC take gpu_control. 0x00 on the boots measured,
-          0x40 on some others. Only bit 6 is ever changed.
+          Bit 6 makes the EC take gpu_control, and the fan tables too
+          (measured 2026-12-16, below). 0x00 on the boots measured, 0x40 on
+          some others. Only bit 6 is ever changed. Never clear it while
+          fan tables are in force: tables without it stopped the GPU fan.
         fields:
           take_gpu_power: { bit: 6 }
+
+      # The fan tables, measured 2026-12-16 (tmp/g2_fancurve2_test.py, UCU's
+      # sequence, at idle on AC). Written: the CPU table, the GPU table,
+      # fan_universal = ((v | 0x80) & ~0x20) | 0x40, then fan_enable bits
+      # 2:0 cleared and bit 2 set (the edge that makes the EC read them).
+      # With gpu_latch bit 6 set, both fans followed what was written: a
+      # second table put in the same way moved them, CPU 140 -> 100 and
+      # GPU 90 -> 60 of 200, each the new table's duty for the zone each
+      # fan was in. The zones were one above what the sensors read (CPU
+      # 69-70 °C, held in its 71 °C zone, whose fall point is 69; GPU in
+      # its 39 °C zone with nvidia-smi at 32 °C): the EC goes by its own
+      # temperatures, and holds a zone until its fall point.
+      # Without the latch the CPU fan kept the firmware's speed and the GPU
+      # fan slowed, then stopped (0 rpm, the test's guard tripped).
+      # Restoring fan_universal, fan_enable and gpu_latch as found gave the
+      # firmware back its fans within a second.
+      fan_universal:
+        addr: 0x07C5
+        access: rw
+        description: >
+          0x60 as found. Bit 7 picks the split CPU and GPU tables; bits 6:5
+          must be 0b10 to write. Written 0xC0, it read back 0xE0 while the
+          tables were in force, and the fans followed them.
+      fan_enable:
+        addr: 0x07C6
+        access: rw
+        description: >
+          0x00 as found. Bits 2:0 cleared, then bit 2 set, after the
+          tables: the EC reads them on that edge. A changed table takes
+          the same edge again.
+      fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
+      fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
+      fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
+      fan_gpu_up:      { addr: 0x0F30, length: 16, access: rw }
+      fan_gpu_down:    { addr: 0x0F40, length: 16, access: rw }
+      fan_gpu_duty:    { addr: 0x0F50, length: 16, access: rw }
+      fan_cpu_pwm:
+        addr: 0x075B
+        access: ro
+        description: The CPU fan's duty now, of 200. Follows a table over a few seconds.
+      fan_gpu_pwm:
+        addr: 0x075C
+        access: ro
+        description: The GPU fan's duty now, of 200.
       gpu_control:
         addr: 0x0743
         access: rw
@@ -415,7 +468,9 @@ variants:
             the RTX (the HDMI port) stop working. Not switchable here: the
             BIOS menu has no such setting.
 
-    # No defaults: power limits and fan tables have not been measured on a G2.
+    # No defaults: power limits haven't been measured on a G2. The firmware's
+    # own fan curves aren't in the tables (they read all 0 until written),
+    # so there are none to offer as built-in curves.
     # No patches: only the base firmware has been measured.
 
     peripherals: *peripherals         # the G1's: the same controllers, not swept again here

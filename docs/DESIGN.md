@@ -239,18 +239,17 @@ until the temperature has fallen that far. The Windows app's
 own. This doesn't use it: the curve lives here, and the dock only ever sees the fan and
 pump frames it already takes.
 
-**Pump off: modelled, not yet sent.** No frame is known to stop the pump. LibreLPP
-refuses pump codes outside 0-3, and its only pump frame is `FE 1C 01 3C <mode>`. Two
-leads: the `01` in byte 2 is in the fan frame too, so it may mean "on"; and `3C` (60) in
-byte 3 sits where the fan frame carries its %, which with the Windows app's
-`LCPUMP_DUTY` suggests a pump duty. `tmp/lpp_pump_off_probe.py` is a listening test of
-those and of codes 4-7 and FF. Until it finds one, no mode in config/ has `stops: true`
-and nothing can be sent. The engine is ready for it: the stopping mode is the lowest; a
+**Pump off: `FE 1C 00 3C 03 00 00 EF`, measured 2026-12-16.** LibreLPP knows no off and
+refuses pump codes outside 0-3. `tmp/lpp_pump_off_probe.py`, a listening test, found it:
+byte 2 is "on" (`01`) in the pump frame, and `00` stops the pump, which ran again on the
+next mode sent. Codes 4-7 and FF, and byte 3 other than `3C`, did nothing audible. In
+config/ the mode is `{name: "off", stops: true}`, with no code. It is the lowest step. A
 curve may use it only at its cool end, must not end on it, and must start the pump again
 by 60 °C (`PUMP_OFF_MAX_C`). A stopped pump nobody is watching is started again (the
-dock's default) when the temperature can't be read or the service stops: SIGTERM cancels
-the server so the stop path runs. A crash still leaves it as it was until the restart (10
-s later) reconnects. A reconnect sends the init sequence, which runs the pump at medium.
+dock's default) when the temperature can't be read or the service stops: SIGTERM
+cancels the server so the stop path runs. A crash still leaves it as it was until the
+restart (10 s later) reconnects. A reconnect sends the init sequence, which runs the
+pump at medium.
 
 **The trailing `sw` goes exactly once.** LibreLPP sends `init_cmds` (four framed
 commands plus `sw`), then `init_cmds[:-1]` -- the four frames again, *without*
@@ -308,9 +307,10 @@ independent implementation against those facts, not a copy of that code, but the
 knowledge is theirs and this project would not otherwise have had it.
 
 **The RX channel is mixed.** ASCII (`sw` → `"MCU F/W Version: 2.0.0.4"`) is
-interleaved with framed replies (`FE 31 05 02 EF`, opcode `0x31`, payload
-`0x05`, unexplained), and notifications can arrive **fragmented**. Any parser
-must reassemble on `FE`…`EF`. Next: decode the `0x31` frame from the captured
+interleaved with framed replies (`FE 31 05 02 EF`, opcode `0x31`). The pump-off probe
+reads `FE 31 05 <state> EF` as the pump's state: `01` arrived just after it stopped,
+`02` when it ran again (one of each), and notifications can arrive **fragmented**. Any parser
+must reassemble on `FE`…`EF`. Next: confirm the `0x31` frame against more captured
 notifications, then probe the ASCII console (`?`, `help`) carefully, because it
 drives a pump.
 
