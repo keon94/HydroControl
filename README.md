@@ -127,16 +127,11 @@ Then launch **HydroControl** from your application menu, or:
 hydrocontrol
 ```
 
-The desktop app is a window around the same UI. It starts the privileged daemon
-for you through a normal authentication dialog, so there is no terminal to keep
-open. If GTK4 / WebKitGTK are not installed the installer skips it and you can
-still run the daemon directly and use a browser:
-
-```bash
-sudo python3 -m hydroc.server
-```
-
-and open **http://127.0.0.1:8781**.
+The desktop app is a window around the UI that `hydroc-server` serves. If the
+service isn't running, the app offers to start it through a normal
+authentication dialog. If GTK4 / WebKitGTK are not installed the installer
+skips the window; **http://127.0.0.1:8781** in a browser still shows the UI,
+but changing settings needs the app, which passes the daemon's token.
 
 It binds to loopback only — nothing is exposed to your network. Opened in a
 plain browser the page is **read-only**: every change needs the token in

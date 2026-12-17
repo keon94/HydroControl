@@ -897,7 +897,7 @@ function renderBanners(){
   if(S.status.offline){
     h+=`<div class="banner bad"><div style="flex:1"><b>Daemon not reachable.</b>
       Telemetry and controls are unavailable.
-      <div class="drift">start it with &nbsp;<span class="kv">sudo python3 -m hydroc.server</span></div></div></div>`;
+      <div class="drift">start it with &nbsp;<span class="kv">sudo systemctl start hydroc-server</span></div></div></div>`;
   } else if(!S.status.ec_available){
     h+=`<div class="banner warn"><div style="flex:1"><b>EC unavailable — ${esc(S.status.ec_error||'')}</b>
       CPU power limits cannot be read or written. Everything else works.</div></div>`;

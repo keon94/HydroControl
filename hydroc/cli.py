@@ -414,8 +414,8 @@ def doctor(hw) -> int:
         print(f"  {skipped} check(s) skipped -- they need root. "
               "Re-run with sudo for the full picture.")
     if bad == 0:
-        print("  All checks passed. Start the UI with:")
-        print("    hydrocontrol        (or: sudo python3 -m hydroc.server)")
+        print("  All checks passed. Open HydroControl from the application menu,")
+        print("  or run:  hydrocontrol")
     else:
         print(f"  {bad} check(s) failed -- see the note beside each.")
         if any(c.get("repair") for c in checks if not c["ok"]):

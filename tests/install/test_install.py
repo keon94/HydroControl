@@ -587,8 +587,58 @@ class RunningDaemonTest(unittest.TestCase):
         for c in self.calls(bleak=True, dock=True):
             self.assertNotEqual(c[:2], ["systemctl", "disable"])
 
+    def warnings(self, *, unit_dirs):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(install, "SYSTEMD", d), \
+             mock.patch.object(install, "run"), \
+             mock.patch.object(install, "invoking_user", return_value=None), \
+             mock.patch.object(install, "USER_UNIT_DIRS", unit_dirs), \
+             mock.patch.object(install, "warn") as warn, \
+             mock.patch("builtins.print"):
+            install.install_units(True, True)
+        return " ".join(c.args[0] for c in warn.call_args_list)
+
+    def test_librelpp_is_named_only_when_it_is_installed(self):
+        self.assertNotIn("LibreLPP", self.warnings(unit_dirs=()))
+        with tempfile.TemporaryDirectory() as user_dir:
+            open(os.path.join(user_dir, "lpp-daemon.service"), "w").close()
+            said = self.warnings(unit_dirs=(user_dir,))
+        self.assertIn("LibreLPP", said)
+        self.assertIn("lpp-daemon.service", said)
+
     def test_has_dock_reads_the_family(self):
         from vendors import loader
         variants = loader.load().variants
         self.assertTrue(install.has_dock(variants["eluktronics/hydroc-16/g2"]))
         self.assertFalse(install.has_dock(None))
+
+
+class DisplayUnitTest(unittest.TestCase):
+    """hydroc-display drives Hyprland's colour matrix; anywhere else it
+    would only exit, and the installer said to start it from Hyprland's
+    autostart on a KDE machine."""
+
+    def install(self, *, hyprland, existing=False):
+        with tempfile.TemporaryDirectory() as d:
+            unit = os.path.join(d, "user", "hydroc-display.service")
+            if existing:
+                os.makedirs(os.path.dirname(unit))
+                open(unit, "w").close()
+            with mock.patch.object(install, "DISPLAY_UNIT", unit), \
+                 mock.patch.object(install, "have", return_value=hyprland), \
+                 mock.patch.object(install, "warn") as warn, \
+                 mock.patch("builtins.print"):
+                install.install_display_unit()
+            return os.path.exists(unit), " ".join(c.args[0] for c in warn.call_args_list)
+
+    def test_with_hyprland_it_is_installed(self):
+        there, said = self.install(hyprland=True)
+        self.assertTrue(there)
+        self.assertIn("Hyprland autostart", said)
+
+    def test_without_it_nothing_is_installed_or_said(self):
+        self.assertEqual(self.install(hyprland=False), (False, ""))
+
+    def test_without_it_an_earlier_one_is_removed(self):
+        there, _ = self.install(hyprland=False, existing=True)
+        self.assertFalse(there)

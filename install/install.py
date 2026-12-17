@@ -563,15 +563,34 @@ def install_units(bleak: bool, dock: bool = False) -> None:
     # the old code -- and the old model gating -- until it is restarted. A
     # restart the same boot doesn't apply the saved settings again.
     run(["systemctl", "restart", f"{SERVICE}.service"])
-    ok("hydroc-server enabled and (re)started -- settings are applied at boot "
-       "and after sleep (an open HydroControl window keeps working)")
+    ok("hydroc-server enabled and (re)started -- it serves the app and applies "
+       "your settings at boot and after sleep")
     if dock and not bleak:
         warn("bleak isn't importable by root, so the cooling dock can't be "
              "controlled until it is")
     elif dock:
         ok("the cooling dock is looked for while it's on and in range")
-        warn("  using LibreLPP? Two processes can't hold the dock: "
-             "systemctl --user disable --now lpp-daemon")
+        other = lpp_daemon_unit()
+        if other:
+            warn(f"LibreLPP's daemon is installed ({other}); two processes can't "
+                 "hold the dock: systemctl --user disable --now lpp-daemon")
+
+
+# Where a user unit can be: the user's own, then the system's.
+USER_UNIT_DIRS = ("/etc/systemd/user", "/usr/local/lib/systemd/user",
+                  "/usr/lib/systemd/user")
+
+
+def lpp_daemon_unit() -> str | None:
+    """LibreLPP's user unit, if it's installed for the user who ran sudo
+    or for everyone. It would hold the dock's link."""
+    user = invoking_user()
+    dirs = ((os.path.join(user.pw_dir, ".config", "systemd", "user"),) if user else ())
+    for d in (*dirs, *USER_UNIT_DIRS):
+        path = os.path.join(d, "lpp-daemon.service")
+        if os.path.exists(path):
+            return path
+    return None
 
 
 # ── 4b. desktop application ──────────────────────────────────────────────────
@@ -602,11 +621,25 @@ def install_desktop(plat: Platform) -> None:
         warn("GTK4 / WebKitGTK 6.0 not available -- desktop app not installed")
         hint = plat.missing_hint(["gtk4", "webkit", "gobject"], os.uname().release)
         warn(f"  install them with:  {hint[0]}")
+    install_display_unit()
 
-    # Display colour modes: a USER unit, because it is a Wayland client in
-    # the session. Nothing starts it until the compositor's autostart does.
-    os.makedirs("/etc/systemd/user", exist_ok=True)
-    with open("/etc/systemd/user/hydroc-display.service", "w") as fh:
+
+DISPLAY_UNIT = "/etc/systemd/user/hydroc-display.service"
+
+
+def install_display_unit() -> None:
+    """Display colour modes drive Hyprland's colour matrix: a USER unit,
+    because it is a Wayland client in the session, started by the
+    compositor's autostart. Without Hyprland it would only exit, so it
+    isn't installed, and one an earlier install left is removed."""
+    if not (have("Hyprland") or have("hyprland")):
+        if os.path.exists(DISPLAY_UNIT):
+            os.remove(DISPLAY_UNIT)
+            ok("hydroc-display removed -- display colour modes need Hyprland, "
+               "which isn't installed")
+        return
+    os.makedirs(os.path.dirname(DISPLAY_UNIT), exist_ok=True)
+    with open(DISPLAY_UNIT, "w") as fh:
         fh.write(render_unit("hydroc-display"))
     ok("hydroc-display user unit installed (display colour modes, Hyprland)")
     warn("  start it from your Hyprland autostart:  systemctl --user start hydroc-display")
@@ -774,9 +807,6 @@ def main(argv: list[str] | None = None) -> int:
 
         step("Verifying")
         failed = doctor() != 0
-        print(f"\n{'Next:'}\n\n  hydrocontrol            (the app, from your menu)\n"
-              f"  or: cd {TREE} && sudo python3 -m hydroc.server\n"
-              "      then open http://127.0.0.1:8781\n")
         if failed:
             warn("install finished, but doctor reported failures -- see above.")
             warn("the app will start; the features behind those checks will not work.")
