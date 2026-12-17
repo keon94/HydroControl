@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: MIT
+#
+# The app's own settings (config/app.yaml), checked by
+# hydroc/performance/tools.py when the service starts.
+
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:hydrocontrol:schema:app
+title: The app's settings
+description: >
+  What the app allows on any machine. Today: the tools a preset may run
+  for the CPU and the GPU.
+type: object
+required: [cpu, gpu]
+additionalProperties: false
+properties:
+  cpu:
+    description: What a preset may run for the CPU.
+    $ref: "#/$defs/part"
+  gpu:
+    description: What a preset may run for the GPU.
+    $ref: "#/$defs/part"
+$defs:
+  part:
+    description: One part's settings.
+    type: object
+    required: [supported_tools]
+    additionalProperties: false
+    properties:
+      supported_tools:
+        description: >
+          The programs a preset may run for this part, as root, before the
+          app's own settings. Nothing else can be run.
+        type: array
+        items:
+          $ref: "#/$defs/tool"
+  tool:
+    description: One program a preset may run.
+    type: object
+    required: [name, paths, args]
+    additionalProperties: false
+    properties:
+      name:
+        description: What the app calls it, and what a preset names.
+        type: string
+        minLength: 1
+        maxLength: 40
+      paths:
+        description: >
+          Where the program may be installed, absolute, in the order
+          tried: the first that exists is run. It must be owned by root and
+          writable by no one else, in a directory that is the same, or it
+          isn't run.
+        type: array
+        minItems: 1
+        items:
+          type: string
+          pattern: "^/[^\\0]*$"
+      args:
+        description: >
+          The arguments that always come first (a subcommand, say); the
+          preset's own follow them.
+        type: array
+        items:
+          type: string

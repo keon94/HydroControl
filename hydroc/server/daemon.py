@@ -36,6 +36,7 @@ from hydroc.lpp.profile_service import DockProfiles
 from hydroc.lpp.service import DockService, saved_curves
 from hydroc.performance import cooling as preset_cooling
 from hydroc.performance import presets as preset_list
+from hydroc.performance import tools
 from hydroc.performance.button import ProfileButton
 from hydroc.performance.service import PresetService
 from hydroc.security import apitoken
@@ -179,7 +180,8 @@ class Daemon:
 
     def _upgrade(self) -> None:
         """The saved profile as kept before presets named what cools,
-        upgraded once, before anything reads it (preset_cooling.upgrade)."""
+        upgraded once, before anything reads it (preset_cooling.upgrade);
+        and without the shell scripts that tools replaced."""
         profile, _ = self.load()
         adapter = lpp_events.dock()
         out = preset_cooling.upgrade(
@@ -188,6 +190,10 @@ class Daemon:
         if out != profile:
             self.save(out)
             log.info("profile upgraded: fan profiles by cooling, presets name them")
+        kept = tools.drop_scripts(out)
+        if kept is not out:
+            self.save(kept)
+            log.warning("profile upgraded: shell scripts dropped; presets run tools now")
 
     def _apply_saved(self, reason: str):
         """The saved profile into the hardware, through this process's own

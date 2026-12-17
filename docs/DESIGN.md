@@ -616,15 +616,19 @@ name. The engine's own `EC` object writes nothing. See
    - Putting a preset in force goes through the same apply as everything
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
-   - A preset may run a script for the CPU and one for the GPU
-     (`hydroc/performance/scripts.py`), shell for what the app has no control
-     of. They are settings like the others (`cpu_script`, with
-     `cpu_script_system` True while off), run as root by the apply after the
-     mode, which may reset what they set, and before the groups, so the
-     app's own settings have the last word. They run each time they're
-     applied: a preset put in force, at boot and on waking, but not on a
-     bare mode change. Nothing reads them back, so they are never drift; one
-     that fails, or runs past 60 s, is a failed change and the rest go on.
+   - A preset may run a tool for the CPU and one for the GPU
+     (`hydroc/performance/tools.py`), another program for what the app has
+     no control of. Only those `config/app.yaml` lists for that part can be
+     run (`supported_tools`: a name, the paths it may be at, and the
+     arguments that always come first); a preset names one and gives the
+     rest of the arguments. They are settings like the others (`gpu_tool`,
+     `{name, args}`, with `gpu_tool_system` True while off), run as root by
+     the apply after the mode, which may reset what they set, and before the
+     groups, so the app's own settings have the last word. They run each
+     time they're applied: a preset put in force, at boot and on waking, but
+     not on a bare mode change. Nothing reads them back, so they are never
+     drift; one that fails, or runs past 60 s, is a failed change and the
+     rest go on.
    - What cools is part of a preset. Each cooling's settings name a fan
      profile of that cooling (`fan_profile`) and, in a dock's cooling, a
      dock profile (`dock_profile`); either left out is the system's, and a
@@ -685,14 +689,23 @@ changes (`hydroc/security/apitoken.py`). A client that cannot read the token get
 read-only app. `acpi_call` is root-only by nature, which is another reason EC
 access stays in the daemon.
 
-The token is more than a key to fixed settings: a preset's CPU and GPU
-scripts (`hydroc/performance/scripts.py`) are shell the daemon runs as
-root, so whatever can read the token can have root run a command. This was
-chosen over running them as the user, so a script can drive tools that need
-root (`lact`, `ryzenadj`) without a password. The token is the seat0 user's
-alone, and that user can already change the machine's limits; what it adds
-is that any program running as that user can, too. Each run is logged with
-its size, a hash, its exit status and the last lines it printed.
+A preset's CPU and GPU tools (`hydroc/performance/tools.py`) are other
+programs the daemon runs as root, so the token can choose what root runs,
+within limits nothing it reaches can widen:
+
+- only the programs `config/app.yaml` lists, installed with the app and
+  root's; a preset names one, never a path;
+- only from a file that it, what it links to, and every directory above
+  either, are owned by root and writable by no one else: a program anyone
+  else could replace isn't run;
+- with the listed arguments first, then the preset's, split as a shell
+  would but never given to one, so `;`, `|` and `$(…)` are only text.
+
+What's left is what the listed program does with any arguments. That is
+the list's to judge: a program's subcommand that runs others, or writes
+files it's told to, doesn't belong in it, or its fixed arguments must rule
+it out (LACT's `cli`, never its `daemon`). Each run is logged with the
+command, its exit status and the last lines it printed.
 
 Before any of that writes, the firmware gate (`hydroc/core/gate.py`) must be
 open: the machine supported, and its firmware measured or accepted by the

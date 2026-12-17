@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+#
+# The app's own settings, the same on every machine. Checked against
+# config/schema/app.yaml when the service starts.
+#
+# supported_tools: the programs a preset may run for the CPU or the GPU,
+# and nothing else. The service runs them as root, so this file is the
+# whitelist: it's installed with the app, owned by root, and nothing the
+# app's API takes can change it. A preset names a tool and gives the
+# arguments that follow the fixed ones here; it never names a path.
+
+cpu:
+  supported_tools: []
+
+gpu:
+  supported_tools:
+    - name: LACT
+      paths: [/usr/bin/lact, /usr/local/bin/lact]
+      args: [cli]

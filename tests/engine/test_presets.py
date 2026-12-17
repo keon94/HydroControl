@@ -24,15 +24,17 @@ from unittest import mock
 
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import Hardware
-from hydroc.performance import presets, service
+from hydroc.performance import presets, service, tools
 from hydroc.server import daemon
 from hydroc.server.daemon import Daemon
 from tests.engine.daemon_stub import Gate
+from tests.engine.test_tools import listed
 from tests.engine.stub_machine import CURVE, NoModes, StubMachine, StubPower, detected
 
 CPU = {"sustained": 90, "short": 110}
-NO_SCRIPTS = {"cpu_script_system": True, "gpu_script_system": True}
+NO_TOOLS = {"cpu_tool_system": True, "gpu_tool_system": True}
 CURVE_L = [list(p) for p in CURVE]
+C, G = {"name": "False", "args": ""}, {"name": "Echo", "args": "x"}
 
 
 def mine(**over) -> dict:
@@ -70,12 +72,12 @@ class Builtin(Base):
         p = presets.find(self.m, {}, "fast")
         self.assertEqual(presets.settings_for(self.m, p),
                          {"native_mode": "fast", "cpu_power_system": True,
-                          "gpu_power_system": True, **NO_SCRIPTS})
+                          "gpu_power_system": True, **NO_TOOLS})
 
     def test_a_group_the_machine_lacks_isnt_mentioned(self):
         m = StubMachine()
         self.assertEqual(presets.settings_for(m, presets.find(m, {}, "even")),
-                         {"native_mode": "even", **NO_SCRIPTS})
+                         {"native_mode": "even", **NO_TOOLS})
 
     def test_none_without_modes(self):
         self.assertEqual(presets.available(NoModes(), {}), [])
@@ -94,7 +96,7 @@ class Mine(Base):
         self.assertEqual(presets.settings_for(self.m, p),
                          {"native_mode": "quiet", "cpu_power_system": False,
                           "cpu_power_w": CPU, "gpu_power_system": False,
-                          "gpu_ctgp_offset": 10, **NO_SCRIPTS})
+                          "gpu_ctgp_offset": 10, **NO_TOOLS})
 
     def test_one_that_doesnt_fit_is_not_offered(self):
         bad = [mine(base="turbo"), mine(id="user-a", label="A", gpu_ctgp_offset=99),
@@ -729,63 +731,75 @@ class Editing(Applying):
         self.assertEqual(code, 400)
 
 
-class Scripts(ServerStub):
-    """A preset's CPU and GPU scripts: saved with it, run when it's put in
-    force, after the mode and before the app's own settings."""
+class Tools(ServerStub):
+    """A preset's CPU and GPU tools: saved with it, run when it's put in
+    force, after the mode and before the app's own settings; only those
+    config/app.yaml lists."""
 
     def setUp(self):
         super().setUp()
         self.ran = []
+        listed(self)
 
-        def run(key, text, dry_run=False):
-            self.m.log.append(("script", key))
-            self.ran.append(text)
+        def run(key, tool, dry_run=False):
+            self.m.log.append(("tool", key))
+            self.ran.append(tool["name"])
             return hardware.Change(key, None, "ran")
-        p = mock.patch.object(hardware.scripts, "run", side_effect=run)
+        p = mock.patch.object(hardware.tools, "run", side_effect=run)
         p.start()
         self.addCleanup(p.stop)
 
     def test_they_run_after_the_mode_and_before_the_overrides(self):
-        self.profile = {presets.KEY: [mine(cpu_power_w=CPU, cpu_script="c", gpu_script="g")]}
+        self.profile = {presets.KEY: [mine(cpu_power_w=CPU, cpu_tool=C, gpu_tool=G)]}
         self.m.mode = "even"
         out = self.d.presets.apply("user-cool")
         self.assertTrue(out["ok"], out)
-        order = [e[0] for e in self.m.log if e[0] in ("mode", "script", "cpu")]
-        self.assertEqual(order[:4], ["mode", "script", "script", "cpu"], self.m.log)
-        self.assertEqual(self.ran, ["c", "g"])
+        order = [e[0] for e in self.m.log if e[0] in ("mode", "tool", "cpu")]
+        self.assertEqual(order[:4], ["mode", "tool", "tool", "cpu"], self.m.log)
+        self.assertEqual(self.ran, ["False", "Echo"])
 
     def test_they_run_again_each_time_and_at_boot(self):
-        self.profile = {presets.KEY: [mine(cpu_script="c")]}
+        self.profile = {presets.KEY: [mine(gpu_tool=G)]}
         self.d.presets.apply("user-cool")
         self.d.presets.apply("user-cool")
-        self.assertEqual(self.ran, ["c", "c"])
-        self.assertIs(self.profile["cpu_script_system"], False)
+        self.assertEqual(self.ran, ["Echo", "Echo"])
+        self.assertIs(self.profile["gpu_tool_system"], False)
         Hardware().apply(self.profile)                 # what boot and waking apply
-        self.assertEqual(self.ran, ["c", "c", "c"])
+        self.assertEqual(self.ran, ["Echo"] * 3)
 
     def test_a_builtin_turns_them_off(self):
-        self.profile = {"cpu_script_system": False, "cpu_script": "c"}
+        self.profile = {"gpu_tool_system": False, "gpu_tool": G}
         self.d.presets.apply("fast")
         self.assertEqual(self.ran, [])
-        self.assertIs(self.profile["cpu_script_system"], True)
+        self.assertIs(self.profile["gpu_tool_system"], True)
+
+    def test_one_not_listed_never_runs_whatever_the_profile_says(self):
+        self.profile = {"gpu_tool_system": False, "gpu_tool": {"name": "sh", "args": "-c id"}}
+        with self.assertLogs(tools.log, "WARNING"):
+            Hardware().apply(self.profile)
+        self.assertEqual(self.ran, [])
 
     def test_saved_per_cooling_and_shown_in_the_list(self):
         self.profile, p = presets.save(self.m, {}, "Lact", "quiet", cooling="air",
-                                       cpu_script="lact x")
-        self.assertEqual(p.cpu_script, "lact x")
-        self.assertIsNone(p.gpu_script)
-        self.assertIn("CPU script", presets.summary(self.m, p))
-        with self.assertRaises(presets.PresetError):
-            presets.save(self.m, {}, "Bad", "quiet", cpu_script="a\0b")
+                                       gpu_tool={"name": "Echo", "args": " profile set x "})
+        self.assertEqual(p.gpu_tool, {"name": "Echo", "args": "profile set x"})
+        self.assertIsNone(p.cpu_tool)
+        self.assertIn("GPU: Echo", presets.summary(self.m, p))
+        for bad in ({"name": "sh"}, {"name": "Echo", "args": "'open"}):
+            with self.subTest(bad=bad), self.assertRaises(presets.PresetError):
+                presets.save(self.m, {}, "Bad", "quiet", gpu_tool=bad)
 
-    def test_whats_in_force_counts_the_script(self):
-        self.profile = {presets.KEY: [mine(cpu_script="c"), mine(id="user-b", label="B")]}
+    def test_whats_in_force_counts_the_tool(self):
+        self.profile = {presets.KEY: [mine(gpu_tool=G), mine(id="user-b", label="B")]}
         self.d.presets.apply("user-cool")
         state = self.d.hw.read_state()
         self.assertEqual(presets.match(self.m, self.profile, state), "user-cool")
 
+    def test_the_listing_offers_the_installed_ones(self):
+        self.assertEqual(self.d.presets.listing()["tools"], {"cpu": ["False"], "gpu": ["Echo"]})
+
     def test_never_drift(self):
-        prof = {"cpu_script_system": False, "cpu_script": "c"}
+        prof = {"gpu_tool_system": False, "gpu_tool": G}
         self.assertEqual(Hardware().drift(prof), {})
 
 

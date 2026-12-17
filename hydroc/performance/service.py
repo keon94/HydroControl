@@ -21,7 +21,7 @@ from hydroc.fans.service import FanService
 from hydroc.lpp.events import AIR
 from hydroc.lpp.profile_service import DockProfiles
 from hydroc.performance import modes as nativemode
-from hydroc.performance import power, presets
+from hydroc.performance import power, presets, tools
 from hydroc.support import notify
 from hydroc.support.logs import log_changes
 
@@ -75,6 +75,7 @@ class PresetService:
                 "current": {"base": now.base,
                             **{k: getattr(now, k)
                                for k in (*presets.SETTINGS, *presets.CHOICES)}},
+                "tools": tools.offered(),
                 "native": nativemode.describe(m),
                 "native_active": state.get("native_mode")}
 

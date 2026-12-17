@@ -32,7 +32,7 @@ from hydroc.core import machine
 from hydroc.core.models import Change, Group
 from hydroc.gpu import mode as gpumode
 from hydroc.fans import curves as fans
-from hydroc.performance import scripts
+from hydroc.performance import tools
 from hydroc.performance.cpuload import CpuLoad
 from hydroc.fans.state import FanState
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
@@ -625,10 +625,11 @@ class Hardware:
                 write("native_mode", m.apply_mode, want_native)
                 mode_written = changes[-1].ok
 
-        # 0a. The user's own scripts, after the mode (which may reset what
-        #     they set) and before the app's overrides, which have the last
-        #     word. Run every time they're applied: nothing reads them back.
-        changes.extend(scripts.run_all(desired, dry_run))
+        # 0a. The tools the user chose (config/app.yaml's only), after the
+        #     mode (which may reset what they set) and before the app's
+        #     overrides, which have the last word. Run every time they're
+        #     applied: nothing reads them back.
+        changes.extend(tools.run_all(desired, dry_run))
 
         # 0b. What sits on top of the mode. A mode change may reset any of
         #     it (the firmware sets its own limits with the mode), so after

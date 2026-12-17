@@ -312,10 +312,11 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   border-radius:var(--radius-sm);padding:4px 8px;font:400 13px var(--font-mono);text-align:right;
   font-variant-numeric:tabular-nums}
 .tempin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
-.script{display:block;width:100%;box-sizing:border-box;margin-top:var(--space-2);resize:vertical;
-  background:var(--surface-2);color:inherit;border:1px solid var(--border);border-radius:var(--radius-sm);
-  padding:6px 8px;font:400 12px/1.4 var(--font-mono);tab-size:4}
-.script:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
+.toolrow{display:flex;gap:8px;margin-top:var(--space-2)}
+.toolrow select,.toolrow input{background:var(--surface-2);color:inherit;border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:4px 8px;font:400 12px var(--font-mono)}
+.toolrow input{flex:1;min-width:0}
+.toolrow select:focus,.toolrow input:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
 .tempin[aria-invalid="true"]{border-color:var(--danger)}
 .tccset{display:inline-flex;align-items:center;gap:8px}
 .hexin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
@@ -704,7 +705,7 @@ async function refreshState(){
   S.health=await api('/api/health');
   const pz=await api('/api/presets');
   if(pz){S.presets=pz.presets||[];S.applied=pz.applied;S.button=pz.button||{};
-    S.presetCurrent=pz.current||{};
+    S.presetCurrent=pz.current||{};S.tools=pz.tools||{};
     const co=pz.cooling||{};S.cooling=co.now||'air';S.coolings=co.kinds||[];
     S.onPower=pz.on_power||{};
     S.native=pz.native||[];S.nativeActive=pz.native_active||null;}
@@ -1967,8 +1968,8 @@ function savedSettings(p,c){
   return {id:p.id,base:p.base,cooling:c,cpu_system:s.cpu_power_w==null,cpu_power_w:s.cpu_power_w||{},
     gpu_system:s.gpu_ctgp_offset==null,gpu_ctgp_offset:s.gpu_ctgp_offset??0,
     freq_system:s.cpu_freq_mhz==null,cpu_freq_mhz:s.cpu_freq_mhz||null,
-    cpu_script_on:s.cpu_script!=null,cpu_script:s.cpu_script||'',
-    gpu_script_on:s.gpu_script!=null,gpu_script:s.gpu_script||'',
+    cpu_tool_on:s.cpu_tool!=null,cpu_tool:s.cpu_tool||null,
+    gpu_tool_on:s.gpu_tool!=null,gpu_tool:s.gpu_tool||null,
     fan_profile:s.fan_profile??null,dock_profile:s.dock_profile??null};
 }
 // The fan and dock profiles in force, by name (null: the system's).
@@ -1984,12 +1985,12 @@ function inForceSettings(){
     cpu_system:sys('cpu_power'),cpu_power_w:S.profile.cpu_power_w||{},
     gpu_system:sys('gpu_power'),gpu_ctgp_offset:S.profile.gpu_ctgp_offset??0,
     freq_system:sys('cpu_freq'),cpu_freq_mhz:S.profile.cpu_freq_mhz||null,
-    ...scriptsInForce(),...choicesInForce()};
+    ...toolsInForce(),...choicesInForce()};
 }
-// The CPU and GPU scripts the profile holds in force; one blank is none.
-function scriptsInForce(){
+// The CPU and GPU tools the profile holds in force.
+function toolsInForce(){
   const o={},pr=S.profile||{};
-  for(const k of SCRIPTS){const t=pr[k+'_system']===false&&(pr[k]||'').trim()?pr[k]:'';
+  for(const k of TOOLS){const t=pr[k+'_system']===false&&pr[k]&&pr[k].name?pr[k]:null;
     o[k+'_on']=!!t;o[k]=t;}
   return o;
 }
@@ -2008,7 +2009,7 @@ function isInForce(vs){
     &&vs.freq_system===f.freq_system&&(vs.cpu_system||same(vs.cpu_power_w,f.cpu_power_w))
     &&(vs.gpu_system||vs.gpu_ctgp_offset===f.gpu_ctgp_offset)
     &&(vs.freq_system||same(vs.cpu_freq_mhz,f.cpu_freq_mhz))
-    &&SCRIPTS.every(k=>scriptOf(vs,k)===scriptOf(f,k))
+    &&TOOLS.every(k=>sameTool(toolOf(vs,k),toolOf(f,k)))
     &&vs.fan_profile===f.fan_profile&&vs.dock_profile===f.dock_profile;
 }
 // Whether the draft names other fan or dock profiles than its preset does.
@@ -2026,7 +2027,7 @@ function settingsOf(vs){
   put('cpu_power','cpu_power_system',vs.cpu_system,'cpu_power_w',vs.cpu_power_w);
   put('gpu_power','gpu_power_system',vs.gpu_system,'gpu_ctgp_offset',vs.gpu_ctgp_offset);
   put('cpu_freq','cpu_freq_system',vs.freq_system,'cpu_freq_mhz',vs.cpu_freq_mhz);
-  for(const k of SCRIPTS){const t=scriptOf(vs,k);out[k+'_system']=t==null;if(t!=null)out[k]=t;}
+  for(const k of TOOLS){const t=toolOf(vs,k);out[k+'_system']=t==null;if(t!=null)out[k]=t;}
   return out;
 }
 // The CPU: its frequency range and its power limits, each a section with
@@ -2038,27 +2039,38 @@ function cpuCard(){
   const vs=shown(),now=coolView()===S.cooling?S.state:null;
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU</div><span class="kv">${esc(viewLabel(selected()))}</span></div>
-    ${scriptSection('cpu_script',vs)}
+    ${toolSection('cpu_tool',vs)}
     ${hasF?cpuFreqSection(f.spec,vs,now):''}${hasW?cpuPowerSection(w.spec,vs,now):''}</div>`;
 }
-// The scripts a preset may run, CPU's then GPU's (hydroc/performance/scripts.py).
-const SCRIPTS=['cpu_script','gpu_script'];
-// Settings `vs`'s script `k`: its text while on and not blank, else null.
-function scriptOf(vs,k){return vs[k+'_on']&&(vs[k]||'').trim()?vs[k]:null;}
-// A card's first section: a script of the user's own, run as root before
-// the overrides below, each time the preset is put in force.
-function scriptSection(k,vs){
-  const on=!!vs[k+'_on'];
-  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-3)">Use script</div>
+// The tools a preset may run, CPU's then GPU's (hydroc/performance/tools.py).
+const TOOLS=['cpu_tool','gpu_tool'];
+// The tools the app offers for tool `k`'s part, by name (config/app.yaml).
+function toolNames(k){return (S.tools||{})[k.split('_')[0]]||[];}
+// Settings `vs`'s tool `k`, {name,args}, while on; else null.
+function toolOf(vs,k){const t=vs[k];
+  return vs[k+'_on']&&t&&t.name?{name:t.name,args:(t.args||'').trim()}:null;}
+function sameTool(a,b){return a===b||!!(a&&b&&a.name===b.name&&a.args===b.args);}
+// A card's first section: one of the tools the app lists, with the
+// arguments the user gives, run as root before the overrides below each
+// time the preset is put in force. None listed, and none on: no section.
+function toolSection(k,vs){
+  const on=!!vs[k+'_on'],t=vs[k]||{},names=toolNames(k);
+  if(!names.length&&!on)return '';
+  const opts=[...new Set([...names,...(t.name?[t.name]:[])])];
+  const part=k==='cpu_tool'?'CPU':'GPU';
+  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-3)">Use tool</div>
     <div class="row" style="margin-top:var(--space-2)">
       <button class="sw" id="${k}-sw" aria-pressed="${on}"><i></i></button>
-      <div style="flex:1;line-height:1.25"><div style="font-size:13px">Run a script</div>
+      <div style="flex:1;line-height:1.25"><div style="font-size:13px">Run a tool</div>
         <div class="lbl" style="font-size:11px">${on
-          ?'Run by the service, as root, each time this preset is put in force, at boot and on waking: first, before the settings below.'
-          :'No script.'}</div></div></div>
-    ${on?`<textarea class="script" id="${k}-text" data-keep rows="5" maxlength="8000" spellcheck="false"
-      autocomplete="off" aria-label="${k==='cpu_script'?'CPU':'GPU'} script"
-      placeholder="Shell, e.g. lact cli …">${esc(vs[k]||'')}</textarea>`:''}`;
+          ?'Run by the service, as root, each time this preset is put in force, at boot and on waking: first, before the settings below. The arguments go to the tool as they are, never through a shell.'
+          :'No tool.'}</div></div></div>
+    ${on?`<div class="toolrow">
+      <select id="${k}-name" aria-label="${part} tool">${opts.map(n=>
+        `<option value="${esc(n)}"${n===t.name?' selected':''}>${esc(n)}${names.includes(n)?'':' (not installed)'}</option>`).join('')}</select>
+      <input type="text" id="${k}-args" data-keep maxlength="1000" spellcheck="false" autocomplete="off"
+        aria-label="${part} tool arguments" placeholder="Arguments" value="${esc(t.args||'')}">
+    </div>`:''}`;
 }
 const ghz=mhz=>(mhz/1000).toFixed(2)+' GHz';
 // A frequency slider's value: its ends exactly, else to 100 MHz.
@@ -2128,12 +2140,12 @@ function coolingCard(){
         Fans and Cooling Dock pages: Open shows the one chosen there, and saving it there while it's in force puts the change in force at once.`}</div>
   </div>`;
 }
-// The GPU in a preset: its script, and its power where the machine has it.
+// The GPU in a preset: its tool, and its power where the machine has it.
 function gpuPresetCard(){
   const g=(S.power||{}).gpu_power,vs=shown();
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">GPU</div><span class="kv">${esc(viewLabel(selected()))}</span></div>
-    ${scriptSection('gpu_script',vs)}${g&&g.supported?gpuPowerSection(g.spec,vs):''}</div>`;
+    ${toolSection('gpu_tool',vs)}${g&&g.supported?gpuPowerSection(g.spec,vs):''}</div>`;
 }
 function gpuPowerSection(spec,vs){
   const sys=vs.gpu_system,v=vs.gpu_ctgp_offset;
@@ -3260,18 +3272,21 @@ function bindPowerCards(){
     r.onchange=()=>redraft({freq_system:false,cpu_freq_mhz:freqv()});});
   if(gpuoff){gpuoff.oninput=()=>{const t=$('#gpuw');if(t)t.textContent=gpuoff.value;};
     gpuoff.onchange=()=>redraft({gpu_system:false,gpu_ctgp_offset:+gpuoff.value});}
-  SCRIPTS.forEach(bindScript);
+  TOOLS.forEach(bindTool);
   bindCoolingCard();
 }
-// A script's switch and text. Typing changes the draft without a rebuild
-// (the first key makes the draft, and render() keeps the caret); leaving
-// the box redraws only the bar, so a click that left it lands.
-function bindScript(k){
-  const sw=$('#'+k+'-sw'),ta=$('#'+k+'-text');
-  if(sw)sw.onclick=()=>redraft({[k+'_on']:!shown()[k+'_on']});
-  if(!ta)return;
-  ta.oninput=()=>{if(hasDraft())S.presetDraft[k]=ta.value;else redraft({[k]:ta.value});};
-  ta.onchange=()=>{if(hasDraft())S.presetDraft[k]=ta.value;redrawPerfBar();};
+// A tool's switch, name and arguments. Typing changes the draft without a
+// rebuild (the first key makes the draft, and render() keeps the caret);
+// leaving the box redraws only the bar, so a click that left it lands.
+function bindTool(k){
+  const sw=$('#'+k+'-sw'),sel=$('#'+k+'-name'),inp=$('#'+k+'-args');
+  const cur=()=>shown()[k]||{name:toolNames(k)[0]||'',args:''};
+  if(sw)sw.onclick=()=>redraft({[k+'_on']:!shown()[k+'_on'],[k]:cur()});
+  if(sel)sel.onchange=()=>redraft({[k]:{...cur(),name:sel.value}});
+  if(!inp)return;
+  const put=()=>{S.presetDraft[k]={...cur(),args:inp.value};};
+  inp.oninput=()=>{if(hasDraft())put();else redraft({[k]:{...cur(),args:inp.value}});};
+  inp.onchange=()=>{if(hasDraft())put();redrawPerfBar();};
 }
 // The preset's fan and dock profiles, and the way to each on its page.
 function bindCoolingCard(){
@@ -3316,7 +3331,7 @@ async function saveShown(){
   const d=await postJSON('/api/presets/save',{id:p.id,name:p.label,base:p.base,cooling:coolView(),
     cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset,
     cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz,
-    cpu_script:scriptOf(vs,'cpu_script'),gpu_script:scriptOf(vs,'gpu_script'),
+    cpu_tool:toolOf(vs,'cpu_tool'),gpu_tool:toolOf(vs,'gpu_tool'),
     fan_profile:vs.fan_profile,dock_profile:vs.dock_profile});
   if(d&&d.ok)S.presetDraft=null;
   presetReply(d,`saved ${viewLabel(p)}`);
@@ -3361,7 +3376,7 @@ function bindPerfBar(){
   bindActionBar('perfbar',{undo:()=>{S.presetDraft=null;render();},save:saveShown,apply:applyShown});
 }
 // The bar alone, drawn again: a change that mustn't rebuild the page under
-// the pointer (leaving a script's box for a click elsewhere).
+// the pointer (leaving a tool's arguments for a click elsewhere).
 function redrawPerfBar(){
   const el=$('#perfbar');if(!el)return;
   el.outerHTML=perfBar();bindPerfBar();

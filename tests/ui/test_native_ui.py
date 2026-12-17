@@ -75,27 +75,32 @@ class UIExposesNativeModesTest(unittest.TestCase):
             i = self.src.index(card)
             self.assertIn("shown()", self.src[i:i + 500])
         cards = self.src[self.src.index("function bindPowerCards"):self.src.index("function presetReply")]
-        # three switches, three sliders, a choice, and a script's switch
-        # and first key
-        self.assertEqual(cards.count("redraft({"), 9)
+        # three switches, three sliders, a choice, and a tool's switch,
+        # name and first key
+        self.assertEqual(cards.count("redraft({"), 10)
         self.assertNotIn("applySettings(", cards)
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
 
-    def test_cpu_and_gpu_cards_open_with_a_script(self):
-        """Each card's first section is Use script: a switch, and while it's
-        on a box whose text survives the auto-reload; the script is saved
-        with the preset and sent with a draft applied."""
-        for card, key in (("function cpuCard", "cpu_script"), ("function gpuPresetCard", "gpu_script")):
+    def test_cpu_and_gpu_cards_open_with_a_tool(self):
+        """Each card's first section is Use tool: a switch, and while it's
+        on a choice of the tools the app lists and a line of arguments that
+        survives the auto-reload; the tool is saved with the preset and sent
+        with a draft applied. No free shell anywhere."""
+        for card, key in (("function cpuCard", "cpu_tool"), ("function gpuPresetCard", "gpu_tool")):
             body = self.src[self.src.index(card):][:600]
-            first = body.index("${scriptSection('" + key)
+            first = body.index("${toolSection('" + key)
             self.assertTrue(all(first < body.index(s) for s in ("Section(f.spec", "gpuPowerSection(")
                                 if s in body), body)
-        sec = self.src[self.src.index("function scriptSection"):][:1200]
-        self.assertIn("Use script", sec)
-        self.assertIn('<textarea class="script"', sec)
+        sec = self.src[self.src.index("function toolSection"):][:2000]
+        self.assertIn("Use tool", sec)
+        self.assertIn("<select", sec)
+        self.assertIn("toolNames(k)", sec)
         self.assertIn("data-keep", sec)
+        self.assertIn("if(!names.length&&!on)return '';", sec)
+        self.assertNotIn("<textarea", self.src)
+        self.assertIn("S.tools=pz.tools", self.src)
         save = self.src[self.src.index("async function saveShown"):][:700]
-        self.assertIn("cpu_script:scriptOf(vs,'cpu_script')", save)
+        self.assertIn("cpu_tool:toolOf(vs,'cpu_tool')", save)
         self.assertIn("out[k+'_system']=t==null", self.src[self.src.index("function settingsOf"):][:900])
 
     def test_undo_save_and_apply_are_in_a_bar_at_the_foot(self):

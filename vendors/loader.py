@@ -236,6 +236,19 @@ def _schema_problems(validator, instance, where: str) -> list[str]:
     return [f"{where}{'/' + path if path else ''}: {err.message}"]
 
 
+def load_checked(path: str, schema: str):
+    """One YAML file that stands alone, checked against its own schema
+    (config/app.yaml, say). ConfigError if it can't be read or isn't valid."""
+    _libraries()
+    from jsonschema import Draft202012Validator
+    doc = load_yaml(path)
+    problems = _schema_problems(Draft202012Validator(load_yaml(schema)), doc,
+                            os.path.basename(path))
+    if problems:
+        raise ConfigError(problems)
+    return doc
+
+
 # -- the data ------------------------------------------------------------------
 
 def patches_dir_for(config_dir: str) -> str:
