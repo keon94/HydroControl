@@ -18,8 +18,9 @@ from collections.abc import Callable
 
 from hydroc import cli
 from hydroc.apply import ApplyService, apply_saved
-from hydroc.battery import dimming, powersaver
+from hydroc.battery import dimming, estimate, powersaver
 from hydroc.battery import events as battery_events
+from hydroc.battery.estimate import ChargeEstimator
 from hydroc.battery.watcher import PowerWatcher
 from hydroc.core import events, machine
 from hydroc.core.gate import FirmwareGate
@@ -146,6 +147,7 @@ class Daemon:
         # while a page asks (?gpu=1), so a window showing none never queries it.
         self.kernel_telemetry = Sampled(self.hw.kernel_telemetry)
         self.ec_telemetry = Sampled(self.hw.ec_telemetry)
+        self.charge = ChargeEstimator(samples=estimate.ema_samples())
         reader = GpuReadings(dgpu)
         self.gpu_telemetry = Sampled(lambda: dataclasses.asdict(reader.read()))
         self.monitoring = MonitoringService(
@@ -164,9 +166,12 @@ class Daemon:
 
     def readings(self, *, gpu: bool = False) -> dict:
         """The kernel's and the EC's readings, each as fresh as its interval,
-        and the GPU's own when asked; with the power source."""
-        return {**(self.kernel_telemetry.get() or {}), **(self.ec_telemetry.get() or {}),
+        and the GPU's own when asked; with the power source, and the
+        battery's charge and rate carried forward between the EC's steps."""
+        ec = self.ec_telemetry.get() or {}
+        return {**(self.kernel_telemetry.get() or {}), **ec,
                 **(self.gpu_telemetry.get() if gpu else {}),
+                **self.charge.observe(ec).telemetry(),
                 "power_source": battery_events.power_source.state}
 
     def lpp(self, request: dict, timeout: float = 12.0) -> dict:

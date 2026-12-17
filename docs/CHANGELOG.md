@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### The battery between the EC's reports
+
+- The EC reports the battery's charge in whole percent (64 mAh on the
+  HYDROC-16 G2), about two minutes apart at 2 A, while the current it
+  reports holds still. The service now takes each step it reports as a
+  sample of the rate (the step over the time since the last), averages
+  them (an exponential moving average over up to 50, set in
+  `config/app.yaml` `battery_estimate`), and carries the charge forward
+  at that rate between steps, never more than a step from what the EC
+  says. Until two steps have been seen, and again after plugging in or
+  unplugging, the rate is the EC's own current.
+- The Statistics pane and the tray show the rate as `+31.05 Wh/h, +0.52
+  Wh/m`, the charge as `57 % (56.47 Wh/99.07 Wh)` (two decimals), and the
+  time to full or empty from both. `/api/telemetry` serves the estimate
+  (`est_charge_mah`, `est_rate_ma`, `est_samples`).
+
 ### HydroControl in the panel's tray; Apply now
 
 - A tray icon, the app's droplet, shows the live figures when the pointer
@@ -32,7 +48,7 @@
   temperature, load and package power; the GPU's core and memory clocks,
   load and temperature; the CPU and GPU fans' duty; the cooler's fan and
   pump; the power source, the battery's rate in or out, its charge (as
-  `63 % (62.415 Wh/99.072 Wh)`, mAh at the pack's design voltage), and the
+  `63 % (62.42 Wh/99.07 Wh)`, mAh at the pack's design voltage), and the
   time to empty while it drains or to full while it charges. Full is
   where the charge mode stops (Balanced at 80 %, per the maker), as the
   current flowing now would take it. The cooler's figures are what the

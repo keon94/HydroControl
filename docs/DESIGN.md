@@ -647,6 +647,14 @@ name. The engine's own `EC` object writes nothing. See
      `GET /api/stats?items=…`, with the count of presets put in force and
      how soon to ask again. The GPU is asked only for the GPU's figures,
      the dock only for its own. `GET /api/stats/catalog` lists them.
+   - The battery's charge and rate between the EC's reports
+     (`hydroc/battery/estimate.py`): the EC can report the charge in
+     coarse steps minutes apart, so each step is a sample of the rate (the
+     step over the time since the last) and their EMA, over up to
+     `battery_estimate.ema_samples` of them (`config/app.yaml`), carries
+     the charge forward, within a step of what the EC says. The first step
+     seen starts no sample (when it happened is unknown); a turn from
+     charging to draining starts again, from the EC's own current.
    - Every preset put in force is logged with the one it replaces and its
      cause: chosen in the app or from the tray, the profile button, a power or cooling
      change, and what told the service of it (`preset fast -> user-cool

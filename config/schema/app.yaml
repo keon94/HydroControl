@@ -34,6 +34,16 @@ properties:
       kernel:
         description: What the kernel counts (CPU load and clock, package power, the GPU's figures).
         $ref: "#/$defs/interval"
+  battery_estimate:
+    description: >
+      The battery's charge between the EC's reports: each step it reports
+      is a sample of the rate, averaged (an exponential moving average)
+      over up to `ema_samples` of them.
+    type: object
+    required: [ema_samples]
+    additionalProperties: false
+    properties:
+      ema_samples: { type: integer, minimum: 1, maximum: 1000 }
 $defs:
   interval:
     description: >

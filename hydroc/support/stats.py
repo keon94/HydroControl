@@ -56,37 +56,60 @@ def _hours(h: float) -> str:
     return f"{m // 60}:{m % 60:02d}"
 
 
+def _charge_mah(t: dict) -> float | None:
+    """The charge now: carried forward between the EC's steps, else as it
+    reported it."""
+    est = t.get("est_charge_mah")
+    return est if est is not None else t.get("charge_now_mah")
+
+
+def _rate_ma(t: dict) -> float | None:
+    """mA into (+) or out of (−) the battery: averaged over the EC's steps,
+    else its own current, signed by its status."""
+    if t.get("est_rate_ma") is not None:
+        return t["est_rate_ma"]
+    if t.get("current_ma") is None:
+        return None
+    return {"Charging": 1, "Discharging": -1}.get(t.get("status"), 0) * t["current_ma"]
+
+
+def _wh(mah: float, t: dict) -> float:
+    """mAh as Wh at the pack's design voltage, as the battery reports no
+    energy of its own."""
+    return mah * t["voltage_design_mv"] / 1e6
+
+
 def battery_rate(f: Figures) -> str:
-    """Watts into (+) or out of (−) the battery."""
-    t = f.tel
-    if t.get("current_ma") is None or t.get("voltage_mv") is None:
+    """Energy into (+) or out of (−) the battery, an hour and a minute."""
+    t, ma = f.tel, _rate_ma(f.tel)
+    if ma is None or not t.get("voltage_design_mv"):
         return NONE
-    w = t["current_ma"] * t["voltage_mv"] / 1e6
-    return {"Discharging": f"−{w:.1f} W", "Charging": f"+{w:.1f} W"}.get(t.get("status"), "0 W")
+    w = _wh(ma, t)
+    sign = "+" if w > 0 else "−" if w < 0 else ""
+    return f"{sign}{abs(w):.2f} Wh/h, {sign}{abs(w) / 60:.2f} Wh/m"
 
 
 def battery_charge(f: Figures) -> str:
-    """The charge in percent, and in Wh now and when full: mAh at the pack's
-    design voltage, as the battery reports no energy of its own."""
+    """The charge in percent (the EC's), and in Wh now and when full."""
     t = f.tel
     if t.get("capacity_pct") is None:
         return NONE
-    v, now, full = t.get("voltage_design_mv"), t.get("charge_now_mah"), t.get("charge_full_mah")
-    if not (v and now is not None and full):
+    now, full = _charge_mah(t), t.get("charge_full_mah")
+    if not (t.get("voltage_design_mv") and now is not None and full):
         return f"{t['capacity_pct']} %"
-    return f"{t['capacity_pct']} % ({now * v / 1e6:.3f} Wh/{full * v / 1e6:.3f} Wh)"
+    return f"{t['capacity_pct']} % ({_wh(now, t):.2f} Wh/{_wh(full, t):.2f} Wh)"
 
 
 def battery_left(f: Figures) -> str:
-    """Hours:minutes at the current flowing now: to empty while discharging,
-    to where charging stops while charging. Neither while it does neither."""
+    """Hours:minutes at the rate now: to empty while discharging, to where
+    charging stops while charging. Neither while it does neither."""
     t = f.tel
-    ma, now = t.get("current_ma"), t.get("charge_now_mah")
+    ma, now = _rate_ma(t), _charge_mah(t)
     if not ma or now is None:
         return NONE
-    if t.get("status") == "Discharging":
-        return _hours(now / ma)
-    if t.get("status") != "Charging" or not t.get("charge_full_mah"):
+    if ma < 0:
+        return _hours(now / -ma)
+    if not t.get("charge_full_mah"):
         return NONE
     to = t["charge_full_mah"] * f.charge_stop / 100 - now
     return _hours(to / ma) if to > 0 else NONE
@@ -109,12 +132,14 @@ STATS: tuple[Stat, ...] = (
     Stat("power_source", "Power", "On",
          lambda f: POWER_SOURCES.get(f.tel.get("power_source"), NONE)),
     Stat("battery_rate", "Power", "Rate", battery_rate,
-         why="into the battery (+) or out of it (−)"),
+         why="into the battery (+) or out of it (−), in Wh an hour and a minute: "
+             "averaged over the steps the EC reports the charge in"),
     Stat("battery_pct", "Power", "Battery", battery_charge,
-         why="the charge now and when full, in Wh at the pack's design voltage"),
+         why="the charge now and when full, in Wh at the pack's design voltage; "
+             "carried forward at the rate between the EC's steps"),
     Stat("battery_left", "Power", "Time left", battery_left,
          head=lambda f: "To full" if f.tel.get("status") == "Charging" else "To empty",
-         why="at the current flowing now: to empty while it drains; "
+         why="at the rate: to empty while it drains; "
              "while it charges, to where the charge mode stops"),
 )
 BY_ID = {s.id: s for s in STATS}

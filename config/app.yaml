@@ -30,3 +30,11 @@ gpu:
 monitoring:
   ec:     { min_ms: 500, max_ms: 10000, default_ms: 1000 }
   kernel: { min_ms: 250, max_ms: 10000, default_ms: 1000 }
+
+# battery_estimate: the battery's charge between the EC's reports. The EC
+# can report it in coarse steps (whole percent on some machines), minutes
+# apart. Each step it reports is a sample of the rate (the step over the
+# time since the last); their exponential moving average, over up to
+# `ema_samples` of them, carries the charge forward between steps.
+battery_estimate:
+  ema_samples: 50

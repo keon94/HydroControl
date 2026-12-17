@@ -66,21 +66,32 @@ class TheBattery(unittest.TestCase):
         got = shown({"status": "Discharging", "current_ma": 2100, "capacity_pct": 63,
                      "charge_now_mah": 4032, "power_source": "battery"})
         self.assertEqual(got["power_source"][1], "Battery")
-        self.assertEqual(got["battery_rate"][1], "−32.7 W")
-        self.assertEqual(got["battery_pct"][1], "63 % (62.415 Wh/99.072 Wh)")
+        self.assertEqual(got["battery_rate"][1], "−32.51 Wh/h, −0.54 Wh/m")
+        self.assertEqual(got["battery_pct"][1], "63 % (62.42 Wh/99.07 Wh)")
         self.assertEqual(got["battery_left"], ("To empty", "1:55"))
 
     def test_charging_to_where_the_charge_mode_stops(self):
         tel = {"status": "Charging", "current_ma": 2006, "charge_now_mah": 2304, "capacity_pct": 36}
         self.assertEqual(shown(tel, stop=80)["battery_left"], ("To full", "1:24"))
         self.assertEqual(shown(tel)["battery_left"], ("To full", "2:03"))
-        self.assertEqual(shown(tel)["battery_rate"][1], "+31.2 W")
+        self.assertEqual(shown(tel)["battery_rate"][1], "+31.05 Wh/h, +0.52 Wh/m")
 
     def test_past_the_stop_or_idle_no_time(self):
         past = {"status": "Charging", "current_ma": 500, "charge_now_mah": 5440}
         self.assertEqual(shown(past, stop=80)["battery_left"][1], "—")
         idle = shown({"status": "Full", "current_ma": 0, "charge_now_mah": 6400, "capacity_pct": 100})
-        self.assertEqual((idle["battery_rate"][1], idle["battery_left"][1]), ("0 W", "—"))
+        self.assertEqual((idle["battery_rate"][1], idle["battery_left"][1]), ("0.00 Wh/h, 0.00 Wh/m", "—"))
+
+
+    def test_the_estimate_carries_the_charge_and_sets_the_rate(self):
+        """Between the EC's steps: the charge carried forward, the rate the
+        average of the steps, the time left from both."""
+        tel = {"status": "Charging", "current_ma": 2006, "charge_now_mah": 3584,
+               "capacity_pct": 56, "est_charge_mah": 3616, "est_rate_ma": 1600}
+        got = shown(tel)
+        self.assertEqual(got["battery_pct"][1], "56 % (55.98 Wh/99.07 Wh)")
+        self.assertEqual(got["battery_rate"][1], "+24.77 Wh/h, +0.41 Wh/m")
+        self.assertEqual(got["battery_left"], ("To full", "1:44"))
 
 
 class Served(unittest.TestCase):
