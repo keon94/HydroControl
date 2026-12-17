@@ -663,6 +663,13 @@ name. The engine's own `EC` object writes nothing. See
      renames a profile in the presets that name it, and a profile a preset
      names can't be deleted. Saving the profile in force writes it at once
      (the fans' curves, or the dock's); nothing else on those pages writes.
+     On the Fans page `System` is listed first, as the dock's is: picked
+     when the fans are the system's, its charts are read-only and draw no
+     curve, as the firmware doesn't say what it follows (the fan tables hold
+     only what's written, and the curves `/api/fan` reports while the fans
+     are the system's are the saved ones, to edit), only where it has the
+     fans while it does. Every profile can be picked and changed whatever
+     is in force.
    - A profile kept before this (`fan_profiles` across coolings, with
      `fan_profile_for` per cooling, and the dock's curves in its state file)
      is upgraded once at start (`Daemon._upgrade`): each fan profile becomes

@@ -388,6 +388,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .curvechart .cpt{fill:var(--color-accent);cursor:move;r:calc(6px / var(--cs,1))}
 .curvechart .cpt.fixed{cursor:ns-resize}
 .curvechart .cpt:hover{r:calc(8px / var(--cs,1))}
+.curvechart.ro .cpt{cursor:default}
+.curvechart.ro .cpt:hover{r:calc(6px / var(--cs,1))}
 .curvechart .cnow{r:calc(6px / var(--cs,1))}
 .chart .fill{fill:color-mix(in oklab,var(--color-accent) 18%,transparent)}
 .chart .line{fill:none;stroke:var(--color-accent);stroke-width:1.6;
@@ -768,7 +770,24 @@ function fanOther(){return fanCoolView()!==fanNow();}
 const copyPts=a=>a.map(q=>q.slice());
 function fanList(c){return ((S.fan&&S.fan.by_cooling)||{})[c]||(c===fanNow()&&S.fan&&S.fan.profiles)||[];}
 function fanProfile(name,c=fanCoolView()){return fanList(c).find(x=>x.name===name)||null;}
-function fanLabel(p){return p.builtin?cap1(p.name):p.name;}
+function fanLabel(p){return p.system?'System':p.builtin?cap1(p.name):p.name;}
+// The fans left to the system, as one of the profiles to pick: it has no
+// name, and its curves are the firmware's own, read from the machine.
+const FAN_SYS='';
+// Whether the fans are the system's in cooling `c`: in the cooling in
+// force, as they are; in another, as the preset in force leaves them there.
+function fanSystemIn(c){
+  if(c===fanNow())return !!S.fan.system;
+  const p=presetInForce();return !!p&&!((p.cooling||{})[c]||p).fan_profile;
+}
+// Whether the ring on System's charts is the firmware's: the fans are
+// the system's now, in the cooling shown.
+function fanSystemLive(){return !!S.fan.system&&!fanBusy()&&!fanOther();}
+// Under System's charts: why there's no curve, and what the ring is.
+function fanSystemNote(){
+  return `System leaves the fans to the firmware, which doesn't say what curve it follows${
+    fanSystemLive()?'':': a ring shows where it has them while it does'}. Pick a profile for curves to change.`;
+}
 function fanName(name,c){const p=name&&fanProfile(name,c);return p?fanLabel(p):name||'System';}
 // The preset in force (S.applied), or null for Custom.
 function presetInForce(){return S.presets.find(p=>p.id===S.applied)||null;}
@@ -779,15 +798,20 @@ function fanInForce(c){
   if(c===fanNow())return S.fan.system?null:S.fan.active_profile||null;
   const p=presetInForce();return p?((p.cooling||{})[c]||p).fan_profile||null:null;
 }
-// The profile shown: the one picked (S.fanPick), else the one in force.
+// The profile shown: the one picked (S.fanPick, FAN_SYS for System),
+// else the one in force, System included; null for curves of no profile.
 function fanSel(){
   const p=S.fanPick,view=fanCoolView();
-  return p&&fanProfile(p,view)?p:fanInForce(view);
+  if(p===FAN_SYS)return FAN_SYS;
+  if(p&&fanProfile(p,view))return p;
+  return fanInForce(view)||(fanSystemIn(view)?FAN_SYS:null);
 }
 // The curves shown: the draft of the one picked (S.fanDraft) until Undo or
-// Save, else its curves.
+// Save, else its curves; System's: read-only and with no curve, as the
+// firmware's can't be read, but with where it has the fans.
 function fanShown(){
   const sel=fanSel(),d=S.fanDraft;
+  if(sel===FAN_SYS)return {name:FAN_SYS,system:true,cpu:[],gpu:[]};
   if(d&&d.name===sel&&d.cooling===fanCoolView())return d;
   const p=sel&&fanProfile(sel);
   return p?{name:p.name,builtin:p.builtin,...p.curves}:null;
@@ -1341,7 +1365,7 @@ function curveSvg(sp){
   const lv=sp.live,now=lv&&lv.t!=null&&lv.y!=null?
     `<circle cx="${cx(lv.t).toFixed(1)}" cy="${cy(lv.y).toFixed(1)}"
        class="cnow" r="4" fill="none" stroke="var(--color-warn)" stroke-width="2"/>`:'';
-  return `<svg class="curvechart" viewBox="0 0 ${CW} ${CH}" data-curve="${sp.id}">
+  return `<svg class="curvechart${sp.readonly?' ro':''}" viewBox="0 0 ${CW} ${CH}" data-curve="${sp.id}">
     ${floor}${yax}${grid}
     <path class="cline" d="${curvePath(sp)}" fill="none" stroke="var(--color-accent)" stroke-width="2"/>
     ${dots}${now}</svg>`;
@@ -1396,10 +1420,12 @@ function fanHyst(fan){
   return +Object.keys(n).sort((a,b)=>n[b]-n[a])[0];
 }
 function fanSpec(fan){
-  const pts=fanCurves()[fan]||[];
+  const pts=fanCurves()[fan]||[],sys=!!(fanShown()||{}).system;
   const live=fan==='cpu'?{t:S.tel.cpu_temp_c,p:S.tel.pwm1}:{t:S.tel.gpu_temp_c,p:S.tel.pwm2};
-  return {id:'fan-'+fan,pts:pts.map(p=>[p[0],p[2]]),floor:S.fan.min_duty||25,path:'line',
-    live:live.p==null||fanOther()?null:{t:live.t,y:Math.round(live.p*200/255)/2},
+  // System's: read-only, and the least duty is a profile's, not the firmware's
+  return {id:'fan-'+fan,pts:pts.map(p=>[p[0],p[2]]),floor:sys?0:S.fan.min_duty||25,path:'line',
+    readonly:sys,live:live.p==null||(sys?!fanSystemLive():fanOther())?null
+      :{t:live.t,y:Math.round(live.p*200/255)/2},
     fixed:i=>pts[i][0]<TMIN,
     tip:i=>`${pts[i][0]}°C → ${pts[i][2]}%  (falls back below ${pts[i][1]}°C)`};
 }
@@ -1431,9 +1457,8 @@ function vFans(){
   if(!S.fan.supported)return fanBoostCard()+`<div class="card"><div class="kick">Fan control</div>
     <div class="lbl">The fans follow the machine's own curves. ${esc(S.fan.why||'')}</div></div>`;
   return fanBoostCard()+fanControlCard()+fanProfilesCard()+(fanShown()?fanChartCards()
-    :`<div class="card" style="margin-top:var(--space-4)"><div class="lbl">${
-      fanInForce(fanCoolView())||S.fanPick?'':`The fans are the system's on ${esc(fanCoolName(fanCoolView()))}. `}Pick a
-      profile to see its curves for ${esc(fanCoolName(fanCoolView()))}.</div></div>`)+fanBar();
+    :`<div class="card" style="margin-top:var(--space-4)"><div class="lbl">The curves in force
+      are no profile's. Pick a profile to see its curves for ${esc(fanCoolName(fanCoolView()))}.</div></div>`)+fanBar();
 }
 // What's in force, and who put it there: the preset in force.
 function fanControlCard(){
@@ -1457,21 +1482,25 @@ function fanControlCard(){
 // right-click adds, renames or deletes.
 function fanProfilesCard(){
   const view=fanCoolView(),profs=fanList(view),sel=fanSel(),live=fanInForce(view);
-  const tag=p=>p.name!==live?'':fanOther()?' · the preset\'s':' · in force';
+  const mark=fanOther()?' · the preset\'s':' · in force';
+  const tag=p=>p.name!==live?'':mark;
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">Fan profiles</div></div>
     ${fanCools().length>1?`<div class="seg" id="fancool" style="align-self:flex-start;margin-top:var(--space-3)">${
       fanCools().map(c=>`<button data-v="${esc(c.id)}" aria-pressed="${c.id===view}">${esc(c.name)}${
         c.id===fanNow()?' · in force':''}</button>`).join('')}</div>`:''}
-    <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">${
+    <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">
+      <button data-v="${FAN_SYS}" aria-pressed="${sel===FAN_SYS}" aria-haspopup="menu">System${
+        fanSystemIn(view)?mark:''}</button>${
       profs.map(p=>`<button data-v="${esc(p.name)}" aria-pressed="${sel===p.name}"
         aria-haspopup="menu">${esc(fanLabel(p))}${tag(p)}</button>`).join('')}</div>
     ${namePrompt('fans')}
     <div class="lbl" style="margin-top:var(--space-2)">${fanCools().length>1
       ?`${esc(fanCoolName(view))}'s profiles: each cooling has its own. `:''}Click one to see its
       curves below and change them, then Save at the bottom: saving the one in force writes it
-      to the fans at once. Right-click one to add a profile from it, or to rename or delete one
-      of yours. One a preset uses can't be deleted.</div>
+      to the fans at once. System leaves the fans to the firmware: it can't be changed. Right-click
+      a profile to add one from it, or to rename or delete one of yours. One a preset uses
+      can't be deleted.</div>
     <div class="lbl" id="fanmsg"${S.fanMsg&&S.fanMsg.bad?' style="color:var(--color-danger)"'
       :S.fanMsg?' style="color:var(--color-accent)"':''}>${esc((S.fanMsg||{}).text||'')}</div>
   </div>`;
@@ -1479,6 +1508,9 @@ function fanProfilesCard(){
 // Undo and Save for the curves shown, and why each can't be used.
 function fanBar(){
   const s=fanShown(),draft=!!s&&s===S.fanDraft,view=fanCoolView(),busy=fanBusy();
+  if(fanSel()===FAN_SYS)return actionBar('fanbar',`<b>System</b> · ${esc(fanCoolName(view))} · ${
+    fanSystemIn(view)?(fanOther()?`the preset's for ${esc(fanCoolName(view))}`:'in force'):'not in force'}`,
+    {undo:'Nothing has changed',save:'System leaves the fans to the firmware: there\'s nothing of it to change'});
   const live=s&&fanLive(s.name);
   const where=!s?'':live?(fanOther()?`the preset's for ${fanCoolName(view)}`:'in force'):'not in force';
   const status=s?`<b>${esc(fanLabel(s))}</b> · ${esc(fanCoolName(view))} · ${
@@ -1489,18 +1521,20 @@ function fanBar(){
       :s.builtin?`${fanLabel(s)} is the machine's own and can't change: right-click it to add a profile of your own`:''});
 }
 function fanChartCards(){
-  const live=!fanOther();
+  const ro=!!fanShown().system,live=ro?fanSystemLive():!fanOther();
+  const hyst=fan=>ro?`<div class="lbl" style="margin-top:var(--space-3)">${fanSystemNote()}</div>`
+    :hystField('fan-'+fan,fanHyst(fan),1,15);
   return `
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU fan</div>${live?'<span class="kv"><span data-t="fan1_rpm">—</span> rpm</span>':''}</div>
     ${curveChart('cpu')}
-    <div class="lbl">Temperature °C across, duty % up: drag a point either way.${live?' The ring is where the machine is right now.':''}</div>
-    ${hystField('fan-cpu',fanHyst('cpu'),1,15)}
+    <div class="lbl">Temperature °C across, duty % up${ro?'':': drag a point either way'}.${live?' The ring is where the machine is right now.':''}</div>
+    ${hyst('cpu')}
   </div>
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">GPU fan</div>${live?'<span class="kv"><span data-t="fan2_rpm">—</span> rpm</span>':''}</div>
     ${curveChart('gpu')}
-    ${hystField('fan-gpu',fanHyst('gpu'),1,15)}
+    ${hyst('gpu')}
   </div>`;
 }
 
@@ -1609,10 +1643,11 @@ function bindFans(){
   if(prof){
     prof.onclick=e=>{const b=e.target.closest('[data-v]');if(b)showFan(b.dataset.v);};
     prof.oncontextmenu=e=>{const b=e.target.closest('[data-v]');if(!b)return;
-      e.preventDefault();openMenu(e.clientX,e.clientY,fanMenu(b.dataset.v));};
-    prof.onkeydown=e=>{const b=e.target.closest('[data-v]');
-      if(b&&isMenuKey(e)){e.preventDefault();openMenu(...menuAt(b),fanMenu(b.dataset.v));}};
+      e.preventDefault();const m=fanMenu(b.dataset.v);if(m.length)openMenu(e.clientX,e.clientY,m);};
+    prof.onkeydown=e=>{const b=e.target.closest('[data-v]');if(!b||!isMenuKey(e))return;
+      e.preventDefault();const m=fanMenu(b.dataset.v);if(m.length)openMenu(...menuAt(b),m);};
   }
+  if(!S.fan||(fanShown()||{}).system)return;          // System's curves: the firmware's, read-only
   ['cpu','gpu'].forEach(fan=>{
     bindCurve('fan-'+fan,{spec:()=>fanSpec(fan),
       move:(i,t,y)=>{setFanTemp(fan,i,t);setDuty(fan,i,y);}});

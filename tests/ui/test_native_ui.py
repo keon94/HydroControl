@@ -213,6 +213,29 @@ class UIExposesNativeModesTest(unittest.TestCase):
         for gone in ('id="fansave"', 'id="fanapply"', 'id="fanname"', 'id="fandelete"'):
             self.assertNotIn(gone, self.src)
 
+    def test_system_is_a_fan_profile_shown_read_only(self):
+        """System is first among the profiles, picked when the fans are
+        the system's; its charts have no curve (the firmware's can't be
+        read), no floor, no drag, no hysteresis, and nothing to save. It
+        stays out of fanList, which the presets' choices are drawn from."""
+        card = self.src[self.src.index("function fanProfilesCard"):self.src.index("function fanBar")]
+        self.assertIn('data-v="${FAN_SYS}"', card)
+        sel = self.src[self.src.index("function fanSel"):self.src.index("function fanCurves")]
+        self.assertIn("fanSystemIn(view)?FAN_SYS:null", sel)
+        self.assertIn("if(sel===FAN_SYS)return {name:FAN_SYS,system:true,cpu:[],gpu:[]};", sel)
+        spec = self.src[self.src.index("function fanSpec"):self.src.index("function curveChart")]
+        self.assertIn("floor:sys?0:", spec)
+        self.assertIn("readonly:sys", spec)
+        self.assertIn("sys?!fanSystemLive():fanOther()", spec)  # the ring: the firmware's only
+        self.assertIn("class=\"curvechart${sp.readonly?' ro':''}\"", self.src)
+        binds = self.src[self.src.index("function bindFans"):]
+        binds = binds[:binds.index("\n}\n")]
+        self.assertLess(binds.index("if(!S.fan||(fanShown()||{}).system)return;"),
+                        binds.index("bindCurve("))               # no drag, no hysteresis
+        bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
+        self.assertIn("if(fanSel()===FAN_SYS)return actionBar(", bar)
+        self.assertNotIn("FAN_SYS", self.src[self.src.index("function fanList"):][:200])
+
     def test_fan_save_goes_only_into_the_users_own(self):
         bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
         self.assertIn("is the machine's own and can't change", bar)
@@ -302,8 +325,9 @@ class UIExposesNativeModesTest(unittest.TestCase):
 
     def test_machine_fans_have_hysteresis_and_move_across(self):
         fans = self.src[self.src.index("function vFans"):self.src.index("function setDuty")]
-        self.assertIn("hystField('fan-cpu'", fans)
-        self.assertIn("hystField('fan-gpu'", fans)
+        self.assertIn("hystField('fan-'+fan,fanHyst(fan),1,15)", fans)
+        self.assertIn("${hyst('cpu')}", fans)
+        self.assertIn("${hyst('gpu')}", fans)
         self.assertIn("setFanTemp(fan,i,t)", self.src)
 
     def test_presets_name_the_fan_and_dock_profiles(self):

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fans: System among the profiles
+
+- The Fans page lists `System` first among the profiles, and shows it when
+  the fans are the system's, where before it showed no chart at all. Its
+  charts are read-only: the firmware doesn't say what curve it follows, so
+  there is none to draw, only a ring where it has the fans now. The least
+  duty a profile may ask for isn't shaded on them, as it isn't the
+  firmware's. Every other profile can still be picked and changed, whatever
+  is in force.
+
 ### Mains and battery: followed across restarts, and logged
 
 - Plugged in or unplugged while the machine was off (or the service
