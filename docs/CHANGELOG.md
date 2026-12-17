@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### A Statistics pane; how often the figures are read
+
+- Settings has a Statistics pane: a strip of live figures above or below
+  every page, each of which can be turned off. The CPU's clock,
+  temperature, load and package power; the GPU's core and memory clocks,
+  load and temperature; the CPU and GPU fans' duty; the cooler's fan and
+  pump; the power source, the battery's rate in or out, its charge, and
+  the time to empty while it drains. The cooler's figures are what the
+  service last set it to, as it reports nothing back. The pane, its place
+  and its figures are kept per window, as the log pane is.
+- Settings also sets how often the figures are read, the EC's and the
+  kernel's each on its own (`POST /api/monitoring`, kept in the profile),
+  within bounds in `config/app.yaml` (`monitoring`). The EC can't go below
+  500 ms, as its reads have starved the fan loop before; the kernel's
+  (CPU load, clock and power, and the GPU's) can go to 250 ms. The window
+  asks at the faster of the two, the graphs span 60 readings, and the
+  service reads each source no more often than its interval, however many
+  windows ask.
+
 ### Fixed: a page failing as the power changed
 
 - Plugging in or unplugging could make a page fail with `profile.json:

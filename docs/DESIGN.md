@@ -630,6 +630,15 @@ name. The engine's own `EC` object writes nothing. See
      can't be named for that source, and the profile button passes it by.
      The app greys Apply and the menu entry, with the reason, and reads
      the source from `/api/telemetry` (`power_source`).
+   - What `/api/telemetry` serves is read from two sources, each on its own
+     interval (`hydroc/support/monitoring.py`): the EC (temperatures, fans,
+     battery) and the kernel (CPU load, clock and package power, and the
+     GPU's figures when asked). Each is a `Sampled` that reads again only
+     once its last reading is 0.9 of an interval old, so many windows asking
+     cost the hardware no more than one. The intervals are the profile's
+     (`monitor_ec_ms`, `monitor_kernel_ms`), set by `POST /api/monitoring`
+     within the bounds of `config/app.yaml`; a saved one outside them, after
+     the bounds move, is the default. The app asks at the faster interval.
    - Every preset put in force is logged with the one it replaces and its
      cause: chosen in the app, the profile button, a power or cooling
      change, and what told the service of it (`preset fast -> user-cool

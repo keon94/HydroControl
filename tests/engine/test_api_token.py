@@ -63,7 +63,7 @@ class TokenRouteTest(unittest.TestCase):
         self.assertEqual(r.json(), {"ok": True, "runs": {}})
 
     def test_get_needs_no_token(self):
-        self.d.telemetry = Sampled(lambda: {"cpu_temp_c": 50})
+        self.d.ec_telemetry = Sampled(lambda: {"cpu_temp_c": 50})
         r = self.client.get("/api/telemetry")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["cpu_temp_c"], 50)

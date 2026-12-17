@@ -35,14 +35,13 @@ import subprocess
 from collections.abc import Mapping
 from dataclasses import replace
 
+from hydroc.core import appconfig
 from hydroc.core.models import Change
 from hydroc.performance.models import Tool, ToolRun
-from vendors.loader import CONFIG_DIR, ConfigError, load_checked
+from vendors.loader import ConfigError
 
 log = logging.getLogger(__name__)
 
-APP_CONFIG = os.path.join(CONFIG_DIR, "app.yaml")
-APP_SCHEMA = os.path.join(CONFIG_DIR, "schema", "app.yaml")
 # Each part's tools' key, with the switch that turns them off, in the order run.
 TOOLS = {"cpu_tools": "cpu_tools_system", "gpu_tools": "gpu_tools_system"}
 MAX_TOOLS = 8               # per part
@@ -65,17 +64,19 @@ def part(key: str) -> str:
 
 
 @functools.cache
-def supported(path: str = APP_CONFIG, schema: str = APP_SCHEMA) -> dict[str, tuple[Tool, ...]]:
+def supported(path: str = appconfig.APP_CONFIG,
+              schema: str = appconfig.APP_SCHEMA) -> dict[str, tuple[Tool, ...]]:
     """The tools each part may run, by part, as config/app.yaml lists them.
     None for every part, logged, if the file can't be read or isn't valid:
     the service still starts."""
     try:
-        doc = load_checked(path, schema)
+        doc = appconfig.load(path, schema)
     except ConfigError as e:
         log.error("no tools: %s", e)
         return {}
     return {p: tuple(Tool(t["name"], tuple(t["paths"]), tuple(t["args"]))
-                     for t in doc[p]["supported_tools"]) for p in doc}
+                     for t in doc[p]["supported_tools"])
+            for p in (part(k) for k in TOOLS)}
 
 
 def _find(key: str, name: str) -> Tool | None:

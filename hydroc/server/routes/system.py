@@ -36,7 +36,8 @@ def telemetry(d: DaemonDep, gpu: int = 0) -> dict:
     sees a button press, the curves read or written, the dock connecting
     or the machine unplugged within a second rather than at its next full
     refresh. `gpu=1` adds the GPU's figures."""
-    return {**(d.telemetry.get() or {}), **(d.gpu_telemetry.get() if gpu else {}),
+    return {**(d.kernel_telemetry.get() or {}), **(d.ec_telemetry.get() or {}),
+            **(d.gpu_telemetry.get() if gpu else {}),
             "preset_seq": d.presets.seq, "fan_seq": d.hw.fan_state.seq,
             "cooling": d.cooling_now(), "power_source": battery_events.power_source.state,
             "held": d.gate.held}
@@ -51,7 +52,13 @@ def state(d: DaemonDep) -> dict:
     now = d.hw.read_state()
     return {"state": now, "profile": profile, "profile_source": src,
             "drift": d.hw.drift(profile, now), "status": d.hw.status(),
-            "ui": d.ui.get()}
+            "monitoring": d.monitoring.status(profile), "ui": d.ui.get()}
+
+
+@routes.post("/api/monitoring")
+def set_monitoring(d: DaemonDep, body: Payload):
+    """How often each source is read: {"ec": ms, "kernel": ms}, either."""
+    return reply(*d.monitoring.set(body or {}))
 
 
 @routes.get("/api/health")

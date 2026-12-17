@@ -104,7 +104,20 @@ em{font-style:normal;color:var(--fg)}
 .chip.warn .dot{background:var(--warn)}
 .chip.bad{color:var(--danger);border-color:color-mix(in oklab,var(--danger) 40%,transparent)}
 .chip.bad .dot{background:var(--danger)}
-.layout{flex:1;display:flex;min-height:0}
+.layout{flex:1;display:flex;min-height:0;order:2}
+/* The statistics pane: under the title bar, or (.bottom) under everything. */
+.stats{flex:none;order:1;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px;
+  padding:6px 16px;font-size:12px;background:var(--surface);border-bottom:1px solid var(--border-soft)}
+.stats[hidden]{display:none}
+.stats.bottom{order:3;border-bottom:0;border-top:1px solid var(--border-soft)}
+.sgrp{display:flex;align-items:baseline;gap:12px}
+.sgrp .sg{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.04em}
+.si{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
+.si .sl{color:var(--muted)}
+.si b{font:500 12px var(--font-mono);color:var(--fg);font-variant-numeric:tabular-nums}
+input.num{width:88px;background:var(--surface-2);color:inherit;border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:4px 8px;font:400 12px var(--font-mono);text-align:right}
+input.num:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
 
 .side{flex:none;width:240px;display:flex;flex-direction:column;gap:2px;padding:16px 12px;
   background:color-mix(in oklab,var(--surface) 40%,transparent);
@@ -492,6 +505,7 @@ dialog.gate .gate-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:
     <div class="viz-switch" id="vizSwitch" role="group" aria-label="Reading style"></div>
     <div class="tb-status" id="tbStatus"></div>
   </header>
+  <div class="stats" id="stats" hidden role="region" aria-label="Statistics"></div>
   <div class="layout">
     <aside class="side">
       <nav class="nav" id="nav" aria-label="Sections"></nav>
@@ -715,6 +729,7 @@ async function refreshState(){
   const d=await api('/api/state');
   if(!d){S.status={offline:true};render();return;}
   S.state=d.state||{};S.profile=d.profile||{};S.drift=d.drift||{};S.status=d.status||{};
+  if(d.monitoring)S.monitoring=d.monitoring;
   // The daemon serves a different page than this one: an update landed while
   // the window was open. Reload, unless something here is half-edited; then
   // the banner offers it, and it happens once the edit is done.
@@ -931,9 +946,16 @@ async function poll(){
     GRAPHS.forEach(g=>push(g.key,t[g.key]));
   }else{S.status.offline=true;}
   renderTitlebar();renderHealth();
-  paintTelemetry();
-  if(S.section==='lpp')paintLpp();
+  paintTelemetry();paintStats();
+  if(S.section==='lpp')paintLpp();else if(statsWantDock())pollDock();
 }
+// Asked for once the faster source's interval; the service reads each
+// source no more often than its own, whoever asks.
+function pollMs(){const m=S.monitoring;return m?Math.min(m.ec.ms,m.kernel.ms):1000;}
+async function pollLoop(){await poll();setTimeout(pollLoop,pollMs());}
+// What the graphs span: 60 readings.
+function graphSpan(){const s=Math.round(60*pollMs()/1000);
+  return s===60?'the last minute':s<120?`the last ${s} s`:`the last ${Math.round(s/60)} min`;}
 // What the dock was last sent, and the temperature its curves follow, without
 // a render (which would end a drag).
 async function paintLpp(){
@@ -1176,8 +1198,82 @@ function loadGraphs(){
 function saveGraphs(v){try{localStorage.setItem(GRAPHS_KEY,JSON.stringify(v));}catch(e){}}
 S.graphs=loadGraphs();
 // Whether the next telemetry asks for the GPU's figures.
-const wantGpu=()=>S.section==='overview'&&S.graphs.some(id=>GRAPH_BY_ID[id].gpu);
+const wantGpu=()=>statsWantGpu()||S.section==='overview'&&S.graphs.some(id=>GRAPH_BY_ID[id].gpu);
 const gpuAsleep=()=>S.tel.gpu_state!==undefined&&S.tel.gpu_state!=='active';
+
+// ── statistics pane ──
+// A strip of live figures above or below every page, kept per window like
+// the log pane. STATS is every figure it can show, in order: its group, its
+// label, and how it reads from the telemetry. `gpu`: needs the GPU's own
+// figures (?gpu=1). `dock`: the cooler's, from what the service last sent it.
+const STATS_KEY='hydroc-stats';
+const fig=(v,unit,d=0)=>v===null||v===undefined?'—':`${(+v).toFixed(d)} ${unit}`;
+const duty=v=>v===null||v===undefined?null:v/255*100;      // the EC's PWM, 0-255
+const gpuFig=(v,unit)=>v==null&&gpuAsleep()?'asleep':fig(v,unit);
+const STATS=[
+ {id:'cpu_mhz',group:'CPU',label:'Clock',text:t=>fig(t.cpu_mhz,'MHz')},
+ {id:'cpu_temp',group:'CPU',label:'Temp',text:t=>fig(t.cpu_temp_c,'°C')},
+ {id:'cpu_load',group:'CPU',label:'Load',text:t=>fig(t.cpu_load_pct,'%')},
+ {id:'cpu_power',group:'CPU',label:'Power',text:t=>fig(t.package_w,'W',1)},
+ {id:'gpu_core',group:'GPU',label:'Core',gpu:true,text:t=>gpuFig(t.gpu_core_mhz,'MHz')},
+ {id:'gpu_mem',group:'GPU',label:'Memory',gpu:true,text:t=>gpuFig(t.gpu_mem_mhz,'MHz')},
+ {id:'gpu_load',group:'GPU',label:'Load',gpu:true,text:t=>gpuFig(t.gpu_load_pct,'%')},
+ {id:'gpu_temp',group:'GPU',label:'Temp',text:t=>fig(t.gpu_temp_c,'°C')},
+ {id:'fan_cpu',group:'Fans',label:'CPU',text:t=>fig(duty(t.pwm1),'%')},
+ {id:'fan_gpu',group:'Fans',label:'GPU',text:t=>fig(duty(t.pwm2),'%')},
+ {id:'dock_fan',group:'Cooler',label:'Fan',dock:true,
+  text:()=>dockFig(l=>fig(l.fan,'%')),why:'what the service last set: the cooler reports nothing back'},
+ {id:'dock_pump',group:'Cooler',label:'Pump',dock:true,
+  text:()=>dockFig(l=>l.pump?(PUMP[l.pump]||cap1(l.pump)):'—'),why:'what the service last set: the cooler reports nothing back'},
+ {id:'power_source',group:'Power',label:'On',text:t=>POWER_SOURCES[t.power_source]||'—'},
+ {id:'battery_rate',group:'Power',label:'Rate',text:t=>batteryRate(t),
+  why:'into the battery (+) or out of it (−)'},
+ {id:'battery_pct',group:'Power',label:'Battery',text:t=>fig(t.capacity_pct,'%')},
+ {id:'battery_left',group:'Power',label:'To empty',text:t=>batteryLeft(t),
+  why:'while discharging: the charge the battery reports over the current drawn'}];
+const STAT_BY_ID=Object.fromEntries(STATS.map(s=>[s.id,s]));
+const STAT_GROUPS=[...new Set(STATS.map(s=>s.group))];
+const ST=loadStats();
+function loadStats(){
+  const all={on:false,pos:'top',items:STATS.map(s=>s.id)};
+  try{const v=JSON.parse(localStorage.getItem(STATS_KEY))||{};
+    return {on:!!v.on,pos:v.pos==='bottom'?'bottom':'top',
+      items:Array.isArray(v.items)?v.items.filter(id=>STAT_BY_ID[id]):all.items};}
+  catch(_){return all;}
+}
+function saveStats(){try{localStorage.setItem(STATS_KEY,JSON.stringify(ST));}catch(_){}}
+const statsShown=()=>ST.on?STATS.filter(s=>ST.items.includes(s.id)):[];
+const statsWantGpu=()=>statsShown().some(s=>s.gpu);
+const statsWantDock=()=>statsShown().some(s=>s.dock);
+// The cooler's figures, or why there are none.
+function dockFig(f){const l=S.lpp||{};return l.present?f(l):'not connected';}
+// Watts into (+) or out of (−) the battery, from the current and voltage.
+function batteryRate(t){
+  if(t.current_ma==null||t.voltage_mv==null)return '—';
+  const w=t.current_ma*t.voltage_mv/1e6;
+  return t.status==='Discharging'?`−${w.toFixed(1)} W`:t.status==='Charging'?`+${w.toFixed(1)} W`:'0 W';
+}
+// Hours:minutes until empty at the current drawn now; only while discharging.
+function batteryLeft(t){
+  if(t.status!=='Discharging'||!t.current_ma||t.charge_now_mah==null)return '—';
+  const m=Math.round(t.charge_now_mah/t.current_ma*60);
+  return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
+}
+// The pane's frame, drawn again when what it shows changes.
+function renderStats(){
+  const el=$('#stats'),shown=statsShown();
+  el.hidden=!shown.length;el.classList.toggle('bottom',ST.pos==='bottom');
+  el.innerHTML=STAT_GROUPS.map(g=>{const its=shown.filter(s=>s.group===g);
+    return its.length?`<div class="sgrp"><span class="sg">${g}</span>${its.map(s=>
+      `<span class="si"${s.why?` title="${esc(s.why)}"`:''}><span class="sl">${s.label}</span><b data-stat="${s.id}">—</b></span>`
+    ).join('')}</div>`:'';}).join('');
+  paintStats();
+}
+// Its figures, each poll.
+function paintStats(){
+  document.querySelectorAll('[data-stat]').forEach(b=>{b.textContent=STAT_BY_ID[b.dataset.stat].text(S.tel||{});});
+}
+async function pollDock(){const l=await api('/api/lpp');if(l){S.lpp={...S.lpp,...l};paintStats();}}
 
 // Battery is not a temperature: it keeps the accent colour in every style.
 const READINGS=[
@@ -1318,7 +1414,7 @@ function vOverview(){
 function graphsCard(){
   const on=GRAPHS.filter(g=>S.graphs.includes(g.id));
   return `<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">Graphs</div><span class="lbl">the last minute</span></div>
+    <div class="row"><div class="kick">Graphs</div><span class="lbl">${graphSpan()}</span></div>
     <div class="seg wrap" id="graphpick" style="align-self:flex-start;margin-top:var(--space-3)">${GRAPHS.map(g=>
       `<button data-v="${g.id}" aria-pressed="${S.graphs.includes(g.id)}">${esc(g.name)}</button>`).join('')}</div>
     ${on.some(g=>g.gpu)?`<div class="lbl" style="margin-top:var(--space-2)">The GPU's figures are read
@@ -2988,7 +3084,56 @@ function vSettings(){
         then each new one as it's written. Search looks back through all of them.</div></div>
       <button class="sw" id="showlogs" aria-pressed="${L.on}"${TOKEN?'':' disabled'}><i></i></button></div>
     ${TOKEN?'':`<div class="lbl">The log needs the HydroControl app window: this page was opened without its token.</div>`}
+  </div>
+  ${statsCard()}${monitoringCard()}`;
+}
+function statsCard(){
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div><div style="font-size:13px">Statistics pane</div>
+      <div class="lbl">Live figures in a strip on every page, above or below it.</div></div>
+      <button class="sw" id="statson" aria-pressed="${ST.on}"><i></i></button></div>
+    ${ST.on?`<div class="seg" id="statspos" style="margin-top:var(--space-3)">${['top','bottom'].map(p=>
+      `<button data-v="${p}" aria-pressed="${ST.pos===p}">${cap1(p)}</button>`).join('')}</div>
+    ${STAT_GROUPS.map(g=>`<div class="lbl" style="margin-top:var(--space-3)">${g}</div>
+      <div class="seg wrap" data-statgroup style="margin-top:var(--space-2)">${STATS.filter(s=>s.group===g).map(s=>
+        `<button data-v="${s.id}" aria-pressed="${ST.items.includes(s.id)}">${s.label}</button>`).join('')}</div>`).join('')}
+    ${statsWantGpu()?`<div class="lbl" style="margin-top:var(--space-2)">The GPU's clocks and load are
+      read only while it's awake; reading them often can keep it from going back to sleep.</div>`:''}`:''}
   </div>`;
+}
+// The time between reads of each source, the service's, for every window.
+const MONITOR_SOURCES=[
+ {id:'ec',name:'EC',desc:'Temperatures, fans and the battery. Each read costs the EC time, so it can\'t go below its least.'},
+ {id:'kernel',name:'Kernel',desc:'CPU load, clock and package power, and the GPU\'s clocks and load. Nothing is asked of the EC.'}];
+function monitoringCard(){
+  const m=S.monitoring;
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="kick">Monitoring update interval</div>
+    <div class="lbl">How often the figures are read, for the statistics pane, the graphs and the
+      fan charts, in every window.</div>
+    ${m?MONITOR_SOURCES.map(s=>{const b=m[s.id];return `<div class="row" style="margin-top:var(--space-3)">
+      <div><div style="font-size:13px">${s.name}</div><div class="lbl">${s.desc}
+        ${b.min_ms}–${b.max_ms} ms.</div></div>
+      <span class="kv"><input type="number" class="num" data-monitor="${s.id}" min="${b.min_ms}" max="${b.max_ms}"
+        step="50" value="${b.ms}" aria-label="${s.name} interval in milliseconds"> ms</span></div>`;}).join('')
+      :'<div class="lbl">Not known yet.</div>'}
+    <div class="lbl" id="monitormsg"></div>
+  </div>`;
+}
+function bindStats(){
+  const on=$('#statson');
+  if(on)on.onclick=()=>{ST.on=!ST.on;saveStats();renderStats();render();};
+  const pos=$('#statspos');
+  if(pos)pos.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
+    ST.pos=b.dataset.v;saveStats();renderStats();render();};
+  document.querySelectorAll('[data-statgroup]').forEach(g=>g.onclick=e=>{
+    const b=e.target.closest('[data-v]');if(!b)return;const id=b.dataset.v;
+    ST.items=ST.items.includes(id)?ST.items.filter(x=>x!==id):[...ST.items,id];
+    saveStats();renderStats();render();});
+  document.querySelectorAll('[data-monitor]').forEach(i=>i.onchange=async()=>{
+    const d=await postJSON('/api/monitoring',{[i.dataset.monitor]:Number(i.value)});
+    if(d&&d.ok){S.monitoring=d.monitoring;note('#monitormsg',`${i.dataset.monitor==='ec'?'EC':'Kernel'}: every ${i.value} ms`);}
+    else{i.value=S.monitoring[i.dataset.monitor].ms;note('#monitormsg','failed: '+((d&&d.error)||'no response'),true);}});
 }
 
 // ── log pane ──
@@ -3230,7 +3375,7 @@ function lineChart(h,W,H,{peak,lines,unit}){
        style="fill:var(${l.col})">${l.label}</text>`).join('');
   return g+body+marks;
 }
-// Radial style: a polar histogram of the last minute -- one spoke per second,
+// Radial style: a polar histogram of the last 60 readings -- one spoke each,
 // length proportional to the figure, inside a filled radar outline, with the
 // graph's limit lines (PL1, PL2) as dashed rings. Same scale as the linear charts.
 function polarChart(h,W,H,peak,lines){
@@ -3529,6 +3674,7 @@ function bind(){
 
   const sl=$('#showlogs');
   if(sl)sl.onclick=()=>{setShowLogs(!L.on);render();};
+  bindStats();
   document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>
     applySettings({[b.dataset.toggle]:b.getAttribute('aria-pressed')!=='true'}));
   const ur=$('#uireload');if(ur)ur.onclick=()=>location.reload();
@@ -3754,7 +3900,7 @@ window.addEventListener('resize',()=>paintGraphs());
 // The nav needs no live data, so it does not wait for the first EC read.
 // Escape would dismiss the gate's question without an answer.
 document.getElementById('gate').addEventListener('cancel',e=>e.preventDefault());
-renderNav();checkGate();refreshState();poll();setInterval(poll,1000);setInterval(refreshState,10000);
+renderNav();renderStats();checkGate();refreshState();pollLoop();setInterval(refreshState,10000);
 logBind();if(loadShowLogs())setShowLogs(true);
 </script>
 </body>

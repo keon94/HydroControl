@@ -17,3 +17,16 @@ gpu:
     - name: LACT
       paths: [/usr/bin/lact, /usr/local/bin/lact]
       args: [cli]
+
+# monitoring: how often the service reads the machine's figures, for the
+# graphs and the statistics pane. Two sources, each with its own interval,
+# picked in Settings within these bounds:
+#   ec:     what the EC answers: temperatures, fans, the battery. Each read
+#           costs the EC about 20 ms, and reads too close together have
+#           starved its fan loop before (vendors/chassis/uniwill/README.md),
+#           so `min` is kept well clear of that.
+#   kernel: what the kernel counts: CPU load and clock, package power, and
+#           the GPU's clocks, load and power (nvidia-smi, a process a read).
+monitoring:
+  ec:     { min_ms: 500, max_ms: 10000, default_ms: 1000 }
+  kernel: { min_ms: 250, max_ms: 10000, default_ms: 1000 }

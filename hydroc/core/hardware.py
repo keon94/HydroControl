@@ -386,9 +386,18 @@ class Hardware:
         return round(d_uj / 1e6 / d_t, 1)
 
     def telemetry(self) -> dict:
+        """Every reading: the kernel's and the EC's."""
+        return {**self.kernel_telemetry(), **self.ec_telemetry()}
+
+    def kernel_telemetry(self) -> dict:
+        """What the kernel counts, at no cost to the EC: package power (RAPL)
+        and the CPU's load and clock."""
+        return {"package_w": self.package_watts(), **asdict(self._cpu.read())}
+
+    def ec_telemetry(self) -> dict:
+        """What the EC answers, each read costing it time: the sensors
+        (temperatures, fans) and the battery (ACPI asks the EC)."""
         out: dict = {}
-        out["package_w"] = self.package_watts()
-        out.update(asdict(self._cpu.read()))
         src = reader("sensors")
         if src is not None:
             try:

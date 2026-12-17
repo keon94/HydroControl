@@ -102,7 +102,7 @@ class Route(unittest.TestCase):
         d = make_daemon()
         d.gpu_telemetry = Sampled(lambda: self.asked.append(1) or {"gpu_state": "active",
                                                                    "gpu_load_pct": 5})
-        d.telemetry = Sampled(lambda: {"cpu_load_pct": 3.0})
+        d.kernel_telemetry = Sampled(lambda: {"cpu_load_pct": 3.0})
         self.client = client(d, token=False)
 
     def get(self, path: str) -> dict:

@@ -80,6 +80,10 @@ When two settings cannot both be on, present one choice, not two switches that
 can reach an invalid state. AC auto-boot and USB powershare are one three-way
 choice.
 
+Say where a figure comes from when it isn't measured. The cooler reports
+nothing back, so the statistics pane shows its fan and pump as what the
+service last set, and says so.
+
 ## Editing presets and profiles
 
 A page that edits named settings (presets on Performance, fan profiles on

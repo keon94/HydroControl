@@ -30,3 +30,18 @@ class LogLine:
     level: str                        # INFO, WARNING, ...
     name: str                         # the logger: hydroc.lpp, hydroc.server
     msg: str                          # the message, a traceback's lines included
+
+
+
+@dataclass(frozen=True)
+class MonitorBounds:
+    """The intervals between reads of one source that can be picked, in
+    milliseconds (config/app.yaml's monitoring.<source>), and the one in
+    force until one is."""
+    min_ms: int
+    max_ms: int
+    default_ms: int
+
+    def holds(self, ms) -> bool:
+        """Whether `ms` is an interval that can be picked."""
+        return isinstance(ms, int) and not isinstance(ms, bool) and self.min_ms <= ms <= self.max_ms

@@ -40,6 +40,8 @@ from hydroc.performance import tools
 from hydroc.performance.button import ProfileButton
 from hydroc.performance.service import PresetService
 from hydroc.security import apitoken
+from hydroc.support import monitoring
+from hydroc.support.monitoring import MonitoringService
 from hydroc.support.sampled import Sampled
 
 log = logging.getLogger("hydroc.server")
@@ -139,11 +141,17 @@ class Daemon:
                                   load=self.load, save=self.save)
         dgpu = gpu_device.find_dgpu()
         self.rtx = gpu_device.RtxWatch(dgpu)
-        self.telemetry = Sampled(self.hw.telemetry)
-        # The GPU's figures apart: read only while a page asks (?gpu=1), so
-        # a window with no GPU graph never queries it.
+        # The readings, shared by every window, each source at its own
+        # interval (hydroc/support/monitoring.py). The GPU's apart: read only
+        # while a page asks (?gpu=1), so a window showing none never queries it.
+        self.kernel_telemetry = Sampled(self.hw.kernel_telemetry)
+        self.ec_telemetry = Sampled(self.hw.ec_telemetry)
         reader = GpuReadings(dgpu)
         self.gpu_telemetry = Sampled(lambda: dataclasses.asdict(reader.read()))
+        self.monitoring = MonitoringService(
+            load=self.load, save=self.save,
+            samplers={monitoring.EC: [self.ec_telemetry],
+                      monitoring.KERNEL: [self.kernel_telemetry, self.gpu_telemetry]})
         self.services = Services()
 
     def load(self) -> tuple[dict, str | None]:
@@ -175,6 +183,7 @@ class Daemon:
             Simple("lock-keys", self.sessions.start, self.sessions.stop),
             Simple("presets", self._subscribe),
             Simple("power", self.power.start),
+            Simple("monitoring", self.monitoring.start),
             self.dock,
             Simple("events", hub.start, hub._stop_monitor, hub.status),
         )

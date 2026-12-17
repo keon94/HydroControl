@@ -33,6 +33,11 @@ class Sampled(Generic[T]):
         self._value: T | None = None
         self._at: float | None = None
 
+    def set_max_age(self, seconds: float) -> None:
+        """Serve a reading for up to `seconds` from now on."""
+        with self._lock:
+            self._max_age = seconds
+
     def get(self) -> T | None:
         """The reading, taken now if the last is older than `max_age`."""
         with self._lock:

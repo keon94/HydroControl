@@ -7,10 +7,10 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:hydrocontrol:schema:app
 title: The app's settings
 description: >
-  What the app allows on any machine. Today: the tools a preset may run
-  for the CPU and the GPU.
+  What the app allows on any machine: the tools a preset may run for the
+  CPU and the GPU, and how often the machine's figures may be read.
 type: object
-required: [cpu, gpu]
+required: [cpu, gpu, monitoring]
 additionalProperties: false
 properties:
   cpu:
@@ -19,7 +19,33 @@ properties:
   gpu:
     description: What a preset may run for the GPU.
     $ref: "#/$defs/part"
+  monitoring:
+    description: >
+      How often the service reads the machine's figures, for the graphs and
+      the statistics pane, by where they come from. The interval in force
+      is picked in Settings, within these bounds.
+    type: object
+    required: [ec, kernel]
+    additionalProperties: false
+    properties:
+      ec:
+        description: What the EC answers (temperatures, fans, the battery). Reads cost the EC time.
+        $ref: "#/$defs/interval"
+      kernel:
+        description: What the kernel counts (CPU load and clock, package power, the GPU's figures).
+        $ref: "#/$defs/interval"
 $defs:
+  interval:
+    description: >
+      The time between reads, in milliseconds: the least and most that can
+      be picked, and the one in force until one is.
+    type: object
+    required: [min_ms, max_ms, default_ms]
+    additionalProperties: false
+    properties:
+      min_ms: { type: integer, minimum: 100 }
+      max_ms: { type: integer, maximum: 60000 }
+      default_ms: { type: integer }
   part:
     description: One part's settings.
     type: object
