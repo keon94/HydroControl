@@ -136,6 +136,39 @@ class HubTest(unittest.TestCase):
         self.assertEqual(w.values, ["battery", "battery"], "read once per message")
         self.assertEqual(hub.uevents, 3)
 
+    def test_a_change_says_which_uevents_made_it_read(self):
+        """The burst's uevents are the change's cause, logged with it; the
+        next burst starts its own."""
+        w = Counter(["ac", "battery", "ac"])
+        w.settle = (0.05,)
+        w.check()
+        got, done = [], threading.Semaphore(0)
+        w.subscribe(lambda t: (got.append(t), done.release()))
+        hub = events.Hub()
+        hub.add(w)
+        loop = self.run_hub(hub)
+        with self.assertLogs(events.log, "DEBUG") as logs:
+            for dev in ("AC0", "BAT0", "AC0"):
+                loop.call_soon_threadsafe(hub.dispatch, Uevent(
+                    "change", f"/devices/platform/ACPI0003:00/power_supply/{dev}", "power_supply"))
+            self.assertTrue(done.acquire(timeout=2))
+            loop.call_soon_threadsafe(hub.dispatch, Uevent("change", "/p/BAT0", "power_supply"))
+            self.assertTrue(done.acquire(timeout=2))
+        self.assertEqual([(t.was, t.now, t.cause) for t in got],
+                         [("ac", "battery", "kernel: change AC0, change BAT0"),
+                          ("battery", "ac", "kernel: change BAT0")])
+        self.assertIn("INFO:hydroc.events:counter: ac -> battery (kernel: change AC0, change BAT0)",
+                      logs.output)
+        self.assertIn("DEBUG:hydroc.events:uevent: change AC0 (power_supply), for counter",
+                      logs.output)
+
+    def test_a_read_that_finds_no_change_is_only_debug(self):
+        w = Counter(["ac", "ac"])
+        w.check()
+        with self.assertLogs(events.log, "DEBUG") as logs:
+            self.assertIsNone(w.check("kernel: change BAT0"))
+        self.assertEqual(logs.output, ["DEBUG:hydroc.events:counter: still ac (kernel: change BAT0)"])
+
     def test_other_subsystems_are_ignored(self):
         w = Counter(["ac"])
         hub = events.Hub()
@@ -161,9 +194,10 @@ class HubTest(unittest.TestCase):
         hub = events.Hub()
         hub.add(w)
         hub.on_resume(lambda: order.append("resume"))
+        w.subscribe(lambda t: order.append(t.cause))
         hub.resumed()
         hub._worker.submit(lambda: None).result(2)
-        self.assertEqual(order, ["watch", "resume"])
+        self.assertEqual(order, ["watch", "on waking", "resume"])
         self.assertEqual(hub.resumes, 1)
 
     def test_the_kernels_socket(self):

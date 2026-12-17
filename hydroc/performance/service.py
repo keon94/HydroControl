@@ -81,19 +81,22 @@ class PresetService:
 
     # -- putting one in force ----------------------------------------------
 
-    def apply(self, pid: str, cooling: str | None = None) -> dict:
+    def apply(self, pid: str, cooling: str | None = None, cause: str = "chosen in the app") -> dict:
         """Put a preset in force and record it as intent: its mode, then its
         CPU and GPU power and its fan profile, each the preset's or handed
         back to the system, with the settings for `cooling` (else the
         cooling in force); then, in a dock's cooling, its dock profile.
         Fan boost is the user's own, written again after the mode, which
-        may have reset it."""
+        may have reset it. `cause`: why, for the log."""
         m = machine.get()
         profile, _ = self._load()
         cooling = cooling or self._cooling_now()
         p = presets.find(m, profile, pid, cooling)
         if p is None:
+            log.warning("preset %s: unknown, not put in force (%s)", pid, cause)
             return {"ok": False, "error": f"unknown preset {pid!r}"}
+        log.info("preset %s -> %s (%s): %s", profile.get(presets.LAST_KEY) or "none",
+                 p.id, cooling, cause)
         settings = {**power.carried(profile), **presets.settings_for(m, p),
                     **self._fans.settings(profile, p.fan_profile, cooling)}
         for key, switch in presets.SETTINGS.items():
@@ -278,41 +281,52 @@ class PresetService:
         if nxt is None:
             log.info("profile button: this machine has no modes to cycle")
             return
-        log.info("profile button: %s -> %s", mode, nxt)
-        self.apply(nxt)
+        self.apply(nxt, cause=f"profile button, from mode {mode}")
 
-    def follow_cooling(self, was: str | None, now: str) -> None:
+    def follow_cooling(self, was: str | None, now: str, why: str = "") -> None:
         """The dock connected or not: the settings for the new cooling of
         the preset that was running, fans and dock included, else of the
         one active in the mode in force. `was` None is the state at start:
-        only what was left running by another cooling's settings is moved."""
+        only what was left running by another cooling's settings is moved.
+        `why`: what made the cooling read, for the log."""
         m = machine.get()
         if m is None:
             return
+        cause = _cause(f"cooling {was} -> {now}" if was else f"cooling {now} at start", why)
         profile, _ = self._load()
         pid = presets.to_follow(m, profile, self._hw.read_state(), was, now,
                                 [k.id for k in self._coolings()])
         if pid is None:
-            log.info("cooling %s: nothing to change", now)
+            log.info("%s: the preset running already fits", cause)
             return
-        log.info("cooling %s -> %s: preset %s", was, now, pid)
-        self.apply(pid, cooling=now)
+        self.apply(pid, cooling=now, cause=cause)
 
-    def follow_power(self, was: str | None, now: str | None) -> None:
+    def follow_power(self, was: str | None, now: str | None, why: str = "") -> None:
         """Mains or battery changed: the preset named for the new source,
-        in the cooling in force. None named, the one running stays. At
-        start (`was` None) nothing is applied: the source didn't change."""
-        if was is None or now is None:
-            return
+        in the cooling in force. None named, the one running stays.
+
+        The source is remembered in the profile, so at start (`was` None) a
+        change made while the service wasn't running (shut down plugged in,
+        booted on battery) is followed too; the same source, or none seen
+        before, is no change. `why`: what made the source read."""
         m = machine.get()
-        if m is None:
+        if now is None or m is None:
             return
-        pid = presets.for_power(m, self._load()[0], now)
+        profile, _ = self._load()
+        seen = profile.get(presets.POWER_SEEN_KEY)
+        if seen != now:
+            profile[presets.POWER_SEEN_KEY] = now
+            self._save_quietly(profile)
+        if was is None:
+            if seen not in presets.SOURCES or seen == now:
+                return
+            was, why = seen, "changed while the service wasn't running"
+        cause = _cause(f"power {was} -> {now}", why)
+        pid = presets.for_power(m, profile, now)
         if pid is None:
-            log.info("power %s: no preset named for it", now)
+            log.info("%s: no preset named for %s, the one running stays", cause, now)
             return
-        log.info("power %s -> %s: preset %s", was, now, pid)
-        self.apply(pid)
+        self.apply(pid, cause=cause)
 
     def _save_quietly(self, profile: dict) -> None:
         """Save; a failure is logged, not raised: the hardware has already
@@ -321,3 +335,8 @@ class PresetService:
             self._save(profile)
         except OSError as e:
             log.warning("the profile was not saved: %s", e)
+
+
+def _cause(what: str, why: str) -> str:
+    """A transition's cause for the log: what changed, and what told us."""
+    return f"{what} ({why})" if why else what

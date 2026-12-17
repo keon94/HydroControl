@@ -645,8 +645,56 @@ class PowerFollowing(ServerStub):
     def test_at_start_nothing_is_applied(self):
         self.d.presets.edit("on-power", {"source": "ac", "id": "fast"})
         self.m.log.clear()
-        self.d.presets.follow_power(None, "ac")
+        self.d.presets.follow_power(None, "ac")              # none seen before
         self.assertEqual(self.m.log, [])
+        self.assertEqual(self.profile[presets.POWER_SEEN_KEY], "ac")
+        self.d.presets.follow_power(None, "ac")              # a restart, still on mains
+        self.assertEqual(self.m.log, [])
+
+    def test_a_change_while_the_service_was_off_is_followed_at_start(self):
+        """Shut down plugged in, booted on battery: the battery's preset."""
+        self.d.presets.edit("on-power", {"source": "battery", "id": "user-cool"})
+        self.profile[presets.POWER_SEEN_KEY] = "ac"
+        with self.assertLogs(service.log, "INFO") as logs:
+            self.d.presets.follow_power(None, "battery")
+        self.assertEqual((self.m.mode, self.m.cpu), ("quiet", CPU))
+        self.assertEqual(self.profile[presets.POWER_SEEN_KEY], "battery")
+        self.assertIn("INFO:hydroc.presets:preset none -> user-cool (air): power ac -> battery "
+                      "(changed while the service wasn't running)", logs.output)
+
+    def test_each_switch_says_what_it_was_why(self):
+        self.d.presets.edit("on-power", {"source": "battery", "id": "user-cool"})
+        self.d.presets.apply("fast")
+        with self.assertLogs(service.log, "INFO") as logs:
+            self.d.presets.follow_power("ac", "battery", "kernel: change ADP1, change BAT0")
+            self.d.presets.follow_power("battery", "ac", "kernel: change ADP1")
+        self.assertEqual(logs.output[0], "INFO:hydroc.presets:preset fast -> user-cool (air): "
+                         "power ac -> battery (kernel: change ADP1, change BAT0)")
+        self.assertIn("INFO:hydroc.presets:power battery -> ac (kernel: change ADP1): "
+                      "no preset named for ac, the one running stays", logs.output)
+        self.assertEqual(self.profile[presets.POWER_SEEN_KEY], "ac")
+
+    def test_the_daemon_hands_on_the_cause_and_checks_power_first_at_start(self):
+        from hydroc.core.models import Transition
+        power, cooling = (SimpleNamespace(_subs=[], state=s) for s in ("ac", "air"))
+        for w in (power, cooling):
+            w.subscribe = w._subs.append
+        hub = mock.Mock()
+        with mock.patch.object(daemon.events, "hub", hub), \
+             mock.patch.object(daemon.battery_events, "power_source", power), \
+             mock.patch.object(daemon.lpp_events, "cooling", cooling), \
+             mock.patch.object(self.d.presets, "follow_power") as fp, \
+             mock.patch.object(self.d.presets, "follow_cooling") as fc:
+            self.d._subscribe()
+            power._subs[0](Transition("power source", "ac", "battery", "kernel: change ADP1"))
+            fp.assert_called_once_with("ac", "battery", "kernel: change ADP1")
+            starts = [c.args[0] for c in hub.on_start.call_args_list]
+            fp.reset_mock()
+            starts[0]()
+            fp.assert_called_once_with(None, "ac")
+            fc.assert_not_called()                     # power first, then the cooling
+            starts[1]()
+            fc.assert_called_once()
 
     def test_a_bad_source_is_refused(self):
         body, code = self.d.presets.edit("on-power", {"source": "solar", "id": "fast"})

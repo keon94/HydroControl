@@ -33,6 +33,11 @@ How a change is found, and why this way:
     PrepareForSleep(false) signal, through `gdbus monitor`, an ordinary
     D-Bus subscription that needs no privilege. On waking every Watch is
     read again, since anything may have changed while asleep.
+  * Each read says why it was made, and a change carries it on
+    (Transition.cause): the uevents of the burst ("kernel: change ADP1,
+    change BAT0"), "on waking", "at start". A change is logged with it;
+    each uevent a Watch wants, and a read that found no change, at debug
+    (--verbose): a battery sends one every few percent.
 
 One asyncio loop on one thread waits on all of it. Reads and subscribers
 run in order on one worker thread, never on the loop, so a slow
@@ -66,6 +71,7 @@ RECV_BYTES = 1 << 16
 LOGIND = ("gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1",
           "--object-path", "/org/freedesktop/login1")
 RESUMED = "PrepareForSleep (false"
+SLEEPING = "PrepareForSleep (true"
 MONITOR_RETRY_S = (5, 30, 300)  # a dead monitor is restarted after these, then the last
 
 T = TypeVar("T")
@@ -128,8 +134,10 @@ class Watch(ABC, Generic[T]):
     def subscribe(self, fn: Callable[[Transition], None]) -> None:
         self._subs.append(fn)
 
-    def check(self) -> Transition | None:
-        """Read now, and tell the subscribers if it changed."""
+    def check(self, cause: str = "") -> Transition | None:
+        """Read now, and tell the subscribers if it changed. `cause`: why
+        it was read, for the log and the subscribers."""
+        why = f" ({cause})" if cause else ""
         try:
             now = self.read()
         except Exception as e:                          # noqa: BLE001
@@ -142,14 +150,15 @@ class Watch(ABC, Generic[T]):
             first, was = not self._read, self.state
             self._read = True
             if not first and now == was:
+                log.debug("%s: still %s%s", self.name, now, why)
                 return None
             self.state, self.since = now, time.time()
             if first:
-                log.info("%s: %s", self.name, now)
+                log.info("%s: %s%s", self.name, now, why)
                 return None
             self.changes += 1
-        t = Transition(self.name, was, now)
-        log.info("%s: %s -> %s", self.name, was, now)
+        t = Transition(self.name, was, now, cause)
+        log.info("%s: %s -> %s%s", self.name, was, now, why)
         for fn in list(self._subs):
             try:
                 fn(t)
@@ -174,6 +183,7 @@ class Hub:
         self._woke: list[Callable[[], None]] = []
         self._started: list[Callable[[], None]] = []
         self._timers: dict[int, list[asyncio.TimerHandle]] = {}
+        self._burst: dict[int, list[str]] = {}     # a Watch's uevents since its last read
         self._loop: asyncio.AbstractEventLoop | None = None
         self._proc: asyncio.subprocess.Process | None = None
         self._thread: threading.Thread | None = None
@@ -219,7 +229,7 @@ class Hub:
     async def _main(self) -> None:
         self._loop = asyncio.get_running_loop()
         for w in self.watches:                          # the state at start
-            await self._loop.run_in_executor(self._worker, w.check)
+            await self._loop.run_in_executor(self._worker, w.check, "at start")
         for fn in self._started:
             self._submit(fn)
         try:
@@ -240,7 +250,7 @@ class Hub:
             except OSError as e:          # ENOBUFS: a burst outran us; re-read all
                 log.warning("events: %s; reading everything again", e)
                 for w in self.watches:
-                    self._schedule(w)
+                    self._schedule(w, "missed uevents")
                 return
             ev = parse(data)
             if ev is not None:
@@ -251,20 +261,36 @@ class Hub:
         self.uevents += 1
         for w in self.watches:
             if w.wants(ev):
-                self._schedule(w)
+                what = f"{ev.action} {os.path.basename(ev.devpath)}"
+                log.debug("uevent: %s (%s), for %s", what, ev.subsystem, w.name)
+                self._schedule(w, what)
         for subs, fn in self._raw:
             if ev.subsystem in subs:
                 self._submit(fn, ev)
 
-    def _schedule(self, w: Watch) -> None:
-        """Read `w` after the burst settles: each new message restarts the wait."""
+    def _schedule(self, w: Watch, what: str) -> None:
+        """Read `w` after the burst settles: each new message restarts the
+        wait. `what` joins the burst's causes, given to each of its reads."""
         loop = self._loop
         if loop is None:
             return
+        burst = self._burst.setdefault(id(w), [])
+        if what not in burst:
+            burst.append(what)
         for h in self._timers.pop(id(w), []):
             h.cancel()
-        self._timers[id(w)] = [loop.call_later(d, self._submit, w.check)
-                               for d in w.settle]
+        last = len(w.settle) - 1
+        self._timers[id(w)] = [loop.call_later(d, self._read_burst, w, i == last)
+                               for i, d in enumerate(w.settle)]
+
+    def _read_burst(self, w: Watch, last: bool) -> None:
+        """On the loop: `w` read on the worker, with what its burst was;
+        after its last read, the next uevent starts a new burst."""
+        burst = self._burst.get(id(w), [])
+        cause = "kernel: " + ", ".join(burst) if burst else ""
+        if last:
+            self._burst.pop(id(w), None)
+        self._submit(w.check, cause)
 
     def call(self, fn: Callable, *args) -> None:
         """`fn` on the worker, in turn with the subscribers."""
@@ -279,7 +305,7 @@ class Hub:
         self.resumes += 1
         log.info("events: woke from sleep")
         for w in self.watches:
-            self._submit(w.check)
+            self._submit(w.check, "on waking")
         for fn in self._woke:
             self._submit(fn)
 
@@ -299,8 +325,11 @@ class Hub:
                 assert proc.stdout is not None
                 self._proc = proc
                 async for line in proc.stdout:
-                    if RESUMED in line.decode("utf-8", "replace"):
+                    text = line.decode("utf-8", "replace")
+                    if RESUMED in text:
                         self.resumed()
+                    elif SLEEPING in text:
+                        log.info("events: going to sleep")
                 rc = await proc.wait()
                 why = f"exited {rc}"
             except OSError as e:

@@ -65,6 +65,7 @@ KEY = "presets"                 # profile: the user's presets
 LAST_KEY = "preset"             # profile: the one last applied
 ACTIVE_KEY = "preset_active"    # profile: {mode: the preset active in it}
 ON_POWER_KEY = "preset_on_power"  # profile: {"ac"/"battery": the preset to apply}
+POWER_SEEN_KEY = "power_source_seen"  # profile: the source last seen, to tell a change at start
 SOURCES = (AC, BATTERY)
 NAME_MAX = 40
 USER_PREFIX = "user-"

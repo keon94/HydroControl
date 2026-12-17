@@ -612,7 +612,14 @@ name. The engine's own `EC` object writes nothing. See
      `preset_on_power`. On a change of power source
      (`hydroc/battery/events.py`), the one named is put in force, in the
      cooling in force. None named, the change applies no preset, and the
-     one running stays. Deleting a preset un-names it.
+     one running stays. Deleting a preset un-names it. The source last seen
+     is kept in the profile (`power_source_seen`), so a change made while
+     the service wasn't running (shut down plugged in, booted on battery) is
+     followed at start, before the cooling is.
+   - Every preset put in force is logged with the one it replaces and its
+     cause: chosen in the app, the profile button, a power or cooling
+     change, and what told the service of it (`preset fast -> user-cool
+     (air): power ac -> battery (kernel: change ADP1, change BAT0)`).
    - Putting a preset in force goes through the same apply as everything
      else, against the profile it replaces. So whatever the preset leaves
      to the system is released.
@@ -680,6 +687,11 @@ name. The engine's own `EC` object writes nothing. See
      so no device name or driver detail is relied on.
    - A burst of messages is read once, after it settles. Subscribers run in
      order on one worker thread.
+   - Each read carries its cause into the change it finds
+     (`Transition.cause`): the burst's uevents, "on waking", "at start". A
+     change is logged with it, as are going to sleep and waking; each uevent
+     a Watch wants, and a read that found nothing changed, only at debug
+     (`--verbose`), since a battery sends one every few percent.
    - The one timer left is Power Saver's re-assert while it is engaged.
      What it guards against (a Wi-Fi reconnect resetting power save)
      announces nothing.

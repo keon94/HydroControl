@@ -85,6 +85,7 @@ class Transition:
     watch: str                       # the watch's name
     was: object
     now: object
+    cause: str = ""                  # what made it read: "kernel: change ADP1", "on waking"
 
 
 @dataclass

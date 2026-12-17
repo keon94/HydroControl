@@ -205,9 +205,13 @@ class Daemon:
         """What the presets follow: the cooling and the power source."""
         events.hub.add(battery_events.power_source, lpp_events.cooling)
         lpp_events.cooling.subscribe(
-            lambda t: t.now is not None and self.presets.follow_cooling(t.was, t.now))
+            lambda t: t.now is not None and self.presets.follow_cooling(t.was, t.now, t.cause))
         battery_events.power_source.subscribe(
-            lambda t: self.presets.follow_power(t.was, t.now))
+            lambda t: self.presets.follow_power(t.was, t.now, t.cause))
+        # At start: a power source that changed while the service was off,
+        # then what's running moved to the cooling in force.
+        events.hub.on_start(lambda: self.presets.follow_power(
+            None, battery_events.power_source.state))
         events.hub.on_start(lambda: self.presets.follow_cooling(None, self.cooling_now()))
 
     def _watch_fan_curves(self) -> None:

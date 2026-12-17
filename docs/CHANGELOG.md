@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Mains and battery: followed across restarts, and logged
+
+- Plugged in or unplugged while the machine was off (or the service
+  stopped), the preset named for the source it starts on is now put in
+  force at start. Before, only a change seen while running was followed.
+- The service's log (`journalctl -u hydroc-server`) now says why each
+  preset was put in force, and which one it replaced: `preset fast ->
+  user-cool (air): power ac -> battery (kernel: change ADP1, change BAT0)`.
+  A power or cooling change says what told the service of it (the
+  kernel's messages, waking from sleep, start), going to sleep is logged,
+  and a change of source with no preset named for it says so. With
+  `--verbose`, each kernel message read, and each read that found nothing
+  changed, too.
+
 ### Other tools for the CPU and GPU, in a preset
 
 - The Performance page's **CPU** card, and a **GPU** card in place of
