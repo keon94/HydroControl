@@ -13,13 +13,21 @@ terminal and in `journalctl -u hydroc-server`:
 Loggers are named after the part speaking (hydroc.server, hydroc.token, ...),
 and the name is on every line: "who said this" is half of every question a
 log gets asked.
+
+The server also keeps its last lines in memory (`recent`), for the app's log
+pane: what's there when the pane opens, then each new line as it is logged.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import queue
 import sys
+import time
+from collections import deque
+
+from hydroc.support.models import LogLine
 
 # logging level -> syslog priority (sd-daemon(3)).
 _PRIORITY = ((logging.CRITICAL, 2), (logging.ERROR, 3), (logging.WARNING, 4),
@@ -50,6 +58,58 @@ class JournalFormatter(logging.Formatter):
 
 TERMINAL_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
+# This process's run: a line is "<run>-<seq>", since seq restarts with it.
+RUN = f"{os.getpid()}.{time.time_ns()}"
+RECENT_LINES = 5000                   # kept in memory for the app's log pane
+LISTENER_BACKLOG = 2000               # lines a listener may fall behind by
+
+
+class Recent(logging.Handler):
+    """The last RECENT_LINES records, and each new one handed to whoever is
+    listening: each listener has a queue of its own, filled as lines are
+    logged. A listener that stops reading misses lines once its queue is
+    full; it never holds up the logging."""
+
+    def __init__(self, capacity: int = RECENT_LINES) -> None:
+        super().__init__()
+        self.lines: deque[LogLine] = deque(maxlen=capacity)
+        self._seq = 0
+        self._listeners: set[queue.Queue] = set()
+        self.setFormatter(logging.Formatter("%(message)s"))   # a traceback included
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # Called with self.lock held (Handler.handle).
+        try:
+            msg = self.format(record)
+        except Exception:                                 # noqa: BLE001
+            self.handleError(record)
+            return
+        self._seq += 1
+        line = LogLine(self._seq, record.created, record.levelname, record.name, msg)
+        self.lines.append(line)
+        for q in self._listeners:
+            try:
+                q.put_nowait(line)
+            except queue.Full:
+                pass
+
+    def subscribe(self, after: int = 0,
+                  backlog: int = LISTENER_BACKLOG) -> tuple[list[LogLine], queue.Queue]:
+        """The lines kept after `after` (a seq), and a queue of every line
+        from then on: taken together, so none is missed or seen twice."""
+        q: queue.Queue = queue.Queue(backlog)
+        with self.lock:
+            kept = [line for line in self.lines if line.seq > after]
+            self._listeners.add(q)
+        return kept, q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self.lock:
+            self._listeners.discard(q)
+
+
+recent = Recent()
+
 
 def under_journal(stream=None) -> bool:
     """Is `stream` connected to the journal? systemd sets JOURNAL_STREAM to
@@ -75,6 +135,7 @@ def setup(verbose: bool = False, stream=None) -> logging.Logger:
     handler.setFormatter(JournalFormatter() if under_journal(stream)
                          else logging.Formatter(TERMINAL_FORMAT, "%H:%M:%S"))
     root.addHandler(handler)
+    root.addHandler(recent)
     root.setLevel(logging.DEBUG if verbose else logging.INFO)
     root.propagate = False
     return root

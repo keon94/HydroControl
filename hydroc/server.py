@@ -37,11 +37,13 @@ is `journalctl -u hydroc-server`.
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import hashlib
 import json
 import logging
 import os
+import queue
 import signal
 import sys
 import threading
@@ -822,6 +824,47 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _log_stream(self) -> None:
+        """The server's log, as Server-Sent Events: the lines kept after
+        `?after=<run>-<seq>` (or the Last-Event-ID a reconnecting
+        EventSource sends), then each new one as it's logged, until the
+        client goes. A comment line every LOG_KEEPALIVE_S keeps an idle
+        stream open and notices a client that left.
+
+        Gated like a POST: the log names devices, paths and errors, and a
+        page the owner visits could otherwise read it through a name that
+        resolves to 127.0.0.1 (the Host check), as could another account
+        sharing loopback (the token). The token comes in its header, so
+        the app reads this with fetch() rather than EventSource, which
+        could only put it in the URL, and so in the request log."""
+        from urllib.parse import parse_qs, urlsplit
+        bad = self._cross_site()
+        if not bad and not _tokens.check(self.headers.get(apitoken.HEADER)):
+            bad = f"no valid {apitoken.HEADER}"
+        if bad:
+            log.warning("GET /api/logs/stream refused: %s", bad)
+            return self._json({"ok": False, "token": False,
+                               "error": f"refused: {bad}"}, 403)
+        asked = self.headers.get("Last-Event-ID") or \
+            parse_qs(urlsplit(self.path).query).get("after", [""])[0]
+        kept, q = logs.recent.subscribe(resume_after(asked))
+        try:
+            self._replied = (200, None)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.close_connection = True
+            for line in kept:
+                self.wfile.write(sse(line))
+            while True:
+                try:
+                    self.wfile.write(sse(q.get(timeout=LOG_KEEPALIVE_S)))
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+        finally:
+            logs.recent.unsubscribe(q)
+
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         if not n:
@@ -863,6 +906,8 @@ class Handler(BaseHTTPRequestHandler):
         route = self.path.split("?")[0]
         if route == "/api/status":
             return self._json(_hw.status())
+        if route == "/api/logs/stream":
+            return self._log_stream()
         if route == "/api/telemetry":
             # With the count of presets put in force and the cooling, so
             # an open window sees a button press or the dock connecting
@@ -1251,6 +1296,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "path": dest})
 
         self.send_error(404)
+
+
+LOG_KEEPALIVE_S = 15.0
+
+
+def sse(line) -> bytes:
+    """One log line as a Server-Sent Event, "<run>-<seq>" its id."""
+    data = json.dumps({**dataclasses.asdict(line), "run": logs.RUN})
+    return f"id: {logs.RUN}-{line.seq}\ndata: {data}\n\n".encode()
+
+
+def resume_after(asked: str) -> int:
+    """The seq to stream after, from "<run>-<seq>": 0 when nothing is
+    asked, or it's another run's (the server restarted since)."""
+    run, _, seq = asked.rpartition("-")
+    if run != logs.RUN:
+        return 0
+    try:
+        return max(0, int(seq))
+    except ValueError:
+        return 0
 
 
 class Server(ThreadingHTTPServer):

@@ -491,6 +491,16 @@ As built:
 | `dock` | `hydroc/lpp/service.py` | The LPP dock's BLE link, on its own thread and loop (§3.5). |
 | `events` | `hydroc/core/events.py` | Kernel uevents and logind's wake-ups, for the services above. Last, so their subscriptions are in place when it first reads. |
 
+**Its log, in the app.** Beside the journal's handler, `hydroc/support/logs.py`
+keeps the last 5000 lines in memory (`logs.recent`). `GET /api/logs/stream` serves
+them as Server-Sent Events: the kept lines after `?after=<run>-<seq>` (or a
+reconnecting client's `Last-Event-ID`), then each new one as it's logged, pushed to
+the client rather than asked for. Each listener has its own queue and misses lines
+if it stops reading; the log never waits for it. The id names the server's run,
+since the sequence restarts with it. The route is gated like a POST (Host/Origin
+and the app token): the log names devices, paths and errors. The token goes in its
+header, so the page reads the stream with `fetch()`, not `EventSource`.
+
 They were separate units until 2026-12-16 (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`).
 The split bought nothing the packages don't already give, and cost a second owner of
 the hardware at boot and on resume: the oneshots wrote the EC while the server might

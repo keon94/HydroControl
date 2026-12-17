@@ -185,6 +185,10 @@ journalctl -u hydroc-server -f            # follow it
 journalctl -u hydroc-server -p warning    # just what went wrong
 ```
 
+The app shows the same log: **Settings → Show logs** opens a pane on the right with
+the daemon's last 5000 lines and each new one as it's written, with a search box
+that looks back through them. The journal keeps more, and every earlier run.
+
 It runs as a service, started at boot. To restart it, use `sudo systemctl
 restart hydroc-server`, not a second `sudo python3 -m hydroc.server`: a second
 copy can't have the port, and says so.

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Settings: Show logs
+
+- **Settings** in the nav, with one toggle for now: **Show logs** opens a pane
+  right of the content with the daemon's log, live. It starts with the last
+  5000 lines the daemon kept and adds each new one as it's written; search
+  filters and highlights them. Warnings and errors are coloured, tracebacks
+  kept whole. The setting is kept across windows.
+- The pane's width is dragged by its left edge (arrow keys too once it's
+  focused; a double-click resets it) and kept. Scrolling back stays put while
+  new lines arrive; **Latest ↓**, or scrolling to the end, follows them again.
+- The daemon keeps those lines in memory and streams them at
+  `GET /api/logs/stream` (Server-Sent Events), gated like a POST: the app
+  token and the Host/Origin check.
+
 ### Cooling dock: fill & bleed air, and its flow meter
 
 - **Fill & bleed air** on the dock's page runs the dock's fill routine:

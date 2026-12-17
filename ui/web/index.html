@@ -385,6 +385,46 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .bar i{display:block;height:100%;background:var(--meter);border-radius:3px;
   transition:width .4s var(--ease)}
 
+/* ── log pane: the server's log, live, right of the content (Settings → Show logs) ── */
+/* Its width: a default here, or what the edge was dragged to (inline, kept).
+   min-width wins over max-width, so a narrow window squeezes the content
+   to 360 px before the pane goes below 260. */
+.logs{flex:none;width:clamp(320px,34vw,560px);min-width:260px;max-width:calc(100vw - 600px);
+  display:flex;flex-direction:column;min-height:0;
+  position:relative;border-left:1px solid var(--border-soft);
+  background:color-mix(in oklab,var(--surface) 40%,transparent)}
+.logs[hidden]{display:none}
+.logs-hd{flex:none;display:flex;align-items:center;gap:8px;padding:12px 12px 8px}
+.logs-hd h3{margin:0;font:500 13px var(--font-body)}
+.logq{flex:1;min-width:0;background:var(--surface-2);color:inherit;border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:4px 8px;font:400 12px var(--font-mono)}
+.logq:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
+.logx{flex:none;width:24px;height:24px;border:0;border-radius:var(--radius-sm);background:none;
+  color:var(--muted);cursor:pointer;font-size:14px;line-height:1}
+.logx:hover{background:var(--surface-2);color:var(--fg)}
+.logs-st{flex:none;min-height:16px;padding:0 12px 6px;font:400 11px var(--font-mono);color:var(--faint)}
+.loglines{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 12px 12px;
+  font:400 11px/1.5 var(--font-mono);scrollbar-width:thin;scrollbar-color:var(--surface-3) transparent}
+.loglines:focus{outline:0}
+.loglines::-webkit-scrollbar{width:8px}
+.loglines::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:4px}
+.logsz{position:absolute;left:-3px;top:0;bottom:0;width:6px;z-index:2;cursor:col-resize;touch-action:none}
+.logsz:hover,.logsz.drag,.logsz:focus-visible{outline:0;
+  background:color-mix(in oklab,var(--accent) 45%,transparent)}
+.resizing,.resizing *{cursor:col-resize!important;user-select:none!important}
+.ll{white-space:pre-wrap;overflow-wrap:anywhere;padding:1px 0;
+  border-bottom:1px solid color-mix(in oklab,var(--border-soft) 50%,transparent)}
+.ll .t{color:var(--faint)} .ll .n{color:var(--muted)} .ll .v{font-weight:500}
+.ll.WARNING .v,.ll.WARNING .m{color:var(--warn)}
+.ll.ERROR .v,.ll.ERROR .m,.ll.CRITICAL .v,.ll.CRITICAL .m{color:var(--danger)}
+.ll.DEBUG .m{color:var(--faint)}
+.ll.mark{color:var(--faint);text-align:center;font-style:italic}
+.ll mark{background:color-mix(in oklab,var(--accent) 35%,transparent);color:inherit;border-radius:2px}
+.lognew{position:absolute;right:16px;bottom:16px;height:24px;padding:0 10px;border-radius:12px;
+  border:1px solid var(--border);background:var(--surface-3);color:var(--fg);cursor:pointer;
+  font:500 11px var(--font-body)}
+.lognew[hidden]{display:none}
+
 /* ── narrow windows: the sidebar becomes an icon rail ── */
 /* The design collapses every grid to one column here. At the app window's
    usual ~800 px that stacked the Overview's cards past the fold, so three
@@ -395,6 +435,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .nav-item{justify-content:center;padding:0}
   .nav-item .nl,.health .name,.health .hl,.health .st{display:none}
   .health{display:flex;justify-content:center;padding:12px 0}
+  .logs{width:300px;max-width:calc(100vw - 424px)}
 }
 @media (max-width:720px){
   .g3,.g2{grid-template-columns:1fr}
@@ -421,6 +462,16 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
       <div class="hd"><h2 id="secName">Overview</h2><span class="sub" id="secSub"></span></div>
       <div class="content"><div id="banners"></div><div id="view"></div></div>
     </main>
+    <aside class="logs" id="logs" hidden aria-label="Logs">
+      <div class="logsz" id="logsz" role="separator" aria-orientation="vertical" tabindex="0"
+        aria-label="Resize the log pane" title="Drag to resize · double-click to reset"></div>
+      <div class="logs-hd"><h3>Logs</h3>
+        <input type="search" class="logq" id="logq" placeholder="Search…" spellcheck="false" autocomplete="off">
+        <button class="logx" id="logclose" title="Hide logs" aria-label="Hide logs">✕</button></div>
+      <div class="logs-st" id="logst"></div>
+      <div class="loglines" id="loglines" role="log" tabindex="0"></div>
+      <button class="lognew" id="lognew" hidden>Latest ↓</button>
+    </aside>
   </div>
 </div>
 <script>
@@ -431,7 +482,8 @@ const NAV=[
  {id:'fans',name:'Fans',sub:'curve control · verified'},
  {id:'light',name:'Lighting',sub:'keyboard · chin bar'},
  {id:'lpp',name:'Cooling dock',sub:'LPP · Bluetooth LE',optional:true},
- {id:'sys',name:'System',sub:'platform toggles'}];
+ {id:'sys',name:'System',sub:'platform toggles'},
+ {id:'settings',name:'Settings',sub:'this app'}];
 
 // Nav icons: the GUI polish design's set, plus Fans (its unused i-fan symbol)
 // and the cooling dock, which the design does not cover, drawn to match.
@@ -444,7 +496,8 @@ const NAV_ICON={
  fans:svgI('<path d="M3 8h9a3 3 0 1 0-3-3M3 12h13a3 3 0 1 1-3 3M3 16h7a3 3 0 1 1-3 3"/>'),
  light:svgI('<path d="M9.5 18h5"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.3c.6.5 1 1.3 1 2.2h6c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"/>'),
  lpp:svgI('<path d="M5 13h14l-1.5 4h-11z"/><path d="M6 13V6.5A1.5 1.5 0 0 1 7.5 5h9A1.5 1.5 0 0 1 18 6.5V13"/><path d="M9 20.5c1-.7 2-.7 3 0s2 .7 3 0"/>'),
- sys:svgI('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="1.6" fill="var(--bg)"/><circle cx="15" cy="12" r="1.6" fill="var(--bg)"/><circle cx="7" cy="17" r="1.6" fill="var(--bg)"/>')};
+ sys:svgI('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="1.6" fill="var(--bg)"/><circle cx="15" cy="12" r="1.6" fill="var(--bg)"/><circle cx="7" cy="17" r="1.6" fill="var(--bg)"/>'),
+ settings:svgI('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>')};
 
 const PUMP={off:'Off',low:'Low',medium:'Medium',high:'High',max:'Max'};
 
@@ -750,7 +803,7 @@ function render(){
   const caret=keep?[ae.selectionStart,ae.selectionEnd]:null;
   renderNav();
   renderTitlebar();renderVizSwitch();renderHealth();renderBanners();
-  $('#view').innerHTML=({overview:vOverview,perf:vPerf,batt:vBatt,fans:vFans,light:vLight,lpp:vLpp,sys:vSys})[S.section]();
+  $('#view').innerHTML=({overview:vOverview,perf:vPerf,batt:vBatt,fans:vFans,light:vLight,lpp:vLpp,sys:vSys,settings:vSettings})[S.section]();
   paintTelemetry();bind();syncRanges();sizeCurves();
   if(keep){const el=document.getElementById(keep);
     if(el){el.focus();try{el.setSelectionRange(...caret);}catch(_){}}}
@@ -2175,6 +2228,192 @@ function vSys(){
   </div>`;
 }
 
+function vSettings(){
+  return `<div class="card">
+    <div class="row"><div><div style="font-size:13px">Show logs</div>
+      <div class="lbl">The server's log in a pane on the right: the last ${LOG_MAX} lines it kept,
+        then each new one as it's written. Search looks back through all of them.</div></div>
+      <button class="sw" id="showlogs" aria-pressed="${L.on}"${TOKEN?'':' disabled'}><i></i></button></div>
+    ${TOKEN?'':`<div class="lbl">The log needs the HydroControl app window: this page was opened without its token.</div>`}
+  </div>`;
+}
+
+// ── log pane ──
+// The server keeps its last LOG_MAX lines in memory and streams them, then
+// each new one as it is logged (/api/logs/stream, Server-Sent Events). Read
+// with fetch() rather than EventSource: the route is gated like a POST, and
+// only fetch() can send the token in its header. Search filters what's
+// loaded, which is everything the server kept.
+const LOG_KEY='hydroc-show-logs', LOG_MAX=5000, LOG_RETRY_MS=2000;
+// The pane's width, dragged by its left edge: at least LOG_W_MIN, and never
+// so wide that the content gets less than LOG_MAIN_MIN.
+const LOG_W_KEY='hydroc-logs-width', LOG_W_MIN=260, LOG_MAIN_MIN=360, LOG_W_STEP=16;
+// `follow`: keep the newest line in view. Set by what the reader does (back
+// to the end, or away from it), not re-measured as lines arrive: a smooth
+// scroll's first frames are still near the end, and a line arriving then
+// would snap it back down.
+const L={on:false,lines:[],k:0,run:'',last:'',q:'',ctl:null,retry:null,status:'',follow:true};
+function loadShowLogs(){try{return localStorage.getItem(LOG_KEY)==='1';}catch(_){return false;}}
+function setShowLogs(on){
+  L.on=!!on&&!!TOKEN;
+  try{localStorage.setItem(LOG_KEY,L.on?'1':'0');}catch(_){}
+  $('#logs').hidden=!L.on;
+  if(L.on)logConnect();else logStop();
+}
+function logStop(){
+  clearTimeout(L.retry);L.retry=null;
+  if(L.ctl){L.ctl.abort();L.ctl=null;}
+}
+function logStatus(t){L.status=t;logCount();}
+function logCount(){
+  const el=$('#logst');if(!el)return;
+  const n=L.lines.filter(d=>!d.marker).length;
+  const shown=L.q?`${L.lines.filter(logMatch).length} of ${n} lines match`:`${n} lines`;
+  el.textContent=L.status?`${shown} · ${L.status}`:shown;
+}
+// One event per blank-line-separated block; `id:` and `data:` fields, and
+// comment lines (the server's keepalive) skipped. Returns what's left over.
+function logParse(buf,out){
+  let i;
+  while((i=buf.indexOf('\n\n'))>=0){
+    const ev=buf.slice(0,i);buf=buf.slice(i+2);
+    let id='',data='';
+    for(const ln of ev.split('\n')){
+      if(ln.startsWith('id: '))id=ln.slice(4);
+      else if(ln.startsWith('data: '))data+=ln.slice(6);
+    }
+    if(!data)continue;
+    try{out.push({id,d:JSON.parse(data)});}catch(_){}
+  }
+  return buf;
+}
+async function logConnect(){
+  logStop();
+  const ctl=L.ctl=new AbortController();
+  logStatus('connecting…');
+  try{
+    const r=await fetch('/api/logs/stream'+(L.last?'?after='+encodeURIComponent(L.last):''),
+      {headers:{'X-HydroControl-Token':TOKEN},signal:ctl.signal,cache:'no-store'});
+    if(r.status===403){
+      L.ctl=null;logStatus('refused: the window holds a stale token, reopen the app');return;}
+    if(!r.ok||!r.body)throw new Error('HTTP '+r.status);
+    logStatus('live');
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+    for(;;){
+      const {value,done}=await rd.read();
+      if(done)break;
+      const evs=[];buf=logParse(buf+dec.decode(value,{stream:true}),evs);
+      if(evs.length){L.last=evs[evs.length-1].id;logAdd(evs.map(e=>e.d));}
+    }
+    throw new Error('closed');
+  }catch(e){
+    if(ctl.signal.aborted)return;
+    L.ctl=null;logStatus('disconnected, reconnecting…');
+    // The server went (a restart): pick up where it left off once it's back.
+    L.retry=setTimeout(()=>{if(L.on)logConnect();},LOG_RETRY_MS);
+  }
+}
+function logMatch(d){
+  if(!L.q)return true;
+  if(d.marker)return false;
+  return `${d.level} ${d.name} ${d.msg}`.toLowerCase().includes(L.q.toLowerCase());
+}
+function logHl(s){
+  if(!L.q)return esc(s);
+  const lo=s.toLowerCase(),q=L.q.toLowerCase();let out='',at=0,i;
+  while((i=lo.indexOf(q,at))>=0){out+=esc(s.slice(at,i))+'<mark>'+esc(s.slice(i,i+q.length))+'</mark>';at=i+q.length;}
+  return out+esc(s.slice(at));
+}
+function logRow(d){
+  if(d.marker)return `<div class="ll mark" data-k="${d.k}">${esc(d.msg)}</div>`;
+  const t=new Date(d.t*1000).toLocaleTimeString([],{hour12:false});
+  const lv=d.level==='INFO'?'':`<span class="v">${esc(d.level)}</span> `;
+  return `<div class="ll ${esc(d.level)}" data-k="${d.k}"><span class="t">${t}</span> ${lv}<span
+    class="n">${logHl(d.name.replace(/^hydroc\./,''))}</span> <span class="m">${logHl(d.msg)}</span></div>`;
+}
+function logAtEnd(box){return box.scrollHeight-box.scrollTop-box.clientHeight<24;}
+function logAdd(batch){
+  const box=$('#loglines');let html='';
+  for(const d of batch){
+    // Another run's lines: the server restarted while the pane was open.
+    if(L.run&&d.run!==L.run){
+      const m={marker:true,k:++L.k,msg:'— the server restarted —'};L.lines.push(m);
+      if(!L.q)html+=logRow(m);}
+    L.run=d.run;d.k=++L.k;L.lines.push(d);
+    if(logMatch(d))html+=logRow(d);
+  }
+  if(html)box.insertAdjacentHTML('beforeend',html);
+  const over=L.lines.length-LOG_MAX;
+  if(over>0){
+    L.lines.splice(0,over);
+    const first=L.lines[0].k;
+    while(box.firstElementChild&&+box.firstElementChild.dataset.k<first)box.firstElementChild.remove();
+  }
+  if(L.follow)box.scrollTop=box.scrollHeight;else if(html)$('#lognew').hidden=false;
+  logCount();
+}
+function logRender(){
+  const box=$('#loglines');
+  box.innerHTML=L.lines.filter(logMatch).map(logRow).join('');
+  logToEnd();logCount();
+}
+function logToEnd(){
+  const box=$('#loglines');box.scrollTop=box.scrollHeight;
+  L.follow=true;$('#lognew').hidden=true;
+}
+function logWidthMax(){return window.innerWidth-$('.side').offsetWidth-LOG_MAIN_MIN;}
+// null: back to the stylesheet's default.
+function logSetWidth(w,save){
+  const pane=$('#logs');
+  if(w===null)pane.style.width='';
+  else{w=Math.round(Math.max(LOG_W_MIN,Math.min(w,logWidthMax())));pane.style.width=w+'px';}
+  if(save)try{w===null?localStorage.removeItem(LOG_W_KEY):localStorage.setItem(LOG_W_KEY,String(w));}catch(_){}
+  sizeCurves();
+  if(L.follow){const box=$('#loglines');box.scrollTop=box.scrollHeight;}
+}
+function logBindResize(){
+  const h=$('#logsz'),pane=$('#logs');
+  try{const w=+localStorage.getItem(LOG_W_KEY);if(w>0)pane.style.width=w+'px';}catch(_){}
+  h.onpointerdown=e=>{
+    if(e.button!==0)return;
+    e.preventDefault();h.setPointerCapture(e.pointerId);
+    const x0=e.clientX,w0=pane.getBoundingClientRect().width;let w=w0,raf=0;
+    document.body.classList.add('resizing');h.classList.add('drag');
+    h.onpointermove=ev=>{
+      w=w0+(x0-ev.clientX);       // the edge is on the left: dragging left widens
+      if(!raf)raf=requestAnimationFrame(()=>{raf=0;logSetWidth(w,false);});
+    };
+    h.onpointerup=h.onpointercancel=()=>{
+      h.onpointermove=h.onpointerup=h.onpointercancel=null;
+      cancelAnimationFrame(raf);
+      document.body.classList.remove('resizing');h.classList.remove('drag');
+      logSetWidth(w,true);
+    };
+  };
+  h.ondblclick=()=>logSetWidth(null,true);
+  h.onkeydown=e=>{
+    const d={ArrowLeft:LOG_W_STEP,ArrowRight:-LOG_W_STEP}[e.key];
+    if(d){e.preventDefault();logSetWidth(pane.getBoundingClientRect().width+d,true);}
+  };
+}
+function logBind(){
+  const q=$('#logq'),box=$('#loglines');let t=null;
+  q.oninput=()=>{clearTimeout(t);t=setTimeout(()=>{L.q=q.value.trim();logRender();},120);};
+  q.onkeydown=e=>{if(e.key==='Escape'&&q.value){q.value='';L.q='';logRender();}};
+  const away=()=>{L.follow=false;};
+  box.addEventListener('wheel',e=>{if(e.deltaY<0)away();},{passive:true});
+  box.onkeydown=e=>{if(['ArrowUp','PageUp','Home'].includes(e.key))away();};
+  // A press on the scrollbar, which sits past the content's width.
+  box.onpointerdown=e=>{if(e.offsetX>box.clientWidth)away();};
+  box.onscroll=()=>{
+    if(logAtEnd(box)){L.follow=true;$('#lognew').hidden=true;}
+    else L.follow=false;
+  };
+  $('#lognew').onclick=logToEnd;
+  logBindResize();
+  $('#logclose').onclick=()=>{setShowLogs(false);if(S.section==='settings')render();};
+}
+
 // ── telemetry paint (no re-render, so sliders keep focus) ──
 // The design's thresholds, in degrees: amber above 78 °C, red above 88 °C.
 function tempColorC(c){
@@ -2384,6 +2623,8 @@ function bind(){
   const ch=$('#charge');
   if(ch)ch.onclick=e=>{const b=e.target.closest('[data-v]');if(b)applySettings({charge_profile:b.dataset.v});};
 
+  const sl=$('#showlogs');
+  if(sl)sl.onclick=()=>{setShowLogs(!L.on);render();};
   document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>
     applySettings({[b.dataset.toggle]:b.getAttribute('aria-pressed')!=='true'}));
   const ur=$('#uireload');if(ur)ur.onclick=()=>location.reload();
@@ -2701,6 +2942,7 @@ window.addEventListener('keydown',e=>{
 window.addEventListener('resize',sizeCurves);
 // The nav needs no live data, so it does not wait for the first EC read.
 renderNav();refreshState();poll();setInterval(poll,1000);setInterval(refreshState,10000);
+logBind();if(loadShowLogs())setShowLogs(true);
 </script>
 </body>
 </html>
