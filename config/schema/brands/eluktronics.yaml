@@ -86,7 +86,7 @@ properties:
               description: >
                 This mode stops the pump. At most one mode may, and it is the
                 first (lowest). It has no code. A curve may use it only at its cool end: it
-                must turn the pump on again by 60 °C. If the temperature
+                must turn the pump on again by 75 °C. If the temperature
                 can't be read, or the dock's service stops, a stopped pump
                 is started again.
               type: boolean

@@ -268,6 +268,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .banner.bad b{color:var(--danger)}
 .banner b{font-weight:600}
 .drift{font:400 11px var(--font-mono);color:var(--color-neutral-300);margin-top:4px}
+.drift.bad{color:var(--danger);font-weight:600}
 .drift s{color:var(--color-neutral-500);text-decoration:none;opacity:.7}
 
 /* ── keyboard: quarter-unit grid, 76 cols x 10 half-rows ── */
@@ -2089,7 +2090,7 @@ function tccCard(){
 // what the connect sequence set, or at what other software tells it) or a
 // curve of the hotter of CPU and GPU, which the server follows. An edit is a
 // draft until applied.
-const LPP_LIM={temp_min_c:30,temp_max_c:100,max_points:16,hysteresis_max_c:15};
+const LPP_LIM={temp_min_c:30,temp_max_c:100,max_points:16,hysteresis_max_c:15,pump_off_max_c:75};
 function lppCurve(dev){
   const l=S.lpp||{};
   return S.lppDraft[dev]||l[dev+'_curve']||(l.defaults||{})[dev+'_curve']
@@ -2148,9 +2149,23 @@ function pumpCaution(c){
   return [...new Set(((c&&c.points)||[]).map(q=>q[1]))].filter(m=>warn[m])
     .map(m=>`<div>⚠ ${esc(warn[m])}</div>`).join('');
 }
+// Why the pump curve can't be sent, or '': the server's own rule, shown
+// while dragging. The stop step is for the cool end only.
+function pumpBlock(c){
+  const l=S.lpp||{},off=l.pump_off,pts=(c&&c.points)||[];
+  if(!off||!pts.some(q=>q[1]===off))return '';
+  const max=(l.limits||LPP_LIM).pump_off_max_c,name=esc(PUMP[off]||off);
+  if(pts[pts.length-1][1]===off)return `⛔ The curve ends on ${name}: the pump would stay stopped however hot it gets.`;
+  const on=pts.find(q=>q[1]!==off);
+  return on[0]>max?`⛔ ${name} up to ${on[0]} °C: a stopped pump must be running again by ${max} °C,
+    or the loop's water stands still while the machine heats up. Move the first running step to ${max} °C or below.`:'';
+}
 function paintPumpCaution(){
   const el=$('#lppwarn-pump');if(!el)return;
   const h=pumpCaution(lppCurve('pump'));el.innerHTML=h;el.style.display=h?'':'none';
+  const b=$('#lppblock-pump'),why=pumpBlock(lppCurve('pump'));
+  if(b){b.innerHTML=why;b.style.display=why?'':'none';}
+  const ap=$('#lppapply-pump');if(ap)ap.disabled=!S.lppDraft.pump||!!why;
 }
 function lppDrop(dev,i){const a=lppDraft(dev).points;if(a.length>1)a.splice(i,1);}
 function lppCard(dev){
@@ -2173,13 +2188,14 @@ function lppCard(dev){
     <div class="lbl">${dev==='fan'?'Temperature °C across, fan % up.':'Temperature °C across, pump step up: the step holds from its point to the next.'}
       Drag a point either way; double-click to add a point or take one away.</div>
     ${dev==='pump'&&l.pump_off?`<div class="lbl">${esc(PUMP[l.pump_off]||l.pump_off)} stops the pump: only at the
-      cool end, and the curve must start it again by ${(l.limits||{}).pump_off_max_c||60} °C. If the
+      cool end, and the curve must start it again by ${(l.limits||LPP_LIM).pump_off_max_c} °C. If the
       temperature can't be read, or the service stops, it's started again.</div>`:''}
+    ${dev==='pump'?`<div class="drift bad" id="lppblock-pump"${pumpBlock(c)?'':' style="display:none"'}>${pumpBlock(c)}</div>`:''}
     ${dev==='pump'?`<div class="drift" id="lppwarn-pump"${pumpCaution(c)?'':' style="display:none"'}>${pumpCaution(c)}</div>`:''}
     ${dev==='pump'&&!Object.keys(l.pump_volts||{}).length?`<div class="lbl">The voltage of each step isn't known yet; it shows here once it is.</div>`:''}
     ${hystField('lpp-'+dev,c.hysteresis_c,0,(l.limits||LPP_LIM).hysteresis_max_c)}
     <div class="row" style="margin-top:var(--space-3)">
-      <button class="btn" id="lppapply-${dev}"${dirty?'':' disabled'}>Apply</button>
+      <button class="btn" id="lppapply-${dev}"${dirty&&!(dev==='pump'&&pumpBlock(c))?'':' disabled'}>Apply</button>
       ${dirty?`<button class="btn btn-secondary" id="lppundo-${dev}">Discard</button>`:''}
       <span class="lbl">${dirty?'unsaved changes':'in force'}</span></div>`:''}
     <div class="lbl" id="lppmsg-${dev}"></div>

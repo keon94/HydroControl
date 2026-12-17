@@ -166,6 +166,12 @@ class UIExposesNativeModesTest(unittest.TestCase):
         i = self.src.index("function lppSet")
         self.assertIn("paintPumpCaution()", self.src[i:self.src.index("\n}", i)])
 
+    def test_a_pump_stopped_too_hot_is_refused_as_it_is_dragged(self):
+        self.assertIn("pump_off_max_c:75", self.src)
+        self.assertIn('id="lppblock-pump"', self.src)
+        i = self.src.index("function paintPumpCaution")
+        self.assertIn("ap.disabled=!S.lppDraft.pump||!!why", self.src[i:self.src.index("\n}", i)])
+
     def test_curves_span_30_to_100_in_whole_degrees(self):
         self.assertIn("TMIN=30,TMAX=100", self.src)
         i = self.src.index("function bindCurve")

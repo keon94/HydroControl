@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A stopped dock pump may run until 75 °C
+
+- A pump curve may now hold the pump off up to 75 °C (was 60 °C).
+- The Cooling dock page checks the rule as the curve is dragged: a
+  curve that keeps the pump off past 75 °C, or ends on Off, shows a red
+  warning saying why, and Apply stays disabled until it's fixed. Before,
+  it was only refused after Apply was pressed.
+
 ### Saving a fan profile, and one for each cooling
 
 - **Save** saves to the profile selected: edit one of yours, in force or
@@ -251,7 +259,7 @@
   their defaults and limits, `pump_volts` and the temperature it follows.
 - **The pump has an Off step**, measured on the dock: the pump frame with
   its "on" byte cleared. It's the pump's lowest step. A curve can use it
-  only at its cool end and must start the pump again by 60 °C. A stopped pump is
+  only at its cool end and must start the pump again by 60 °C (75 °C since). A stopped pump is
   started again (medium) if the temperature can't be read or the service
   stops.
 - **The machine's fan curves use the same editor**, 30-100 °C: points move

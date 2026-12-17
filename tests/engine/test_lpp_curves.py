@@ -85,10 +85,10 @@ class PumpOff(unittest.TestCase):
         with self.assertRaisesRegex(curves.CurveError, "however hot"):
             self.check([[30, "off"]])
 
-    def test_the_pump_must_start_by_60(self):
-        self.check([[30, "off"], [60, "low"]])
-        with self.assertRaisesRegex(curves.CurveError, "on again by 60"):
-            self.check([[30, "off"], [61, "low"]])
+    def test_the_pump_must_start_by_75(self):
+        self.check([[30, "off"], [75, "low"]])
+        with self.assertRaisesRegex(curves.CurveError, "on again by 75"):
+            self.check([[30, "off"], [76, "low"]])
 
     def test_without_an_off_mode_off_is_refused(self):
         with self.assertRaises(curves.CurveError):

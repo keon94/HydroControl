@@ -264,7 +264,8 @@ byte 2 is "on" (`01`) in the pump frame, and `00` stops the pump, which ran agai
 next mode sent. Codes 4-7 and FF, and byte 3 other than `3C`, did nothing audible. In
 config/ the mode is `{name: "off", stops: true}`, with no code. It is the lowest step. A
 curve may use it only at its cool end, must not end on it, and must start the pump again
-by 60 °C (`PUMP_OFF_MAX_C`). A stopped pump nobody is watching is started again (the
+by 75 °C (`PUMP_OFF_MAX_C`). The page checks this as the curve is dragged and
+won't send a curve that breaks it; the server refuses one anyway. A stopped pump nobody is watching is started again (the
 dock's default) when the temperature can't be read or the service stops: SIGTERM
 cancels the server so the stop path runs. A crash still leaves it as it was until the
 restart (10 s later) reconnects. A reconnect sends the init sequence, which runs the
