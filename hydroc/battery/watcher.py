@@ -15,7 +15,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from hydroc.battery import dimming, powersaver
+from hydroc.battery import dimming, powersaver, supplies
 from hydroc.battery import events as battery_events
 from hydroc.core import events
 
@@ -83,14 +83,14 @@ class PowerWatcher:
 
     def lighting_status(self) -> dict:
         profile, _ = self._load()
-        ext = dimming.on_external_power()
+        ext = supplies.on_external_power()
         return {"mode": dimming.mode_of(profile), "modes": list(dimming.MODES),
                 "on_battery": on_battery(ext), "watcher": self.status(),
                 **self._light.status()}
 
     def saver_status(self) -> dict:
         profile, _ = self._load()
-        ext = on_battery(dimming.on_external_power())
+        ext = on_battery(supplies.on_external_power())
         return {"mode": powersaver.mode_of(profile), "modes": list(powersaver.MODES),
                 "on_battery": ext, "wanted": powersaver.wanted(profile, ext),
                 **self._saver_.status(), "last": self.saver_last,
@@ -108,7 +108,7 @@ class PowerWatcher:
         profile = self._saved(dimming.KEY, mode)
         if isinstance(profile, str):
             return {"ok": False, "error": profile}, 500
-        ext = dimming.on_external_power()
+        ext = supplies.on_external_power()
         try:
             with self._lock:
                 res = self._light.reconcile(
@@ -186,7 +186,7 @@ class PowerWatcher:
             if until is None:
                 return
             profile, _ = self._load()
-            ext = dimming.on_external_power()
+            ext = supplies.on_external_power()
             try:
                 r = self._light.resume(powersaver.lighting_profile(profile, on_battery(ext)))
             except Exception as e:                          # noqa: BLE001
@@ -234,7 +234,7 @@ class PowerWatcher:
                 if force:
                     self._seen = self._seen_saver = None
                 profile, _ = self._load()
-                ext = dimming.on_external_power()
+                ext = supplies.on_external_power()
                 self._reconcile_saver(profile, ext)
                 self._reconcile_light(profile, ext)
                 if self.error is not None:

@@ -112,7 +112,7 @@ class G2(MachineProtocol):
         data = self._mode_data()
         order = self.data.data.get("mode_cycle", list(data))
         return [Mode(k, data[k]["label"], data[k].get("description", "").strip(),
-                     data[k].get("icon", ""))
+                     data[k].get("icon", ""), tuple(data[k].get("refused_on", ())))
                 for k in order]
 
     @override

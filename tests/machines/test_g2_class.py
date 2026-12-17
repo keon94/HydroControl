@@ -50,6 +50,11 @@ class Modes(G2Test):
                          [("beast", "Beast"), ("balanced", "Balanced"), ("office", "Office")])
         self.assertIn("145 W", modes[0].description)
 
+    def test_off_the_brick_only_office_is_taken(self):
+        # Measured 2026-12-17 on battery; USB-C that powers it, not yet.
+        self.assertEqual({m.id: m.refused_on for m in self.g2().modes()},
+                         {"beast": ("battery",), "balanced": ("battery",), "office": ()})
+
     def test_what_each_value_reads_as(self):
         seen = {0x10: "beast", 0x30: "beast", 0x00: "balanced",
                 0x20: "balanced", 0xA0: "office",

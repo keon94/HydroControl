@@ -608,14 +608,24 @@ name. The engine's own `EC` object writes nothing. See
      cooling are put in force. If what's running matches no preset,
      nothing is applied. At start nothing is applied either, unless
      what's running is a preset's settings for another cooling.
-   - A preset may be named for mains and one for battery, under
-     `preset_on_power`. On a change of power source
+   - A preset may be named for each power source, under
+     `preset_on_power`: `ac` (the brick), `usbc` (a USB-C supply that
+     powers the machine) and `battery`. A USB-C supply counts only while
+     the battery isn't discharging; one that offers power the machine
+     isn't taking (a dock giving too little) is battery
+     (`hydroc/battery/supplies.py`). On a change of power source
      (`hydroc/battery/events.py`), the one named is put in force, in the
      cooling in force. None named, the change applies no preset, and the
      one running stays. Deleting a preset un-names it. The source last seen
      is kept in the profile (`power_source_seen`), so a change made while
      the service wasn't running (shut down plugged in, booted on battery) is
      followed at start, before the cooling is.
+   - A mode the firmware won't take on a source is listed in config
+     (`modes.<id>.refused_on`, as measured). A preset of it, or the mode
+     itself, is refused there before anything is written, with why; it
+     can't be named for that source, and the profile button passes it by.
+     The app greys Apply and the menu entry, with the reason, and reads
+     the source from `/api/telemetry` (`power_source`).
    - Every preset put in force is logged with the one it replaces and its
      cause: chosen in the app, the profile button, a power or cooling
      change, and what told the service of it (`preset fast -> user-cool
@@ -683,8 +693,8 @@ name. The engine's own `EC` object writes nothing. See
    - Each package with something to react to has an `events.py` holding a
      `Watch` (`hydroc/core/events.py`). A Watch is one piece of state, how to
      read it, and which kernel subsystems' uevents can mean it changed. For
-     example, `hydroc/battery/events.py` watches mains or battery through
-     the `power_supply` class.
+     example, `hydroc/battery/events.py` watches mains, USB-C or battery
+     through the `power_supply` class.
    - One hub per process reads the kernel's uevent netlink socket (group 1:
      the kernel's own messages, the same on every distribution, with or
      without udev). It also watches logind's `PrepareForSleep` through

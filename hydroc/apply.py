@@ -73,11 +73,11 @@ def apply_saved(hw, profile: dict, source: str, reason: str,
     # The chin bar is not an EC setting, so Hardware.apply() cannot reach it --
     # it is the light bar's own adapter. Without this it comes up dark after every power
     # cycle and nothing ever restores it.
-    from hydroc.battery import dimming as batterylight
+    from hydroc.battery import dimming as batterylight, supplies
     from hydroc.lighting import rgb
     # Battery lighting owns the bar while unplugged: lighting it from the
     # profile here would undo that at every boot and resume on battery.
-    ext = batterylight.on_external_power()
+    ext = supplies.on_external_power()
     over = batterylight.chin_override(profile, ext is False)
     res = rgb.apply_chinbar_profile({**profile, **over} if over else profile)
     if res.get("skipped"):

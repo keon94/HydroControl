@@ -15,7 +15,7 @@ narrow JSON surface (FastAPI, served by uvicorn):
     GET  /api/logs/stream the daemon's log as it's written (Server-Sent Events)
     POST /api/preset      put a preset in force; it becomes its mode's active one
     POST /api/presets/{save,rename,delete,activate}    the user's presets; a mode's active one
-    POST /api/presets/on-power   {source: "ac"|"battery", id|null}: the preset a change to it applies
+    POST /api/presets/on-power   {source: "ac"|"usbc"|"battery", id|null}: the preset a change to it applies
     POST /api/fan/profiles/{save,rename,delete}  a cooling's fan profiles; saving the one
                           in force writes it (which is in force is the preset's to say)
     GET  /api/lpp/profiles                    the dock profiles: a fan and a pump curve each

@@ -42,7 +42,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.battery import dimming as batterylight  # noqa: E402
+from hydroc.battery import supplies  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1 import tcc  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1.ec import (EC, REG_TCC_DEFAULTS, REG_TCC_OFFSET,  # noqa: E402
@@ -67,7 +67,7 @@ def snapshot(ec: EC, label: str) -> dict:
         "mode_0751": f"0x{nm['raw']:02X}",
         "mode": nm["mode"],
         "custom_latch": int(bool(nm["custom_latched"])),
-        "ac": {True: 1, False: 0, None: ""}[batterylight.on_external_power()],
+        "ac": {True: 1, False: 0, None: ""}[supplies.on_external_power()],
     }
     for m, a in REG_TCC_DEFAULTS.items():
         row[f"default_{m}"] = ec.read(a)

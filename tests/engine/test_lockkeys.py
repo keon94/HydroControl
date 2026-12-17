@@ -233,7 +233,7 @@ class ApplyExitCodeTest(unittest.TestCase):
         with mock.patch.object(apply.found, "capture", return_value={"differences": []}), \
                 mock.patch("hydroc.lighting.rgb.apply_chinbar_profile",
                            return_value={"ok": True}), \
-                mock.patch("hydroc.battery.dimming.on_external_power", return_value=True), \
+                mock.patch("hydroc.battery.supplies.on_external_power", return_value=True), \
                 mock.patch("hydroc.keyboard.lockkeys.apply_at_boot", return_value=failed):
             r = apply.apply_saved(hw, {}, "test", "boot")
         self.assertTrue(r.ok)

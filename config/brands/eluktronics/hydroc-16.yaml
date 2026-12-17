@@ -430,6 +430,10 @@ variants:
             Reads 55 here, what the base is short of 150 W (the 5090 Laptop's
             TGP without Dynamic Boost): taken as the largest offset.
 
+      # Off the brick, writes of Beast and of Balanced were ignored: 0x07E8
+      # still read 0xA0, Office (2026-12-17, the battery draining with a
+      # USB-C dock that didn't power the machine). A USB-C supply that does
+      # hasn't been measured.
       modes:
         beast:
           value: 0x30
@@ -437,12 +441,14 @@ variants:
           label: Beast
           icon: "🚀"
           description: The machine's own top mode. 145 W sustained, purple LED.
+          refused_on: [battery]
         balanced:
           value: 0x20
           reads: [0x00]
           label: Balanced
           icon: "⚖️"
           description: The machine's own middle mode. 85 W sustained, blue LED.
+          refused_on: [battery]
         office:
           value: 0xA0
           label: Office

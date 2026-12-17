@@ -334,6 +334,7 @@ class Mode:
     label: str
     description: str = ""
     icon: str = ""                   # shown before the label: "🚀 Beast"
+    refused_on: tuple[str, ...] = ()  # power sources the firmware won't take it on
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### USB-C a power source of its own; modes the firmware refuses off the brick
+
+- A USB-C supply is now a power source of its own, `USB-C`, beside `AC`
+  (the brick) and `Battery`, with a preset of its own on the System page.
+  It counts only while it powers the machine: a dock that offers power
+  while the battery drains (one giving too little) is battery. Before, any
+  USB-C supply online counted as mains, so a dock on a draining battery
+  put the mains preset in force.
+- On battery, the firmware ignores Beast and Balanced: the mode in force
+  stays (measured on the HYDROC-16 G2). A preset of either is now refused
+  there before anything is written, with why, and the Presets page greys
+  Apply with the reason as its tooltip. Neither can be named for battery
+  on the System page, and the performance button passes them by. Which
+  modes a power source refuses is in the machine's config
+  (`modes.<id>.refused_on`). USB-C hasn't been measured, so it takes all.
+
 ### Fans: System among the profiles
 
 - The Fans page lists `System` first among the profiles, and shows it when

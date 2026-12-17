@@ -13,6 +13,7 @@ import subprocess
 
 from pydantic import BaseModel
 
+from hydroc.battery import events as battery_events
 from hydroc.cli import diagnose
 from hydroc.core import found
 from hydroc.server.deps import DaemonDep, Payload, reply
@@ -31,12 +32,14 @@ def status(d: DaemonDep) -> dict:
 @routes.get("/api/telemetry")
 def telemetry(d: DaemonDep, gpu: int = 0) -> dict:
     """The readings, with the count of presets put in force, the fan
-    curves' changes and the cooling, so an open window sees a button press,
-    the curves read or written, or the dock connecting within a second
-    rather than at its next full refresh. `gpu=1` adds the GPU's figures."""
+    curves' changes, the cooling and the power source, so an open window
+    sees a button press, the curves read or written, the dock connecting
+    or the machine unplugged within a second rather than at its next full
+    refresh. `gpu=1` adds the GPU's figures."""
     return {**(d.telemetry.get() or {}), **(d.gpu_telemetry.get() if gpu else {}),
             "preset_seq": d.presets.seq, "fan_seq": d.hw.fan_state.seq,
-            "cooling": d.cooling_now(), "held": d.gate.held}
+            "cooling": d.cooling_now(), "power_source": battery_events.power_source.state,
+            "held": d.gate.held}
 
 
 @routes.get("/api/state")

@@ -514,6 +514,15 @@ dialog.gate .gate-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:
   </div>
 </div>
 <script>
+// What the machine runs on, as the server names it, in the order shown.
+const POWER_SOURCES={ac:'AC',usbc:'USB-C',battery:'Battery'};
+// Why the firmware won't take mode `id` on power `src` (the source now,
+// left out), from the machine's config; '' if it will or it isn't known.
+function modeRefusal(id,src=(S.tel||{}).power_source){
+  const m=(S.native||[]).find(n=>n.id===id);
+  if(!m||!src||!(m.refused_on||[]).includes(src))return '';
+  return `${m.label} can't be used on ${src==='battery'?'battery':POWER_SOURCES[src]}: the firmware keeps the mode it's in`;
+}
 const NAV=[
  {id:'overview',name:'Overview',sub:'live telemetry · 1 Hz'},
  {id:'perf',name:'Performance',sub:'EC power limits · volatile'},
@@ -914,6 +923,8 @@ async function poll(){
     if(t.cooling!==undefined){
       if(S.coolSeen!==undefined&&t.cooling!==S.coolSeen)refreshState();
       S.coolSeen=t.cooling;}
+    // Plugged in or out: what can be applied changes with it.
+    if(t.power_source!==S.powerSeen){if(S.powerSeen!==undefined)render();S.powerSeen=t.power_source;}
     const push=(k,v)=>{if(v===null||v===undefined)return;
       const a=S.hist[k]||(S.hist[k]=[]);a.push(v);if(a.length>60)a.shift();};
     push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
@@ -2282,6 +2293,7 @@ function perfBar(){
     save:!d?'Nothing has changed':!p?'Custom isn\'t a preset: right-click a preset to add one'
       :p.builtin?`${p.name} is the machine's own and can't change: right-click it to add a preset of your own`:'',
     apply:other?`These are the settings for ${coolName(coolView())}; the machine is on ${coolName(S.cooling)}`
+      :modeRefusal(vs.base)?modeRefusal(vs.base)
       :choicesEdited()?'Save first: the fans and the dock follow a saved preset'
       :live&&(d||!p||p.id===S.applied)?'Already in force':''});
 }
@@ -2676,27 +2688,29 @@ function onPowerCard(){
     aria-checked="${cur===(id||null)}"><span>${esc(text)}</span><span>${cur===(id||null)?'✓':''}</span></button>`;
   const dd=(src,name)=>{const cur=S.onPower[src]||null, open=S.ddOpen===src;
     return `<div class="row" style="margin-top:var(--space-3);justify-content:flex-start;gap:8px">
-      <span class="lbl" style="min-width:64px">${name}</span>
+      <span class="lbl" style="min-width:72px">${name}</span>
       <div class="dd${open?' open':''}" data-onpower="${src}">
         <button class="ddbtn" data-ddtoggle aria-haspopup="menu" aria-expanded="${open}">
           <span>${esc(pick(cur))}</span><span aria-hidden="true">▾</span></button>
         <div class="ddmenu" role="menu">
           ${item('',"Keep what's running",cur)}
           ${modes.map(b=>{const kids=S.presets.filter(p=>p.base===b.id&&!p.builtin),
-              has=cur===b.id||kids.some(k=>k.id===cur);
-            return `<div class="ddsub${S.ddSub===src+':'+b.id?' open':''}">
+              has=cur===b.id||kids.some(k=>k.id===cur),no=modeRefusal(b.id,src);
+            return `<div class="ddsub${S.ddSub===src+':'+b.id&&!no?' open':''}">
               <button class="dditem" data-ddsub="${esc(b.id)}" aria-haspopup="menu"
-                aria-checked="${has}"><span>${esc(b.name)}</span><span aria-hidden="true">${has?'✓ ':''}›</span></button>
+                aria-checked="${has}"${no?` disabled title="${esc(no)}"`:''}><span>${esc(b.name)}</span><span aria-hidden="true">${has?'✓ ':''}›</span></button>
               <div class="ddmenu" role="menu">
                 ${item(b.id,'Default',cur)}${kids.map(k=>item(k.id,k.label,cur)).join('')}
               </div></div>`;}).join('')}
         </div></div></div>`;};
-  return `<div class="card" style="margin-top:var(--space-4)"><div class="kick">Presets on AC and battery</div>
-    ${dd('ac','AC')}${dd('battery','Battery')}
+  return `<div class="card" style="margin-top:var(--space-4)"><div class="kick">Presets on AC, USB-C and battery</div>
+    ${Object.entries(POWER_SOURCES).map(([src,name])=>dd(src,name)).join('')}
     <div class="lbl" style="margin-top:var(--space-3)">Plugging in or unplugging puts the preset
       chosen here in force${S.coolings.length>1?', with its settings for the cooling in force':''}.
-      With "Keep what's running", the preset running stays. Changes made by hand afterwards
-      stay until the next plug or unplug.</div>
+      AC is the power brick. USB-C counts only while it powers the machine: a USB-C supply the
+      battery still drains with (a dock giving too little) is battery. With "Keep what's
+      running", the preset running stays. Changes made by hand afterwards stay until the next
+      change of source.</div>
     <div class="lbl" id="onpowermsg" style="margin-top:var(--space-2)"></div></div>`;
 }
 function saverCard(){
@@ -3544,7 +3558,7 @@ function bind(){
     const d=await postJSON('/api/presets/on-power',{source:src,id});
     if(d&&d.ok){S.onPower=d.on_power||S.onPower;render();
       const p=S.presets.find(x=>x.id===id);
-      note('#onpowermsg',`${src==='ac'?'on AC':'on battery'}: ${p?p.name:'keep what\'s running'}`);}
+      note('#onpowermsg',`on ${POWER_SOURCES[src]}: ${p?p.name:'keep what\'s running'}`);}
     else{render();note('#onpowermsg','failed: '+((d&&d.error)||'no response'),true);}});
 
   const fb=$('#fanboost');

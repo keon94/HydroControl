@@ -177,6 +177,21 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("${onPowerCard()}", self.src)
         self.assertIn("data-ddsub", self.src)                 # a submenu per mode
 
+    def test_usb_c_is_a_source_of_its_own(self):
+        self.assertIn("const POWER_SOURCES={ac:'AC',usbc:'USB-C',battery:'Battery'}", self.src)
+        self.assertIn("Object.entries(POWER_SOURCES).map(([src,name])=>dd(src,name))", self.src)
+
+    def test_a_mode_the_firmware_refuses_on_the_power_now_cant_be_applied(self):
+        refusal = self.src[self.src.index("function modeRefusal("):]
+        self.assertIn("(S.tel||{}).power_source", refusal[:120])
+        self.assertIn("m.refused_on", refusal[:300])
+        bar = self.src[self.src.index("function perfBar(){"):self.src.index("function vPerf(){")]
+        self.assertIn(":modeRefusal(vs.base)?modeRefusal(vs.base)", bar)   # Apply, with why
+        menu = self.src[self.src.index("function onPowerCard"):]
+        self.assertIn("no=modeRefusal(b.id,src)", menu[:2500])
+        self.assertIn('disabled title="${esc(no)}"', menu[:2500])
+        self.assertIn("t.power_source!==S.powerSeen", self.src)   # re-drawn on unplug
+
     def test_the_presets_on_power_are_on_the_system_page(self):
         sys_ = self.src[self.src.index("function vSys(){"):]
         batt = self.src[self.src.index("function vBatt(){"):]

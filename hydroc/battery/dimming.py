@@ -40,32 +40,7 @@ KEY = "battery_lighting"
 DIM_KEYBOARD = 10          # of KEYBOARD_MAX
 DIM_CHIN = 20              # percent
 FALLBACK_KEYBOARD = 25
-SUPPLIES = "/sys/class/power_supply"
 STATE_PATH = "/run/hydroc/battery-lighting.json"
-
-
-def on_external_power(root: str = SUPPLIES) -> bool | None:
-    """True if a mains or USB-C supply is online, False if none is, None if
-    this cannot be read. USB-C counts: AC0 reads offline while charging over
-    USB-C, and treating that as battery would dim a plugged-in machine."""
-    try:
-        names = os.listdir(root)
-    except OSError:
-        return None
-    seen = False
-    for n in names:
-        try:
-            with open(os.path.join(root, n, "type")) as fh:
-                kind = fh.read().strip()
-            if kind not in ("Mains", "USB"):
-                continue
-            with open(os.path.join(root, n, "online")) as fh:
-                seen = True
-                if fh.read().strip() == "1":
-                    return True
-        except OSError:
-            continue
-    return False if seen else None
 
 
 def mode_of(profile: dict) -> str:

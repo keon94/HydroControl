@@ -19,17 +19,21 @@ The rules under test:
 """
 
 import unittest
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
+from hydroc.battery import events as battery_events
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import Hardware
 from hydroc.performance import presets, service, tools
+from hydroc.performance.modes import describe as modes_of
 from hydroc.performance.models import ToolRun
 from hydroc.server import daemon
 from hydroc.server.daemon import Daemon
 from tests.engine.daemon_stub import Gate
 from tests.engine.test_tools import listed
+from tests.engine import stub_machine
 from tests.engine.stub_machine import CURVE, NoModes, StubMachine, StubPower, detected
 
 CPU = {"sustained": 90, "short": 110}
@@ -388,17 +392,23 @@ class Following(Base):
 
 
 class OnPower(Base):
-    """The preset a change to mains or to battery puts in force."""
+    """The preset a change to mains, USB-C or battery puts in force."""
 
     def test_none_named_at_first(self):
-        self.assertEqual(presets.on_power({}), {"ac": None, "battery": None})
+        self.assertEqual(presets.on_power({}), {"ac": None, "usbc": None, "battery": None})
         self.assertIsNone(presets.for_power(self.m, {}, "battery"))
 
     def test_named_for_one_source(self):
         prof = presets.set_on_power(self.m, {presets.KEY: [mine()]}, "battery", "user-cool")
-        self.assertEqual(presets.on_power(prof), {"ac": None, "battery": "user-cool"})
+        self.assertEqual(presets.on_power(prof), {"ac": None, "usbc": None, "battery": "user-cool"})
         self.assertEqual(presets.for_power(self.m, prof, "battery"), "user-cool")
         self.assertIsNone(presets.for_power(self.m, prof, "ac"))
+
+    def test_usb_c_is_a_source_of_its_own(self):
+        prof = presets.set_on_power(self.m, {}, "usbc", "fast")
+        self.assertEqual(presets.for_power(self.m, prof, "usbc"), "fast")
+        self.assertIsNone(presets.for_power(self.m, prof, "ac"))
+        self.assertIsNone(presets.for_power(self.m, prof, "battery"))
 
     def test_a_builtin_can_be_named(self):
         prof = presets.set_on_power(self.m, {}, "ac", "fast")
@@ -419,7 +429,7 @@ class OnPower(Base):
         prof = presets.set_on_power(self.m, {presets.KEY: [mine()]}, "battery", "user-cool")
         prof = presets.set_on_power(self.m, prof, "ac", "fast")
         prof = presets.delete(prof, "user-cool")
-        self.assertEqual(presets.on_power(prof), {"ac": "fast", "battery": None})
+        self.assertEqual(presets.on_power(prof), {"ac": "fast", "usbc": None, "battery": None})
 
     def test_one_gone_by_hand_is_ignored(self):
         prof = {presets.ON_POWER_KEY: {"battery": "user-gone"}}
@@ -446,6 +456,56 @@ class ServerStub(Base):
     def _save(self, prof):
         self.profile = dict(prof)
         return "p"
+
+
+class RefusedOnPower(ServerStub):
+    """A mode the firmware won't take on a power source (config:
+    modes.<id>.refused_on): neither it nor a preset of it is written
+    there, nor named for it; the button passes it by."""
+
+    def setUp(self):
+        super().setUp()
+        modes = [replace(m, refused_on=("battery",)) if m.id == "fast" else m
+                 for m in stub_machine.MODES]
+        for p in (mock.patch.object(stub_machine, "MODES", modes),
+                  mock.patch.object(battery_events.power_source, "state", "battery")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.m.mode = "even"
+
+    def test_a_preset_of_it_is_refused_before_any_write(self):
+        out = self.d.presets.apply("fast")
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "Fast can't be used on battery: "
+                                       "the firmware keeps the mode it's in")
+        self.assertEqual((self.m.mode, self.m.log), ("even", []))
+
+    def test_on_another_source_or_none_known_it_goes(self):
+        for source in ("ac", "usbc", None):
+            battery_events.power_source.state = source
+            self.m.mode = "even"
+            self.assertTrue(self.d.presets.apply("fast")["ok"], source)
+            self.assertEqual(self.m.mode, "fast")
+
+    def test_the_mode_itself_is_refused(self):
+        self.assertFalse(self.d.presets.apply_native("fast")["ok"])
+        self.assertEqual(self.m.mode, "even")
+
+    def test_it_cant_be_named_for_that_source(self):
+        body, code = self.d.presets.edit("on-power", {"source": "battery", "id": "fast"})
+        self.assertEqual(code, 400)
+        self.assertIn("can't be used on battery", body["error"])
+        body, code = self.d.presets.edit("on-power", {"source": "usbc", "id": "fast"})
+        self.assertEqual((code, body["on_power"]["usbc"]), (200, "fast"))
+
+    def test_the_button_passes_it_by(self):
+        self.m.mode = "quiet"
+        self.d.presets.cycle()                     # quiet -> (fast) -> even
+        self.assertEqual(self.m.mode, "even")
+
+    def test_the_ui_is_told(self):
+        told = {d["id"]: d["refused_on"] for d in modes_of(self.m)}
+        self.assertEqual(told, {"fast": ["battery"], "even": [], "quiet": []})
 
 
 class Applying(ServerStub):

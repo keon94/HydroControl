@@ -220,9 +220,14 @@ class PowerSourceTest(unittest.TestCase):
             f.write(online + "\n")
 
     def test_reads_the_power_supply_class(self):
+        # A USB-C supply with no battery draining is USB-C (the rules:
+        # tests/engine/test_supplies.py); the brick, AC.
         with tempfile.TemporaryDirectory() as root:
             self.supply(root, "ADP1", "Mains", "0")
             self.supply(root, "ucsi-source-psy-1", "USB", "1")
+            self.assertEqual(battery_events.PowerSource(root).read(), "usbc")
+        with tempfile.TemporaryDirectory() as root:
+            self.supply(root, "ADP1", "Mains", "1")
             self.assertEqual(battery_events.PowerSource(root).read(), "ac")
         with tempfile.TemporaryDirectory() as root:
             self.supply(root, "AC0", "Mains", "0")

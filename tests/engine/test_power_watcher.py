@@ -5,7 +5,7 @@ while engaged; and battery lighting sees Power Saver's effect."""
 import unittest
 from unittest import mock
 
-from hydroc.battery import dimming
+from hydroc.battery import supplies
 from hydroc.battery import events as battery_events
 from hydroc.battery.watcher import PowerWatcher
 from hydroc.core import events
@@ -36,7 +36,7 @@ class SaverTimingTest(unittest.TestCase):
         self.profile = profile if profile is not None else {"power_saver": "auto"}
         self.ext = ext
         self.load = lambda: (self.profile, "/x")
-        p = mock.patch.object(dimming, "on_external_power", lambda: self.ext)
+        p = mock.patch.object(supplies, "on_external_power", lambda: self.ext)
         p.start()
         self.addCleanup(p.stop)
         w = PowerWatcher(light=FakeLight(), saver=saver, load=lambda: self.load(),

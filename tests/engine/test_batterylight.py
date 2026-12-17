@@ -114,34 +114,6 @@ class ReconcileTest(unittest.TestCase):
         self.assertEqual(hw.level, bl.FALLBACK_KEYBOARD)
 
 
-class PowerSupplyTest(unittest.TestCase):
-
-    def supplies(self, d, items):
-        for name, kind, online in items:
-            os.makedirs(os.path.join(d, name))
-            with open(os.path.join(d, name, "type"), "w") as fh:
-                fh.write(kind + "\n")
-            if online is not None:
-                with open(os.path.join(d, name, "online"), "w") as fh:
-                    fh.write(online + "\n")
-
-    def test_usb_c_charging_counts_as_external_power(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.supplies(d, [("AC0", "Mains", "0"), ("BAT0", "Battery", None),
-                              ("ucsi-source-psy-USBC000:001", "USB", "1")])
-            self.assertTrue(bl.on_external_power(d))
-
-    def test_all_offline_is_battery(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.supplies(d, [("AC0", "Mains", "0"), ("BAT0", "Battery", None)])
-            self.assertIs(bl.on_external_power(d), False)
-
-    def test_no_supply_information_is_unknown(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.supplies(d, [("BAT0", "Battery", None)])
-            self.assertIsNone(bl.on_external_power(d))
-
-
 class ChinOverrideTest(unittest.TestCase):
 
     def test_boot_apply_keeps_the_bar_dark_on_battery(self):

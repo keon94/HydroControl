@@ -449,6 +449,12 @@ $defs:
       description:
         description: What the mode does on this machine, as measured. Shown in the UI.
         type: string
+      refused_on:
+        description: >
+          The power sources the firmware won't take this mode on, as
+          measured. Left out, every source takes it.
+        type: array
+        items: { enum: [ac, usbc, battery] }
 ```
 
 The full file is `config/schema/core.yaml`.

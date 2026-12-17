@@ -14,6 +14,8 @@ and the user's, each a mode with CPU and GPU power of their own.
 
 from __future__ import annotations
 
+from hydroc.battery import supplies
+
 
 def _modes(machine) -> list:
     if machine is None or not machine.supports("modes"):
@@ -25,8 +27,19 @@ def describe(machine) -> list[dict]:
     """The machine's own modes for the UI, in the order its button walks.
     `name` is what to show, the icon and then the label."""
     return [{"id": m.id, "name": f"{m.icon} {m.label}" if m.icon else m.label,
-             "label": m.label, "icon": m.icon, "desc": m.description}
+             "label": m.label, "icon": m.icon, "desc": m.description,
+             "refused_on": list(m.refused_on)}
             for m in _modes(machine)]
+
+
+def refusal(machine, mode_id: str | None, source: str | None) -> str | None:
+    """Why the firmware won't take mode `mode_id` on power `source`, or
+    None if it will, or the source isn't known."""
+    for m in _modes(machine):
+        if m.id == mode_id and source in m.refused_on:
+            return (f"{m.label} can't be used on {supplies.NAMES[source]}: "
+                    f"the firmware keeps the mode it's in")
+    return None
 
 
 def ids(machine) -> list[str]:

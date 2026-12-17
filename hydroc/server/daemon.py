@@ -129,7 +129,8 @@ class Daemon:
                                           refs=_refs(preset_list.DOCK))
         self.presets = PresetService(hw=self.hw, load=self.load, save=self.save,
                                      fans=self.fans, dock=self.dock_profiles,
-                                     cooling_now=cooling, coolings=kinds)
+                                     cooling_now=cooling, coolings=kinds,
+                                     power_now=lambda: battery_events.power_source.state)
         self.button = ProfileButton(self.presets.cycle)
         self.sessions = lockkeys.SessionWatcher(lambda: self.load()[0])
         self.light = dimming.BatteryLighting(rgb.keyboard_brightness, _kbd_set,

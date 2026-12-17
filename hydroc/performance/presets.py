@@ -42,7 +42,7 @@ and change profiles. A built-in leaves both to the system.
 The user's presets live in the profile under "presets", the one last
 applied under "preset", and each category's active one under
 "preset_active", by mode, and those for mains and battery under
-"preset_on_power", by power source. Which preset is in force is worked out from the
+"preset_on_power", by power source (mains, USB-C, battery). Which preset is in force is worked out from the
 mode the hardware reports and the settings the profile holds (the CPU's
 limits can't be read back), never from the remembered name alone: a mode
 changed with the button, or a slider moved, is a preset no longer.
@@ -53,7 +53,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-from hydroc.battery.events import AC, BATTERY
+from hydroc.battery.events import AC, BATTERY, USBC
 from hydroc.fans import profiles as fanprofiles
 from hydroc.lpp import profiles as dockprofiles
 from hydroc.lpp.events import AIR
@@ -64,9 +64,9 @@ CUSTOM = "custom"
 KEY = "presets"                 # profile: the user's presets
 LAST_KEY = "preset"             # profile: the one last applied
 ACTIVE_KEY = "preset_active"    # profile: {mode: the preset active in it}
-ON_POWER_KEY = "preset_on_power"  # profile: {"ac"/"battery": the preset to apply}
+ON_POWER_KEY = "preset_on_power"  # profile: {"ac"/"usbc"/"battery": the preset to apply}
 POWER_SEEN_KEY = "power_source_seen"  # profile: the source last seen, to tell a change at start
-SOURCES = (AC, BATTERY)
+SOURCES = (AC, USBC, BATTERY)
 NAME_MAX = 40
 USER_PREFIX = "user-"
 # A cooling's settings, as stored and as the profile holds them in force,
@@ -388,11 +388,13 @@ def to_follow(m, profile: dict, state: dict, was: str | None, now: str,
     return act.id if act is not None else None
 
 
-def next_in_cycle(m, profile: dict, mode: str | None) -> str | None:
+def next_in_cycle(m, profile: dict, mode: str | None,
+                  source: str | None = None) -> str | None:
     """What the button puts in force after `mode`: the active preset of
-    the next category, in the machine's order. Anything else starts over.
+    the next category, in the machine's order, skipping the modes the
+    firmware won't take on power `source`. Anything else starts over.
     None without presets."""
-    cycle = modes.ids(m)
+    cycle = [c for c in modes.ids(m) if c == mode or modes.refusal(m, c, source) is None]
     if not cycle:
         return None
     nxt = cycle[0] if mode not in cycle else cycle[(cycle.index(mode) + 1) % len(cycle)]
@@ -574,12 +576,16 @@ def on_power(profile: dict) -> dict:
 
 
 def set_on_power(m, profile: dict, source, pid) -> dict:
-    """Name the preset for changing to `source` ("ac" or "battery"); None
-    for none. Any preset, the built-ins included."""
+    """Name the preset for changing to `source` (one of SOURCES); None
+    for none. Any preset the firmware takes the mode of on that source,
+    the built-ins included."""
     if source not in SOURCES:
         raise PresetError(f"power source: expected one of {list(SOURCES)}")
-    if pid is not None and (not isinstance(pid, str) or find(m, profile, pid) is None):
+    p = find(m, profile, pid) if isinstance(pid, str) else None
+    if pid is not None and p is None:
         raise PresetError(f"unknown preset {pid!r}")
+    if p is not None and (why := modes.refusal(m, p.base, source)):
+        raise PresetError(why)
     chosen = {s: v for s, v in on_power(profile).items() if v is not None}
     if pid is None:
         chosen.pop(source, None)

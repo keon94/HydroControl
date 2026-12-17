@@ -35,14 +35,16 @@ class PresetService:
     read and keep the saved profile; `fans` and `dock` put a preset's fan
     and dock profiles in force; `cooling_now` is the cooling in force and
     `coolings` every one the machine can be in (records with an `id` and a
-    `name`). `seq` counts the presets put in force since start, so an open
+    `name`); `power_now` is the power source, None if unknown. `seq` counts the presets put in force since start, so an open
     window sees a change made elsewhere."""
 
     def __init__(self, *, hw: Hardware, load: Callable[[], tuple[dict, str | None]],
                  save: Callable[[dict], object], fans: FanService,
                  dock: DockProfiles | None = None,
-                 cooling_now: Callable[[], str], coolings: Callable[[], list]) -> None:
+                 cooling_now: Callable[[], str], coolings: Callable[[], list],
+                 power_now: Callable[[], str | None] = lambda: None) -> None:
         self._hw = hw
+        self._power_now = power_now
         self._load = load
         self._save = save
         self._fans = fans
@@ -95,6 +97,9 @@ class PresetService:
         if p is None:
             log.warning("preset %s: unknown, not put in force (%s)", pid, cause)
             return {"ok": False, "error": f"unknown preset {pid!r}"}
+        if why := nativemode.refusal(m, p.base, self._power_now()):
+            log.warning("preset %s: not put in force (%s): %s", p.id, cause, why)
+            return {"ok": False, "error": why}
         log.info("preset %s -> %s (%s): %s", profile.get(presets.LAST_KEY) or "none",
                  p.id, cooling, cause)
         settings = {**power.carried(profile), **presets.settings_for(m, p),
@@ -168,6 +173,9 @@ class PresetService:
         reconcile. Left None, the saved setting is put back after the mode,
         which may have cleared it, as are the power limits and fan curves
         taken from the system: the firmware resets what the mode sets."""
+        if why := nativemode.refusal(machine.get(), name, self._power_now()):
+            log.warning("mode %s: not put in force: %s", name, why)
+            return {"ok": False, "error": why}
         profile, _ = self._load()
         settings = {"native_mode": name, **power.carried(profile)}
         if boost is not None:
@@ -277,7 +285,7 @@ class PresetService:
         m = machine.get()
         profile, _ = self._load()
         mode = presets.current(m, profile, self._hw.read_state(), self._cooling_now()).base
-        nxt = presets.next_in_cycle(m, profile, mode)
+        nxt = presets.next_in_cycle(m, profile, mode, self._power_now())
         if nxt is None:
             log.info("profile button: this machine has no modes to cycle")
             return
@@ -302,7 +310,7 @@ class PresetService:
         self.apply(pid, cooling=now, cause=cause)
 
     def follow_power(self, was: str | None, now: str | None, why: str = "") -> None:
-        """Mains or battery changed: the preset named for the new source,
+        """Mains, USB-C or battery changed: the preset named for the new source,
         in the cooling in force. None named, the one running stays.
 
         The source is remembered in the profile, so at start (`was` None) a
