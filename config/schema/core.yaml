@@ -493,6 +493,18 @@ $defs:
         items:
           description: A mode name.
           type: string
+      charge_limits:
+        description: >
+          The charge, percent, each charging mode stops at, by the mode's id
+          (the driver's charge_modes). The maker's figures: the firmware
+          reports none.
+        type: object
+        propertyNames: { $ref: "#/$defs/name" }
+        additionalProperties:
+          description: Percent of full charge.
+          type: integer
+          minimum: 1
+          maximum: 100
 
   bios:
     description: >

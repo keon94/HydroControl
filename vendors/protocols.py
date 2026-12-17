@@ -36,6 +36,7 @@ refused has a class and every class has a variant.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import replace
 from collections.abc import Mapping
 from types import MappingProxyType
 
@@ -418,6 +419,20 @@ for _cap, _names in CAPABILITY_METHODS.items():
     for _name in _names:
         setattr(MachineProtocol, _name, _from_driver(_cap, _name))
 del _cap, _names, _name
+
+_driver_charge_modes = MachineProtocol.charge_modes
+
+
+def _charge_modes(self: MachineProtocol) -> list[ChargeMode]:
+    """The driver's charging modes, each with the charge it stops at where
+    the variant's `charge_limits` gives it: the firmware reports none."""
+    limits = self.data.data.get("charge_limits") or {}
+    return [replace(c, limit_pct=limits.get(c.id, c.limit_pct))
+            for c in _driver_charge_modes(self)]
+
+
+_charge_modes.__name__ = _charge_modes.__qualname__ = "charge_modes"
+MachineProtocol.charge_modes = _charge_modes
 
 
 # -- the registry --------------------------------------------------------------

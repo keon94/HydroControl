@@ -113,6 +113,15 @@ class ChargeModes(G2DriverTest):
                          ["stationary", "long_haul", "balanced"])
         self.assertEqual(g.current_charge_mode(), "long_haul")
 
+    def test_each_mode_has_the_charge_it_stops_at(self):
+        g = self.g2(driver=True)
+        self.assertEqual({m.id: m.limit_pct for m in g.charge_modes()},
+                         {"stationary": 60, "balanced": 80, "long_haul": 100})
+
+    def test_unbound_charge_modes_are_still_unsupported(self):
+        with self.assertRaises(Unsupported):
+            self.g2().charge_modes()
+
     def test_set(self):
         g = self.g2(driver=True)
         g.set_charge_mode("balanced")

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### The charging modes say where they stop
+
+- The Battery page's charging modes read **Stationary · 60 %**,
+  **Balanced · 80 %** and **Long Haul · 100 %** on the HYDROC-16 G2.
+- These are the maker's figures, from `charge_limits` in the machine's
+  config. The firmware doesn't report them: probed 2026-12-17, the mode
+  register follows each mode, and the threshold register read 0 in all three.
+- `/api/status` lists `charge_modes`, each with its `limit_pct` (null where
+  config gives none).
+
 ### The cooling dock can be disconnected
 
 - **Disconnect** on the Cooling dock page lets the dock go: out of fill

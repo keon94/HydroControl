@@ -425,6 +425,12 @@ variants:
           description: The machine's own quiet mode. 45 W sustained, green LED.
       mode_cycle: [beast, balanced, office]   # the firmware's own order
 
+      # The maker's figures. 0x07A6 bits 4-5 follow the mode (Long haul 0,
+      # Balanced 1, Stationary 2), but 0x07B9 read 0 in each, so the firmware
+      # reports no percentage (2026-12-17, tmp/g2-charge.json). Where charging
+      # stops hasn't been measured.
+      charge_limits: { long_haul: 100, balanced: 80, stationary: 60 }
+
       # The fan tables, as the class writes them (registers above; the
       # sequence is the one measured, in g2.py and chassis/uniwill/fantables.py).
       # Every mode takes with them in force, and keeps them (measured

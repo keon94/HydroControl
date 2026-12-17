@@ -1807,6 +1807,9 @@ function bindGpu(){
     render();};}
 }
 function chargeName(id){const c=CHARGE.find(c=>c.id===id);return c?c.name:(id||'—');}
+// The charge a mode stops at, from the machine's config; null where unknown.
+function chargeLimit(id){
+  const c=(S.status.charge_modes||[]).find(c=>c.id===id);return c?c.limit_pct:null;}
 
 function plSlider(key,label,max,armed,step){
   const v=S.state[key], live=S.state[key+'_live'];
@@ -2302,8 +2305,11 @@ function vBatt(){
   ${battLightCard()}
   <div class="card"><div class="kick">Charging mode</div>
     <div class="seg" id="charge">${CHARGE.map(c=>
-      `<button data-v="${c.id}" aria-pressed="${cp===c.id}">${c.name}</button>`).join('')}</div>
+      `<button data-v="${c.id}" aria-pressed="${cp===c.id}">${c.name}${
+        chargeLimit(c.id)!=null?` · ${chargeLimit(c.id)} %`:''}</button>`).join('')}</div>
     ${CHARGE.map(c=>cp===c.id?`<div class="lbl">${c.desc} <span class="tag">${c.token}</span></div>`:'').join('')}
+    ${chargeLimit(cp)!=null?`<div class="lbl">Charging stops at <span class="kv">${chargeLimit(cp)} %</span>:
+      the maker's figure for this machine. The firmware doesn't report it, so it's not measured.</div>`:''}
     <div class="lbl">Each mode asks the EC for a per-cell voltage cut. Measurements so far
       were taken on Stationary.</div>
   </div>

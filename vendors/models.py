@@ -365,6 +365,7 @@ class ChargeMode:
     id: str
     label: str
     description: str = ""
+    limit_pct: int | None = None     # the charge it stops at, per config/; None unknown
 
 
 @dataclass(frozen=True)

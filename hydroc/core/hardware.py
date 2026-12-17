@@ -316,7 +316,19 @@ class Hardware:
             "machine": machine.summary(),
             # The shape the UI's banners read until the UI split (step 6).
             "model": machine.legacy_summary(),
+            "charge_modes": self._charge_modes(),
         }
+
+    @staticmethod
+    def _charge_modes() -> list[dict]:
+        """Each charging mode, with the charge it stops at where known."""
+        src = reader("charge_modes")
+        if src is None:
+            return []
+        try:
+            return [asdict(c) for c in src.charge_modes()]
+        except _READ_ERRORS:
+            return []
 
     # -- telemetry (read-only, safe without root) --------------------------
 
