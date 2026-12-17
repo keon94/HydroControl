@@ -67,7 +67,7 @@ class TheBattery(unittest.TestCase):
                      "charge_now_mah": 4032, "power_source": "battery"})
         self.assertEqual(got["power_source"][1], "Battery")
         self.assertEqual(got["battery_rate"][1], "−32.7 W")
-        self.assertEqual(got["battery_pct"][1], "63 % (62.4 Wh/99.1 Wh)")
+        self.assertEqual(got["battery_pct"][1], "63 % (62.415 Wh/99.072 Wh)")
         self.assertEqual(got["battery_left"], ("To empty", "1:55"))
 
     def test_charging_to_where_the_charge_mode_stops(self):

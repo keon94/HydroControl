@@ -74,7 +74,7 @@ def battery_charge(f: Figures) -> str:
     v, now, full = t.get("voltage_design_mv"), t.get("charge_now_mah"), t.get("charge_full_mah")
     if not (v and now is not None and full):
         return f"{t['capacity_pct']} %"
-    return f"{t['capacity_pct']} % ({now * v / 1e6:.1f} Wh/{full * v / 1e6:.1f} Wh)"
+    return f"{t['capacity_pct']} % ({now * v / 1e6:.3f} Wh/{full * v / 1e6:.3f} Wh)"
 
 
 def battery_left(f: Figures) -> str:

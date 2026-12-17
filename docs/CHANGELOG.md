@@ -32,7 +32,7 @@
   temperature, load and package power; the GPU's core and memory clocks,
   load and temperature; the CPU and GPU fans' duty; the cooler's fan and
   pump; the power source, the battery's rate in or out, its charge (as
-  `63 % (62.4 Wh/99.1 Wh)`, mAh at the pack's design voltage), and the
+  `63 % (62.415 Wh/99.072 Wh)`, mAh at the pack's design voltage), and the
   time to empty while it drains or to full while it charges. Full is
   where the charge mode stops (Balanced at 80 %, per the maker), as the
   current flowing now would take it. The cooler's figures are what the

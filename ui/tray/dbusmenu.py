@@ -104,6 +104,12 @@ def number(root: MenuItem) -> dict[int, tuple[MenuItem, list[int]]]:
     return out
 
 
+def shape(items: dict[int, tuple[MenuItem, list[int]]]) -> dict:
+    """What the panel sees of a numbered menu: each entry's properties and
+    children, not what a click on it does."""
+    return {i: (item.properties(), kids) for i, (item, kids) in items.items()}
+
+
 class DBusMenu:
     """The menu at `path` on `bus`. `about_to_show` is called before a menu
     opens, with the entry's id; it may call set() with a fresh tree."""
@@ -118,8 +124,13 @@ class DBusMenu:
         self._reg = bus.register_object(path, info, self._call, self._get, None)
 
     def set(self, root: MenuItem) -> None:
-        """Show `root`'s children as the menu, and tell the panel."""
-        self._items = number(root)
+        """Show `root`'s children as the menu, and tell the panel if what it
+        shows changed. Only then: the panel rebuilds the menu each time it's
+        told, and a submenu caught mid-rebuild shows greyed."""
+        items, before = number(root), self._items
+        self._items = items                    # the clicks' callbacks, fresh either way
+        if shape(items) == shape(before):
+            return
         self._revision += 1
         self._bus.emit_signal(None, self._path, INTERFACE, "LayoutUpdated",
                               GLib.Variant("(ui)", (self._revision, 0)))

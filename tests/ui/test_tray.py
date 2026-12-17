@@ -128,6 +128,19 @@ class DBusMenuLayout(unittest.TestCase):
         self.assertEqual((first[0], first[1]["label"]), (1, "Open HydroControl"))
         self.assertEqual(menu.layout(0, 0)[2], [])
 
+    def test_the_panel_told_only_when_what_it_shows_changes(self):
+        """It rebuilds the menu each time; a submenu caught mid-rebuild
+        shows greyed. The figures' refresh changes nothing in the menu."""
+        from ui.tray.dbusmenu import DBusMenu
+        bus = mock.Mock()
+        menu = DBusMenu(bus, "/MenuBar")
+        for _ in range(3):
+            menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
+        self.assertEqual(bus.emit_signal.call_count, 1)
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=["cpu_temp"], act=ACT))
+        self.assertEqual(bus.emit_signal.call_count, 2)
+        self.assertFalse(menu._show(0))
+
 
 if __name__ == "__main__":
     unittest.main()
