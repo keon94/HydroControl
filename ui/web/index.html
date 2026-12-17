@@ -1809,7 +1809,8 @@ function lppSet(dev,i,t,y){
   }else{const modes=lppModes(),n=modes.length;
     const k=Math.max(0,Math.min(n-1,Math.round(y/100*(n-1))));a[i][1]=modes[k];
     for(let j=i-1;j>=0;j--)if(modes.indexOf(a[j][1])>k)a[j][1]=modes[k];
-    for(let j=i+1;j<a.length;j++)if(modes.indexOf(a[j][1])<k)a[j][1]=modes[k];}
+    for(let j=i+1;j<a.length;j++)if(modes.indexOf(a[j][1])<k)a[j][1]=modes[k];
+    paintPumpCaution();}
 }
 // A point added takes the value its neighbours allow nearest where it was put.
 function lppAdd(dev,t,y){
@@ -1822,6 +1823,17 @@ function lppAdd(dev,t,y){
   if(i>0&&rank(v)<rank(a[i-1][1]))v=a[i-1][1];
   if(i<a.length&&rank(v)>rank(a[i][1]))v=a[i][1];
   a.splice(i,0,[t,v]);
+}
+// The warnings for the pump steps a curve reaches (config/'s `caution:`): the
+// step stays usable, this only says what to know about it.
+function pumpCaution(c){
+  const warn=(S.lpp||{}).pump_caution||{};
+  return [...new Set(((c&&c.points)||[]).map(q=>q[1]))].filter(m=>warn[m])
+    .map(m=>`<div>⚠ ${esc(warn[m])}</div>`).join('');
+}
+function paintPumpCaution(){
+  const el=$('#lppwarn-pump');if(!el)return;
+  const h=pumpCaution(lppCurve('pump'));el.innerHTML=h;el.style.display=h?'':'none';
 }
 function lppDrop(dev,i){const a=lppDraft(dev).points;if(a.length>1)a.splice(i,1);}
 function lppCard(dev){
@@ -1846,6 +1858,7 @@ function lppCard(dev){
     ${dev==='pump'&&l.pump_off?`<div class="lbl">${esc(PUMP[l.pump_off]||l.pump_off)} stops the pump: only at the
       cool end, and the curve must start it again by ${(l.limits||{}).pump_off_max_c||60} °C. If the
       temperature can't be read, or the service stops, it's started again.</div>`:''}
+    ${dev==='pump'?`<div class="drift" id="lppwarn-pump"${pumpCaution(c)?'':' style="display:none"'}>${pumpCaution(c)}</div>`:''}
     ${dev==='pump'&&!Object.keys(l.pump_volts||{}).length?`<div class="lbl">The voltage of each step isn't known yet; it shows here once it is.</div>`:''}
     ${hystField('lpp-'+dev,c.hysteresis_c,0,(l.limits||LPP_LIM).hysteresis_max_c)}
     <div class="row" style="margin-top:var(--space-3)">
@@ -2559,7 +2572,8 @@ function bind(){
       lppSend(dev,{[dev]:custom?lppCurve(dev):null},
         custom?`${dev} on its curve`:`${dev} handed back to the system`);};
     bindCurve('lpp-'+dev,{spec:()=>lppSpec(dev),move:(i,t,y)=>lppSet(dev,i,t,y),
-      add:(t,y)=>lppAdd(dev,t,y),drop:i=>lppDrop(dev,i)});
+      add:(t,y)=>{lppAdd(dev,t,y);if(dev==='pump')paintPumpCaution();},
+      drop:i=>{lppDrop(dev,i);if(dev==='pump')paintPumpCaution();}});
     const hy=$('#hyst-lpp-'+dev);
     if(hy){hy.oninput=()=>{lppDraft(dev).hysteresis_c=+hy.value;
         const b=document.querySelector(`[data-hyst="lpp-${dev}"]`);if(b)b.textContent=`${hy.value} °C`;};

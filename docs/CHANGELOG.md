@@ -12,6 +12,16 @@
   flow (`02` flowing), not the pump's state as config/ had it. The page
   shows it, and each change goes to the journal. A dock that reports no
   flow for long shuts itself off: fill it.
+- **Max (12 V) carries a warning.** It stays a pump step, but a pump curve
+  that reaches it says so on the dock's page as you drag, and in the
+  journal when it's set: the other tools for this pump leave 12 V out to
+  spare it. A pump mode's `caution:` in config/ is the text.
+- **The dock's link: each report once, each frame once.** After a
+  reconnect every report from the dock arrived twice (the old connection's
+  handler was still called); right after a connect the fan and pump were
+  sent twice (the curves were followed in the middle of the connect
+  sequence). Both fixed. The dock's other reports (its firmware version,
+  frames not yet known) now go to the journal as `dock says:`.
 
 ### One service
 

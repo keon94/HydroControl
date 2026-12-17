@@ -133,6 +133,12 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("${fillCard(l)}", self.src)
         self.assertIn("${flowTag(l)}", self.src)
 
+    def test_a_pump_step_with_a_caution_warns_as_the_curve_reaches_it(self):
+        self.assertIn("pump_caution", self.src)
+        self.assertIn('id="lppwarn-pump"', self.src)
+        i = self.src.index("function lppSet")
+        self.assertIn("paintPumpCaution()", self.src[i:self.src.index("\n}", i)])
+
     def test_curves_span_30_to_100_in_whole_degrees(self):
         self.assertIn("TMIN=30,TMAX=100", self.src)
         i = self.src.index("function bindCurve")

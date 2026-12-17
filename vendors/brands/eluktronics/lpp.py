@@ -122,6 +122,7 @@ class Lpp(DockAdapter):
                            if m.get("volts") is not None}
         self.default_fan, self.default_pump = INIT_FAN, INIT_PUMP     # what init sets
         self.pump_off = next((m["name"] for m in data["pump_modes"] if m.get("stops")), None)
+        self.pump_caution = {m["name"]: m["caution"] for m in data["pump_modes"] if m.get("caution")}
 
     @override
     def fan_frame(self, speed: int) -> bytes:

@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from types import MappingProxyType
 
 from vendors.compat import override
 from vendors.models import (ChargeMode, Cooling, CpuPower, DockStep, FanCurves, FanPoint,
@@ -306,6 +307,7 @@ class DockAdapter(ABC):
     default_fan: int                 # what to ask for before anyone has
     default_pump: str
     pump_off: str | None = None      # the mode that stops the pump, if one is known
+    pump_caution: Mapping[str, str] = MappingProxyType({})   # a warning per mode, those with one
 
     @abstractmethod
     def fan_frame(self, speed: int) -> bytes:

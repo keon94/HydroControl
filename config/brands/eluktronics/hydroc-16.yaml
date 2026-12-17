@@ -45,7 +45,12 @@ dock:
     - { name: low,    code: 2 }
     - { name: medium, code: 3 }
     - { name: high,   code: 0 }
-    - { name: max,    code: 1 }
+    - name: max
+      code: 1
+      caution: >-
+        Max runs the pump at 12 V (documented, not measured here). The other
+        tools for this pump leave it out to spare the pump: use it for the
+        hottest end of the curve, not as its everyday step.
 
 variants:
 

@@ -105,6 +105,12 @@ class DockLink:
         self.flow_since: float | None = None
         self.priming: dict | None = None         # the fill routine, while it runs
         self._prime_task: asyncio.Task | None = None
+        # Each connect subscribes a new client, and bleak keeps calling the
+        # old one's handler too: reports from an older connection are dropped.
+        self._link_gen = 0
+        # One sequence of sends at a time: the connect sequence, a follow,
+        # a curve handed back. Made on first use, on the link's own loop.
+        self._send_lock: asyncio.Lock | None = None
         self._load_state()
 
     # -- intent ------------------------------------------------------------
@@ -146,6 +152,11 @@ class DockLink:
         self.connected_since = None
         self.flow = self.flow_since = None
 
+    def _sending(self) -> asyncio.Lock:
+        if self._send_lock is None:
+            self._send_lock = asyncio.Lock()
+        return self._send_lock
+
     def _on_notify(self, _sender, data: bytearray) -> None:
         """Capture what the dock says, so the channel can be decoded later.
 
@@ -162,12 +173,23 @@ class DockLink:
                                    "hex": frame.hex(" "), "len": len(frame)})
         del self.notifications[:-40]          # keep the last 40
         flow = self.proto.flow_of(frame)
-        if flow is not None and flow != self.flow:
+        if flow is None:
+            log(f"dock says: {self._readable(frame)}")
+        elif flow != self.flow:
             self.flow, self.flow_since = flow, time.time()
             if self.priming is None:          # the fill routine stops it on purpose
                 log("flow: coolant flowing" if flow else
                     f"flow: the dock reports NO coolant flow ({frame.hex(' ')}), "
                     f"pump {self.pump}")
+
+    @staticmethod
+    def _readable(frame: bytes) -> str:
+        """Its ASCII lines (the firmware version) as text, the rest as hex."""
+        try:
+            text = frame.decode("ascii").strip("\x00\r\n ")
+        except UnicodeDecodeError:
+            return frame.hex(" ")
+        return repr(text) if text and text.isprintable() else frame.hex(" ")
 
     async def send(self, frame: bytes) -> bool:
         """Write one frame. False if the link is down.
@@ -373,14 +395,27 @@ class DockLink:
         self._save_state()          # remember the address for next time
         log(f"connected to {self.address}")
 
+        await self._subscribe()
+
+        # The follow loop waits for this: it would otherwise send what the
+        # curves say mid-sequence, and the reapply send it again.
+        async with self._sending():
+            await self.initialise()
+            await self._reapply()
+        return True
+
+    async def _subscribe(self) -> None:
+        """Hear what the dock sends, on this connection's client only."""
+        self._link_gen += 1
+        gen = self._link_gen
+
+        def on_notify(sender, data: bytearray) -> None:
+            if gen == self._link_gen:         # not an older connection's handler
+                self._on_notify(sender, data)
         try:
-            await self.client.start_notify(self.proto.rx_uuid, self._on_notify)
+            await self.client.start_notify(self.proto.rx_uuid, on_notify)
         except Exception as e:
             log(f"notifications unavailable: {e}")     # not fatal
-
-        await self.initialise()
-        await self.reapply()
-        return True
 
     async def initialise(self) -> None:
         """The dock ignores commands until it has seen the init sequence.
@@ -411,11 +446,15 @@ class DockLink:
     async def reapply(self) -> None:
         """Put the curves back onto a dock that just came up blank: what
         each says now, sent whatever was sent before."""
+        async with self._sending():
+            await self._reapply()
+
+    async def _reapply(self) -> None:
         self.follower = curves.Follower()
         if self.curves.fan is None and self.curves.pump is None:
             log(f"fan and pump the system's: left at {self.fan}%, {self.pump}")
             return
-        await self.follow(force=True)
+        await self._follow(force=True)
 
     # -- the curves ----------------------------------------------------------
 
@@ -440,12 +479,16 @@ class DockLink:
     async def follow(self, force: bool = False) -> None:
         """Send the fan and the pump what their curves say now, those that
         are curves; only what changed, unless `force`."""
+        async with self._sending():
+            await self._follow(force)
+
+    async def _follow(self, force: bool = False) -> None:
         if (not self.connected or self.priming is not None
                 or (self.curves.fan is None and self.curves.pump is None)):
             return
         t = self.read_temp()
         if t is None:
-            await self.pump_on_if_off("the temperature can't be read")
+            await self._pump_on_if_off("the temperature can't be read")
             return
         fan, pump = self.follower.targets(self.curves, t)
         if fan is not None and (force or fan != self.fan):
@@ -462,6 +505,10 @@ class DockLink:
         """A pump a curve stopped is started again (the dock's default) when
         nothing will be watching the temperature: it can't be read, or this
         is stopping. The curve takes over again once it can be followed."""
+        async with self._sending():
+            await self._pump_on_if_off(why)
+
+    async def _pump_on_if_off(self, why: str) -> None:
         off = self.proto.pump_off
         if off is None or self.pump != off or not self.connected or self.priming is not None:
             return
@@ -488,17 +535,26 @@ class DockLink:
         was = self.curves
         self.curves = dataclasses.replace(self.curves, **changes)
         self._save_state()
+        if changes.get("pump") is not None:
+            for mode in dict.fromkeys(p.value for p in changes["pump"].points):
+                if mode in self.proto.pump_caution:
+                    log(f"pump curve reaches {mode}: {self.proto.pump_caution[mode]}")
         for which in changes:
             self.follower.ref.pop(which, None)
         if not self.connected or self.priming is not None:
             return                    # in force on the connect, or when the fill ends
+        async with self._sending():
+            await self._hand_back(changes, was)
+            await self._follow(force=True)
+
+    async def _hand_back(self, changes: dict, was: DockCurves) -> None:
+        """Each device just handed to the system is sent the dock's default once."""
         if "fan" in changes and changes["fan"] is None and was.fan is not None:
             if await self.send(self.proto.fan_frame(self.proto.default_fan)):
                 self.fan = self.proto.default_fan
         if "pump" in changes and changes["pump"] is None and was.pump is not None:
             if await self.send(self.proto.pump_frame(self.proto.default_pump)):
                 self.pump = self.proto.default_pump
-        await self.follow(force=True)
 
     # -- the fill routine ------------------------------------------------------
 
@@ -532,6 +588,10 @@ class DockLink:
     async def _end_prime(self) -> None:
         """Out of fill mode, back to what the connect sequence sets, and the
         curves in force again."""
+        async with self._sending():
+            await self._leave_fill()
+
+    async def _leave_fill(self) -> None:
         if self.connected:
             end = self.proto.prime_end()
             if end:
@@ -543,7 +603,7 @@ class DockLink:
             self.fan, self.pump = self.proto.default_fan, self.proto.default_pump
         self.priming = None
         if self.connected:
-            await self.reapply()
+            await self._reapply()
 
     async def cancel_prime(self) -> bool:
         """Stop the fill routine, if it runs, and wait for it to end."""
@@ -567,6 +627,7 @@ class DockLink:
             "pump_modes": list(self.proto.pump_modes),
             "pump_volts": dict(self.proto.pump_volts),
             "pump_off": self.proto.pump_off,
+            "pump_caution": dict(self.proto.pump_caution),
             "fan_range": list(self.proto.fan_range),
             # Each the system's (None) or its curve.
             "fan_curve": curves.as_dict(self.curves.fan),

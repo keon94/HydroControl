@@ -4,6 +4,7 @@ what it says as the temperature moves, and intent survives a restart.
 Against a stand-in dock: no Bluetooth."""
 
 import asyncio
+from asyncio import tasks
 import json
 import os
 import tempfile
@@ -375,10 +376,83 @@ class FillTest(Base):
             self.assertIs(d.status()["flow"], True)
             d._on_notify(None, bytearray(b"dry"))
         self.assertIs(d.flow, False)
-        self.assertEqual(len(msgs), 2)            # each change once
-        self.assertIn("NO coolant flow", msgs[1])
+        flows = [m for m in msgs if m.startswith("flow:")]
+        self.assertEqual(len(flows), 2)           # each change once
+        self.assertIn("NO coolant flow", flows[1])
         d._on_disconnect(None)
         self.assertIsNone(d.flow)
+
+
+class CautionDock(StubDock):
+    pump_caution = {"max": "12 V: sparingly."}
+
+
+class CautionTest(Base):
+
+    def test_a_curve_reaching_a_mode_with_a_caution_is_kept_and_logged(self):
+        d = self.link()
+        d.proto = CautionDock()
+        msgs = []
+        with mock.patch.object(daemon, "log", msgs.append):
+            self.go(d.set_curves({"pump": {"points": [[30, "low"], [85, "max"]],
+                                           "hysteresis_c": 3}}))
+        self.assertEqual(d.curves.pump.points[-1].value, "max")
+        self.assertIn("pump curve reaches max: 12 V: sparingly.", msgs)
+        self.assertEqual(d.status()["pump_caution"], {"max": "12 V: sparingly."})
+
+
+class LinkTest(Base):
+    """What last night's logs showed: every report twice after a reconnect,
+    and the fan and pump sent twice after each connect."""
+
+    class Client:
+        def __init__(self):
+            self.handlers = []
+
+        async def start_notify(self, _uuid, handler):
+            self.handlers.append(handler)
+
+    def test_an_older_connection_s_handler_is_ignored(self):
+        d = self.link()
+        heard = []
+        d._on_notify = lambda s, data: heard.append(bytes(data))
+        first, second = self.Client(), self.Client()
+        d.client = first
+        self.go(d._subscribe())
+        d.client = second
+        self.go(d._subscribe())
+        for h in first.handlers + second.handlers:   # bleak calls both
+            h(None, bytearray(b"report"))
+        self.assertEqual(heard, [b"report"])
+
+    def test_a_follow_waits_for_the_connect_sequence(self):
+        d = self.link({"fan_curve": FAN, "pump_curve": PUMP})
+
+        async def run():
+            gate = asyncio.Event()
+            real = d.send
+
+            async def slow(frame):                # the sequence's sends take time
+                await gate.wait()
+                return await real(frame)
+            d.send = slow
+            seq = asyncio.create_task(d.reapply())
+            again = asyncio.create_task(d.follow())
+            for _ in range(5):                    # both run as far as they can
+                await tasks.sleep(0)              # (asyncio.sleep is patched out)
+            gate.set()
+            await asyncio.gather(seq, again)
+        self.go(run())
+        self.assertEqual(d.sent, ["fan 35", "pump low"])   # once each
+
+    def test_the_dock_s_other_reports_go_to_the_journal(self):
+        d = self.link()
+        msgs = []
+        with mock.patch.object(daemon, "log", msgs.append):
+            d._on_notify(None, bytearray(b"MCU F/W Version: 2.0.0.4"))
+            d._on_notify(None, bytearray(b"\xfe\x99\x01\xef"))
+        self.assertEqual(msgs, ["dock says: 'MCU F/W Version: 2.0.0.4'",
+                                "dock says: fe 99 01 ef"])
 
 
 class DockServiceTest(Base):

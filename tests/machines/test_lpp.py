@@ -173,6 +173,18 @@ class InitSequenceTest(unittest.TestCase):
         self.assertEqual(d.init_frames()[1][3], d.default_fan)
 
 
+class CautionTest(unittest.TestCase):
+
+    def test_max_is_a_mode_with_a_warning(self):
+        d = dock()
+        self.assertIn("max", d.pump_modes)
+        self.assertEqual(set(d.pump_caution), {"max"})
+        self.assertIn("12 V", d.pump_caution["max"])
+
+    def test_a_dock_says_nothing_by_default(self):
+        self.assertEqual(dict(DockAdapter.pump_caution), {})
+
+
 class FillTest(unittest.TestCase):
     """The maker's fill routine, as two GPL-3.0 tools for the same pump
     document it: fill mode on, fan 50 %, eight pump pulses, fill mode off."""
