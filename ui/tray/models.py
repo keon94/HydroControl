@@ -23,13 +23,14 @@ class MenuItem:
     run: Callable[[], None] | None = None
 
     def properties(self) -> dict:
-        """Its dbusmenu properties, as plain values: only those that differ
-        from the spec's defaults."""
+        """Its dbusmenu properties, as plain values. `enabled` is always
+        sent, though true is the spec's default: Plasma, refreshing a menu,
+        sets only the properties sent, so an entry greyed once (the service
+        down, a mode refused on battery) would stay greyed."""
         if self.separator:
             return {"type": "separator"}
-        props: dict = {"label": self.label.replace("_", "__")}   # "_" marks a mnemonic
-        if not self.enabled:
-            props["enabled"] = False
+        props: dict = {"label": self.label.replace("_", "__"),   # "_" marks a mnemonic
+                       "enabled": self.enabled}
         if self.toggle:
             props["toggle-type"] = self.toggle
             props["toggle-state"] = 1 if self.on else 0

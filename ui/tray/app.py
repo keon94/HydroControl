@@ -4,7 +4,8 @@ ui.tray.app — the tray icon's process: one per session, on the session bus.
 
 It asks the daemon for the figures it shows at the daemon's own monitoring
 interval (/api/stats says how soon to ask again), as the tooltip is read
-whenever the pointer rests on the icon and has to be current by then. The
+whenever the pointer rests on the icon and has to be current by then, and
+the menu's Show stats shows them as they change, open or not. The
 presets are asked for again only when the count of presets put in force
 moves, and when the menu is about to open. Requests run off the main loop,
 so a daemon slow to answer never holds the panel up.
@@ -137,7 +138,7 @@ class Tray:
         self._menu.set(self._root())
 
     def _root(self):
-        return view.menu(self._listing, catalog=self._catalog,
+        return view.menu(self._listing, catalog=self._catalog, rows=self._rows,
                          chosen=prefs.shown(self._prefs, self._catalog), act=self._act)
 
     # -- helpers -----------------------------------------------------------

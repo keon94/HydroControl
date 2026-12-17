@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The tray: the figures in its menu; Set preset no longer left greyed
+
+- **Show stats** in the tray's menu lists the figures as they read, a
+  section at a time (`CPU · Temp: 56 °C`), changing while the menu is
+  open; **Choose stats**, under them, holds the checkmarks that pick them
+  and the tooltip's. The values are sent to the panel as property
+  updates, so an open menu is never rebuilt under the pointer.
+- Set preset stayed greyed after the service restarted (an install
+  restarts it), and a mode greyed on battery stayed greyed on the power
+  brick: Plasma, refreshing a menu, sets only the properties it is sent,
+  and an entry enabled again was sent without `enabled` (true being the
+  default). It's always sent now.
+
 ### The battery between the EC's reports
 
 - The EC reports the battery's charge in whole percent (64 mAh on the
@@ -27,7 +40,7 @@
   rests on it, one line per section, under the preset running. A click
   opens its menu: **Open HydroControl**; the preset running (read only);
   **Set preset**, a submenu per mode with its presets, a mode the firmware
-  refuses on the power source in use greyed with why; **Show stats**, a
+  refuses on the power source in use greyed with why; **Show stats**, the figures live, and under it **Choose stats**, a
   checkmark per figure, kept in `~/.config/hydroc/tray.json` (by default
   all but the GPU's, which can keep a sleeping dGPU awake). It's put in
   the panel at each login (`/etc/xdg/autostart`) and when the window

@@ -6,7 +6,11 @@ the menu a StatusNotifierItem points the panel at (sni.py).
 The menu is a tree of MenuItem records (models.py), numbered depth-first
 from the root's 0 each time it's set. The panel reads the layout, and calls
 Event when an entry is clicked and AboutToShow before it opens a menu: the
-moment to bring the entries up to date, rather than on a timer.
+moment to bring the entries up to date, rather than on a timer. Entries
+whose text or state changed, in a tree of the same shape (a figure that
+moved), are sent as ItemsPropertiesUpdated, which the panel applies to a
+menu as it shows; a tree of another shape as LayoutUpdated, which rebuilds
+it.
 """
 
 from __future__ import annotations
@@ -110,6 +114,29 @@ def shape(items: dict[int, tuple[MenuItem, list[int]]]) -> dict:
     return {i: (item.properties(), kids) for i, (item, kids) in items.items()}
 
 
+STRUCTURAL = ("type", "children-display", "toggle-type")
+
+
+def frame(seen: dict) -> dict:
+    """A shape without what can change in place: each entry's kind and
+    children, not its text or state."""
+    return {i: ({k: props.get(k) for k in STRUCTURAL}, kids) for i, (props, kids) in seen.items()}
+
+
+def changes(before: dict, after: dict) -> tuple[list, list]:
+    """Between two shapes of one frame: each changed entry's properties,
+    and those it no longer has (back to the spec's defaults)."""
+    updated, removed = [], []
+    for i, (props, _kids) in after.items():
+        was = before[i][0]
+        if props != was:
+            updated.append((i, {k: variant(v) for k, v in props.items()}))
+            gone = [k for k in was if k not in props]
+            if gone:
+                removed.append((i, gone))
+    return updated, removed
+
+
 class DBusMenu:
     """The menu at `path` on `bus`. `about_to_show` is called before a menu
     opens, with the entry's id; it may call set() with a fresh tree."""
@@ -125,11 +152,17 @@ class DBusMenu:
 
     def set(self, root: MenuItem) -> None:
         """Show `root`'s children as the menu, and tell the panel if what it
-        shows changed. Only then: the panel rebuilds the menu each time it's
-        told, and a submenu caught mid-rebuild shows greyed."""
+        shows changed. Only then, and with a rebuild only if its shape did:
+        the panel rebuilds the menu each time it's told, and a submenu
+        caught mid-rebuild shows greyed."""
         items, before = number(root), self._items
         self._items = items                    # the clicks' callbacks, fresh either way
-        if shape(items) == shape(before):
+        now, was = shape(items), shape(before)
+        if now == was:
+            return
+        if frame(now) == frame(was):
+            self._bus.emit_signal(None, self._path, INTERFACE, "ItemsPropertiesUpdated",
+                                  GLib.Variant("(a(ia{sv})a(ias))", changes(was, now)))
             return
         self._revision += 1
         self._bus.emit_signal(None, self._path, INTERFACE, "LayoutUpdated",

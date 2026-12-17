@@ -72,8 +72,26 @@ class Menu(unittest.TestCase):
         office.children[0].run()
         self.assertEqual(CLICKS, ["office"])
 
+    def test_the_figures_live_then_choose(self):
+        """Show stats ▸ the chosen figures as they read, not greyed, a
+        click doing nothing; then Choose stats."""
+        rows = [{"id": "cpu_temp", "group": "CPU", "label": "Temp", "text": "65 °C"},
+                {"id": "battery_pct", "group": "Power", "label": "Battery", "text": "57 %"}]
+        root = view.menu(LISTING, catalog=CATALOG, chosen=["cpu_temp", "battery_pct"],
+                         rows=rows, act=ACT)
+        kids = next(i for i in root.children if i.label == "Show stats").children
+        self.assertEqual([k.label for k in kids],
+                         ["CPU · Temp: 65 °C", "", "Power · Battery: 57 %", "", "Choose stats"])
+        self.assertEqual([(k.enabled, k.run, k.toggle) for k in kids[:3:2]], [(True, None, "")] * 2)
+
+    def test_none_chosen_or_none_come_says_so(self):
+        for chosen, rows, says in (([], None, view.NONE_CHOSEN), (["cpu_temp"], None, view.WAITING)):
+            root = view.menu(LISTING, catalog=CATALOG, chosen=chosen, rows=rows, act=ACT)
+            first = next(i for i in root.children if i.label == "Show stats").children[0]
+            self.assertEqual((first.label, first.enabled), (says, False))
+
     def test_a_checkmark_per_figure_sections_apart(self):
-        kids = self.entry("Show stats").children
+        kids = self.entry("Show stats").children[-1].children
         self.assertEqual([k.label for k in kids], ["CPU · Temp", "", "GPU · Core", "", "Power · Battery"])
         self.assertEqual([(k.toggle, k.on) for k in kids if not k.separator],
                          [(CHECKMARK, True), (CHECKMARK, False), (CHECKMARK, False)])
@@ -84,7 +102,7 @@ class Menu(unittest.TestCase):
         self.assertEqual(MenuItem(label="a_b", enabled=False).properties(),
                          {"label": "a__b", "enabled": False})
         self.assertEqual(MenuItem(label="x", toggle=RADIO, on=True).properties(),
-                         {"label": "x", "toggle-type": "radio", "toggle-state": 1})
+                         {"label": "x", "enabled": True, "toggle-type": "radio", "toggle-state": 1})
         self.assertEqual(self.entry("Set preset").properties()["children-display"], "submenu")
 
 
@@ -140,6 +158,34 @@ class DBusMenuLayout(unittest.TestCase):
         menu.set(view.menu(LISTING, catalog=CATALOG, chosen=["cpu_temp"], act=ACT))
         self.assertEqual(bus.emit_signal.call_count, 2)
         self.assertFalse(menu._show(0))
+
+    def test_a_figure_that_moved_is_a_property_update_not_a_rebuild(self):
+        """An open menu's figures change in place; the layout's revision
+        holds, so the panel never rebuilds it under the pointer."""
+        from ui.tray.dbusmenu import DBusMenu
+        bus = mock.Mock()
+        menu = DBusMenu(bus, "/MenuBar")
+        rows = lambda t: [{"id": "cpu_temp", "group": "CPU", "label": "Temp", "text": t}]
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=["cpu_temp"], rows=rows("65 °C"), act=ACT))
+        revision = menu._revision
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=["cpu_temp"], rows=rows("66 °C"), act=ACT))
+        self.assertEqual(menu._revision, revision)
+        signal, payload = bus.emit_signal.call_args.args[3:5]
+        updated, removed = payload.unpack()
+        self.assertEqual(signal, "ItemsPropertiesUpdated")
+        self.assertEqual([(i, p["label"]) for i, p in updated], [(updated[0][0], "CPU · Temp: 66 °C")])
+        self.assertEqual(removed, [])
+
+    def test_a_greyed_entry_comes_back_enabled_in_the_layout(self):
+        """Plasma, refreshing, sets only the properties sent: `enabled`
+        has to be there when it's true again (the service back up)."""
+        from ui.tray.dbusmenu import DBusMenu
+        menu = DBusMenu(mock.Mock(), "/MenuBar")
+        menu.set(view.menu(None, catalog=CATALOG, chosen=[], act=ACT))
+        menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
+        kids = [k.unpack() for k in menu.layout(0, 1)[2]]
+        preset = next(props for _i, props, _k in kids if props.get("label") == "Set preset")
+        self.assertIs(preset["enabled"], True)
 
 
 if __name__ == "__main__":
