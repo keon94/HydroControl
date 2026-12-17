@@ -465,26 +465,52 @@ class DeployedCopyTest(unittest.TestCase):
         self.assertNotRegex(src, r"(?m)^INSTALL_ROOT\s*=")
         self.assertEqual(deploy.INSTALL_ROOT, "/opt/hydrocontrol")
 
+    RESTART = ["systemctl", "try-restart", "hydroc-server.service"]
+
+    def runs(self):
+        """install.run, recorded: the commands deploy_tree() runs."""
+        done = mock.Mock(returncode=0, stdout="", stderr="")
+        p = mock.patch.object(install, "run", return_value=done)
+        self.addCleanup(p.stop)
+        return p.start()
+
     def test_a_full_install_deploys_and_installs_what_it_deployed(self):
         report = install.deploy.DeployReport(dest="/opt/x", copied=3)
+        run = self.runs()
         with mock.patch.object(install.deploy, "deploy", return_value=report) as d:
             self.assertEqual(install.deploy_tree(install.DIR, "/opt/x"), "/opt/x")
         d.assert_called_once_with(install.DIR, "/opt/x")
         self.assertEqual(install.TREE, "/opt/x")
         self.assertTrue(install.plugins_dir().startswith("/opt/x/"))
+        run.assert_called_once_with(self.RESTART)
+
+    def test_a_running_server_restarts_as_soon_as_the_copy_is_in(self):
+        """Not only at the end: the old one in memory would read the new
+        config/ while the driver builds, and fail on every request."""
+        order = []
+        report = install.deploy.DeployReport(dest="/opt/x", copied=3)
+        self.runs().side_effect = lambda cmd: order.append(cmd) or mock.Mock(returncode=0)
+        with mock.patch.object(install.deploy, "deploy",
+                               side_effect=lambda *a: order.append("copy") or report):
+            install.deploy_tree(install.DIR, "/opt/x")
+        self.assertEqual(order, ["copy", self.RESTART])
 
     def test_from_the_copy_itself_nothing_is_copied(self):
+        run = self.runs()
         with mock.patch.object(install.deploy, "deploy") as d:
             install.deploy_tree(install.DIR, install.DIR)
         d.assert_not_called()
         self.assertEqual(install.TREE, install.DIR)
+        run.assert_not_called()
 
     def test_a_refused_deploy_stops_the_install(self):
+        run = self.runs()
         with mock.patch.object(install.deploy, "deploy",
                                side_effect=install.deploy.DeployError("no")):
             with self.assertRaises(Abort):
                 install.deploy_tree(install.DIR, "/opt/x")
         self.assertEqual(install.TREE, install.DIR, "nothing may point at a failed copy")
+        run.assert_not_called()
 
     def test_the_units_point_at_the_tree_they_are_rendered_for(self):
         for name in ("hydroc-server", "hydroc-display"):

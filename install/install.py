@@ -290,6 +290,7 @@ def deploy_tree(src: str = DIR, dest: str = deploy.INSTALL_ROOT) -> str:
         ok(f"{r.copied} files, root-owned{build} -- root runs this copy, not {src}")
         for s in r.skipped:
             warn(f"  skipped {s.path} ({s.why})")
+        restart_running_server()
     TREE = dest
     return dest
 
@@ -551,6 +552,21 @@ def retire_units() -> None:
         run(["systemctl", "disable", "--now", f"{u}.service"])
         os.remove(path)
         ok(f"{u}.service removed -- hydroc-server does its work now")
+
+
+def restart_running_server() -> None:
+    """Restart the server if it is running, as soon as the new tree is in.
+
+    A running server keeps the code it started with but reads config/ from
+    disk as it goes: until it restarts, an old loader meets a new config
+    and fails on every request -- for as long as the driver takes to build.
+    try-restart leaves a server that isn't running alone; install_units()
+    restarts it again at the end, on the new unit."""
+    r = run(["systemctl", "try-restart", f"{SERVICE}.service"])
+    if r.returncode == 0:
+        ok(f"{SERVICE} restarted on the new copy (if it was running)")
+    else:
+        warn(f"  could not restart {SERVICE}: {tail(r.stderr or r.stdout, 3)}")
 
 
 def install_units(bleak: bool, dock: bool = False) -> None:

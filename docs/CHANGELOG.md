@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### `make install` no longer leaves the old server running on new files
+
+- A running hydroc-server is restarted as soon as the new copy is in
+  /opt/hydrocontrol, not only at the end. In between, while the driver
+  builds (minutes, with DKMS), the old server read the new config with
+  its old code: after the variants became a list, every request failed
+  with `'list' object has no attribute 'items'` until the final restart.
+  A server that isn't running is left alone, and a restart the same boot
+  applies no settings again.
+
 ### One model, more than one build
 
 - A family file's `variants:` is a list. Each entry names its model, the
