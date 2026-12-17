@@ -1,26 +1,26 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.lpp.daemon — sidecar daemon owning the Bluetooth LE link to the LPP dock.
+hydroc.lpp.service — the Bluetooth LE link to the LPP dock, as one of the
+server's services.
 
-Why this is a separate process rather than part of `hydroc.server`:
+It runs on a thread of its own, with its own asyncio loop, because bleak
+needs one and because the link's waits (a scan, a reconnect backoff, a
+bluetoothctl call of up to 30 s) must hold up nothing else: not the HTTP
+requests, not the EC. The server reaches it with DockService.call, which
+runs one request on that loop and waits for the answer.
 
-  * BLE is async. `bleak` requires an asyncio loop; the HTTP bridge is a
-    synchronous ThreadingHTTPServer holding the EC lock. Marrying them would
-    put a reconnect backoff in the same process as EC access.
-  * The dock is optional hardware. Most owners do not have one, and `bleak`
-    should not become a hard import for a machine that will never use it.
-  * One owner per device. A single process holds the BLE connection, the same
-    rule the chin bar follows (DESIGN.md §6, "One owner per device").
+The dock is optional hardware. On a machine with none in config/, without
+bleak importable by root, or with HYDROC_LPP=off in the server's
+environment, the service doesn't start a link, says why, and the UI hides
+the dock's section -- that is the whole failure mode, and nothing else
+degrades. bleak is imported only here, and only when there is a dock to
+look for.
 
-The UI reaches it through `hydroc.server`, which proxies /api/lpp/* to the
-Unix socket below. If this daemon is not running, the UI hides the section --
-that is the whole failure mode, and nothing else degrades.
-
-    sudo python3 -m hydroc.lpp.daemon
+One owner per device: only this process holds the link (DESIGN.md §6).
+Another program holding it (LibreLPP's daemon) has to be stopped.
 
 What the dock advertises as and the frames it takes come from config/ and
-vendors/, as this machine's DockAdapter (machine.peripherals().dock); a
-machine with none in config/ has no dock to look for.
+vendors/, as this machine's DockAdapter (machine.peripherals().dock).
 
 The fan and the pump are each the system's or a curve (hydroc.lpp.curves).
 The system's: nothing is sent after the connect sequence, so the dock runs
@@ -35,23 +35,23 @@ Copyright (c) 2024 sra). See vendors/brands/eluktronics/lpp.py.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import dataclasses
 import json
-import signal
+import logging
 import os
-import socket
 import subprocess
-import sys
+import threading
 import time
 
 from vendors.protocols import DockAdapter
 
 from hydroc.core import machine
 from hydroc.core.hardware import reader
+from hydroc.core.services import Service
 from hydroc.lpp import curves
 from hydroc.lpp.models import DockCurves
 
-SOCKET_PATH = "/run/hydroc/lpp.sock"
 STATE_PATH = "/etc/hydroc/lpp.json"
 
 SCAN_TIMEOUT = 8.0
@@ -60,8 +60,12 @@ FOLLOW_SECONDS = 2.0                         # how often a curve reads the tempe
 RECONNECT_BACKOFF = (2, 5, 10, 20, 30, 60)   # seconds, then repeats the last
 
 
+_log = logging.getLogger("hydroc.lpp")
+OFF_VALUES = ("off", "0", "no", "false")      # HYDROC_LPP: the link not started
+
+
 def log(msg: str) -> None:
-    print(f"lppd: {msg}", flush=True)
+    _log.info("%s", msg)
 
 
 class DockLink:
@@ -224,7 +228,7 @@ class DockLink:
         bleak's connect() needs the device present in BlueZ's discovered-object
         tree, so it fails with "Device ... was not found" for a dock that is
         cached but not advertising. This dock stops advertising once it has
-        been connected and then disconnected -- which made every sidecar
+        been connected and then disconnected -- which made every server
         restart look like it needed a power cycle. `bluetoothctl connect` does
         a directed connection from the cache and succeeds where a scan cannot,
         and once BlueZ holds the link bleak can attach to it normally.
@@ -253,7 +257,7 @@ class DockLink:
     def _known_addresses(self) -> list[str]:
         """Addresses BlueZ already knows about, newest listing first.
 
-        Covers the case this daemon cannot otherwise reach: a dock that is
+        Covers the case this service cannot otherwise reach: a dock that is
         already connected (so it does not advertise and a scan cannot see it)
         and whose address we have not saved yet. bluetoothctl is not elegant,
         but it needs no extra dependency and it is what BlueZ will answer with.
@@ -282,7 +286,7 @@ class DockLink:
         #
         # A BLE peripheral that is already connected stops advertising, so
         # `discover()` cannot see it -- and BlueZ keeps the link up after this
-        # daemon exits. Restarting the sidecar therefore scanned, found
+        # process exits. Restarting the server therefore scanned, found
         # nothing, and gave up while a perfectly good connection sat idle.
         # Connecting by address works whether or not the dock is advertising.
         candidates = [want_mac or None, self.address] + self._known_addresses()
@@ -508,26 +512,6 @@ class DockLink:
         }
 
 
-async def handle(dock: DockLink, reader: asyncio.StreamReader,
-                 writer: asyncio.StreamWriter) -> None:
-    try:
-        line = await asyncio.wait_for(reader.readline(), timeout=5.0)
-        if not line:
-            return
-        try:
-            req = json.loads(line)
-        except ValueError:
-            reply = {"ok": False, "error": "malformed JSON"}
-        else:
-            reply = await dispatch(dock, req)
-        writer.write((json.dumps(reply) + "\n").encode())
-        await writer.drain()
-    except (asyncio.TimeoutError, ConnectionError):
-        pass
-    finally:
-        writer.close()
-
-
 async def dispatch(dock: DockLink, req: dict) -> dict:
     op = req.get("op")
 
@@ -588,92 +572,113 @@ async def follow(dock: DockLink) -> None:
             log(f"following the curves: {e}")
 
 
-async def serve() -> int:
-    try:
-        import bleak      # noqa: F401
-    except ImportError:
-        # This runs as root under systemd, so bleak must be importable BY ROOT.
-        # A --user pip install is invisible here -- the same trap that made the
-        # keyboard library look missing (DESIGN.md §4.4). The remedy text lives
-        # in hydroc.support.deps so this and the installer cannot drift apart again.
-        from hydroc.support.deps import remedy
-        print("lppd: bleak is not importable by root -- LPP control unavailable.\n"
-              "      " + remedy("bleak").replace("\n", "\n      "),
-              file=sys.stderr)
-        return 1
+class DockService(Service):
+    """The dock's link, on its own thread and asyncio loop."""
 
-    proto = machine.peripherals().dock
-    if proto is None:
-        # Not a failure: exiting 0 keeps Restart=on-failure from retrying
-        # every ten seconds on a machine that will never have one.
-        print("lppd: this machine has no dock in config/ -- nothing to look for",
-              file=sys.stderr)
-        return 0
-    dock = DockLink(proto)
+    name = "dock"
 
-    os.makedirs(os.path.dirname(SOCKET_PATH), exist_ok=True)
-    if os.path.exists(SOCKET_PATH):
-        # Is it stale, or is another sidecar alive on it? Unlinking blindly
-        # let a hand-started copy silently steal the socket from the systemd
-        # one -- both then held BLE connections, and killing the terminal took
-        # the socket with it while the service kept running, unreachable.
-        # One owner per device, and that has to include ourselves.
-        probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        probe.settimeout(1.0)
+    def __init__(self) -> None:
+        self.dock: DockLink | None = None
+        self.why: str | None = None           # why there's no link, when there isn't
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._main: asyncio.Task | None = None
+        self._ready = threading.Event()
+
+    def start(self) -> None:
+        if os.environ.get("HYDROC_LPP", "").strip().lower() in OFF_VALUES:
+            self.why = "turned off (HYDROC_LPP=off in the server's environment)"
+            _log.info("dock: %s", self.why)
+            return
+        proto = machine.peripherals().dock
+        if proto is None:
+            self.why = "this machine has no dock in config/"
+            return
         try:
-            probe.connect(SOCKET_PATH)
-        except OSError:
-            os.unlink(SOCKET_PATH)      # genuinely stale
-        else:
-            probe.close()
-            print(f"lppd: another sidecar is already running on {SOCKET_PATH}.\n"
-                  "      Only one may hold the dock. If that is the service:\n"
-                  "        sudo systemctl status hydroc-lpp\n"
-                  "      To take over deliberately:\n"
-                  "        sudo systemctl stop hydroc-lpp", file=sys.stderr)
-            return 1
-        finally:
-            probe.close()
-    server = await asyncio.start_unix_server(
-        lambda r, w: handle(dock, r, w), path=SOCKET_PATH)
-    os.chmod(SOCKET_PATH, 0o660)
-    log(f"listening on {SOCKET_PATH}")
+            import bleak      # noqa: F401
+        except ImportError:
+            # The server runs as root, so bleak must be importable BY ROOT. A
+            # --user pip install is invisible here (DESIGN.md §4.4). The
+            # remedy text lives in hydroc.support.deps so this and the
+            # installer can't drift apart.
+            from hydroc.support.deps import remedy
+            self.why = "bleak is not importable by root: " + remedy("bleak")
+            _log.warning("dock: %s", self.why)
+            return
+        self.dock = DockLink(proto)
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._run, name="dock", daemon=True)
+        self._thread.start()
 
-    tasks = [asyncio.create_task(keepalive(dock)), asyncio.create_task(follow(dock))]
-    # systemd stops this with SIGTERM: cancel, so the finally below runs and
-    # a stopped pump isn't left stopped with nothing watching.
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
-    try:
-        async with server:
-            await server.serve_forever()
-    finally:
-        for task in tasks:
-            task.cancel()
+    @property
+    def linked(self) -> bool:
+        """Is the link's loop running (connected to the dock or looking)?"""
+        return self._thread is not None and self._thread.is_alive()
+
+    def _run(self) -> None:
+        assert self._loop is not None
+        asyncio.set_event_loop(self._loop)
         try:
-            await dock.pump_on_if_off("stopping")
-        except Exception:                    # noqa: BLE001
+            self._loop.run_until_complete(self._serve())
+        except asyncio.CancelledError:
             pass
-        if dock.client is not None:
+        except Exception as e:                    # noqa: BLE001
+            self.why = f"the link stopped: {e}"
+            _log.exception("dock: %s", self.why)
+        finally:
+            self._loop.close()
+
+    async def _serve(self) -> None:
+        dock = self.dock
+        assert dock is not None
+        self._main = asyncio.current_task()
+        self._ready.set()
+        tasks = [asyncio.create_task(keepalive(dock)), asyncio.create_task(follow(dock))]
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            # A stopped pump isn't left stopped with nothing watching.
             try:
-                await dock.client.disconnect()
-            except Exception:
+                await dock.pump_on_if_off("stopping")
+            except Exception:                    # noqa: BLE001
                 pass
-        if os.path.exists(SOCKET_PATH):
-            os.unlink(SOCKET_PATH)
-    return 0
+            if dock.client is not None:
+                try:
+                    await dock.client.disconnect()
+                except Exception:                # noqa: BLE001
+                    pass
 
+    def call(self, request: dict, timeout: float = 12.0) -> dict:
+        """One request (dispatch's ops), run on the link's loop. With no
+        link, says why, as "running": False: the UI hides the section."""
+        if not self.linked or self._loop is None or self.dock is None:
+            return {"ok": False, "running": False,
+                    "error": self.why or "the dock service isn't running"}
+        fut = asyncio.run_coroutine_threadsafe(dispatch(self.dock, request), self._loop)
+        try:
+            reply = fut.result(timeout)
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            return {"ok": False, "running": True,
+                    "error": f"the dock's link didn't answer in {timeout:.0f} s"}
+        except Exception as e:                   # noqa: BLE001
+            return {"ok": False, "running": True, "error": str(e)}
+        return {"running": True, **reply}
 
-def main() -> int:
-    if os.geteuid() != 0:
-        print("lppd: must run as root (it binds a socket in /run/hydroc)",
-              file=sys.stderr)
-        return 1
-    try:
-        return asyncio.run(serve())
-    except (KeyboardInterrupt, asyncio.CancelledError):
-        log("stopped")
-        return 0
+    def stop(self, timeout: float = 10.0) -> None:
+        if not self.linked or self._loop is None:
+            return
+        if self._ready.wait(2.0) and self._main is not None:
+            self._loop.call_soon_threadsafe(self._main.cancel)
+        assert self._thread is not None
+        self._thread.join(timeout)
+        if self._thread.is_alive():
+            _log.warning("dock: the link didn't stop in %.0f s", timeout)
 
-
-if __name__ == "__main__":
-    sys.exit(main())
+    def status(self) -> dict:
+        d = self.dock
+        return {"linked": self.linked, "why": self.why,
+                "connected": bool(d and d.connected),
+                "address": d.address if d else None}

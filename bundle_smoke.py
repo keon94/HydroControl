@@ -42,7 +42,7 @@ REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
 # serves: none of it is a module, so the import checks never see it go missing.
 REQUIRED_INSTALL_FILES = tuple(
     [f"install/systemd/hydroc-{u}.service"
-     for u in ("apply", "resume", "server", "lpp", "display")]
+     for u in ("server", "display")]
     + ["ui/web/index.html", "ui/app/hydrocontrol.desktop",
        "ui/app/plugins/dms/plugin.json", "ui/app/plugins/matugen/hydrocontrol.css"])
 

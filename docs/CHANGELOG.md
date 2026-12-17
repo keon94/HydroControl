@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### One service
+
+- **`hydroc-server` is the one service, enabled at boot.** It applies the
+  saved settings at boot and after every resume, serves the app, and holds
+  the cooling dock's link, each a service inside the one process.
+  `hydroc-apply`, `hydroc-resume` and `hydroc-lpp` are gone: `sudo make
+  install` disables and removes them. Restart everything with
+  `sudo systemctl restart hydroc-server`; a restart the same boot doesn't
+  apply the settings again.
+- **The dock's link can be turned off** with `HYDROC_LPP=off` in the
+  server's environment (`sudo systemctl edit hydroc-server`), for a
+  machine without one or another program driving it.
+- `GET /api/services` says how each service is.
+
 ### Fan and pump curves, 30-100 °C
 
 - **The dock's fan and pump each follow a curve of temperature, or are

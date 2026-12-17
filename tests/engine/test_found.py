@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The pre-apply hardware capture.
 
-hydroc-apply runs at boot and hydroc-resume after every resume, and both write
+The server applies at boot and after every resume, and both write
 stored intent into the hardware before anything reads it. Asked on 2026-09-24
 whether the charging profile at 0x07A6 survives a reboot, the honest answer was
 that we could not tell -- our own boot service overwrites it first. Every

@@ -264,7 +264,7 @@ def unreadable_owner(root: str = SESSIONS, pattern: str = HYPR_SOCKETS) -> str |
     the LED, and that read races the compositor's own startup default.
 
     The greeter is where this bit. dms-greeter starts niri with `numlock` in its
-    built-in config, about five seconds before hydroc-apply runs. On 2 boots in
+    built-in config, about five seconds before the boot apply runs. On 2 boots in
     12 the LED still read off, the press then turned Num Lock *off*, the LED
     never showed on, and apply failed -- with every EC setting already written.
     """

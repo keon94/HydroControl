@@ -4,7 +4,7 @@ hydroc.display.daemon — holds the display colour mode on the built-in panel.
 
 Runs as the USER, in the Hyprland session: it is a Wayland client, and a
 Wayland connection belongs to whoever logged in. The root daemon reaches it
-through a Unix socket, the same way it reaches the LPP sidecar.
+through a Unix socket.
 
     python3 -m hydroc.display.daemon                  # normally hydroc-display.service
 

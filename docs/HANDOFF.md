@@ -52,7 +52,7 @@ cost the most to learn — live in that chassis's README under `vendors/chassis/
 
 Firmware settings — charging profile, power limits, lighting — commonly live in
 volatile RAM and revert on **every power cycle**; which ones do is listed per
-chassis. `hydroc-apply.service` and `hydroc-resume.service` re-apply them, the
+chassis. `hydroc-server` re-applies them at boot and after every resume, the
 job the maker's Windows service does there.
 
 Useful safety consequence: **a full power cycle always restores factory
@@ -208,7 +208,7 @@ a second environment for every path lookup in it. DESIGN.md §4.4.
 **Never ask "can I import X" — ask `hydroc.support.deps`.** This trap has landed three
 times: `ite8291r3-ctl` under `pkexec`, `bleak` under systemd, and `install.sh`
 telling a tester to `pip install bleak` without `sudo`, which lands in
-`~/.local` where the root sidecar cannot see it. The daemons run as **root under
+`~/.local` where the root server cannot see it. The server runs as **root under
 systemd**, so an import in the calling shell answers a different question.
 `hydroc/support/deps.py` is the only correct answer: it probes in a subprocess that
 reproduces the daemon's environment (root, `HOME=/root`, no inherited

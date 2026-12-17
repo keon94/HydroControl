@@ -172,7 +172,7 @@ class BootApplyTest(unittest.TestCase):
     """cli apply at boot: press only when the result can be verified.
 
     dms-greeter's niri turns Num Lock on itself, about five seconds before
-    hydroc-apply runs. The LED read raced it, the press turned Num Lock off,
+    the boot apply runs. The LED read raced it, the press turned Num Lock off,
     and the unit failed on 2 boots in 12 with every EC setting applied.
     """
 
@@ -222,16 +222,22 @@ class BootApplyTest(unittest.TestCase):
 
 
 class ApplyExitCodeTest(unittest.TestCase):
-    """A lock key that did not take must not fail hydroc-apply."""
+    """A lock key that did not take must not fail the apply."""
 
     def test_lock_results_do_not_reach_the_exit_code(self):
-        import inspect
-        from hydroc import cli
-        src = inspect.getsource(cli.main)
-        tail = src[src.index("lockkeys.apply_at_boot"):]
-        ret = tail[tail.index("return 0 if"):].splitlines()[0]
-        self.assertNotIn("lock", ret)
-
+        from hydroc import apply
+        hw = mock.Mock()
+        hw.apply.return_value = []
+        failed = {"skipped": None, "results": [
+            {"lock": "num", "ok": False, "now": None, "error": "no compositor"}]}
+        with mock.patch.object(apply.found, "capture", return_value={"differences": []}), \
+                mock.patch("hydroc.lighting.rgb.apply_chinbar_profile",
+                           return_value={"ok": True}), \
+                mock.patch("hydroc.battery.dimming.on_external_power", return_value=True), \
+                mock.patch("hydroc.keyboard.lockkeys.apply_at_boot", return_value=failed):
+            r = apply.apply_saved(hw, {}, "test", "boot")
+        self.assertTrue(r.ok)
+        self.assertIn("num lock: warning", " ".join(r.warnings))
 
 if __name__ == "__main__":
     unittest.main()

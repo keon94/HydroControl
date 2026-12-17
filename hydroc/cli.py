@@ -17,7 +17,7 @@ import json
 import os
 import sys
 
-from hydroc.core import found, machine
+from hydroc.core import machine
 from hydroc.core.hardware import Hardware
 
 PROFILE_PATHS = ["/etc/hydroc/profile.json",
@@ -350,7 +350,7 @@ def diagnose(hw) -> list[dict]:
     add(f"chin bar: {bar}" if bar is not None else "chin bar", cb_ok, cb_why or "found",
         None if cb_ok else "Chin bar lighting only.", needs_root=True)
 
-    # 7b. bleak, asked the way the sidecar asks it. Importing it here would
+    # 7b. bleak, asked the way the server asks it. Importing it here would
     #     answer whether *this* process can load it, which is a different
     #     question with a different answer (DESIGN.md §4.4).
     from hydroc.support.deps import check as _dep_check
@@ -358,23 +358,33 @@ def diagnose(hw) -> list[dict]:
     add("bleak (LPP cooling dock)", _bleak["ok"] is True, _bleak["detail"],
         _bleak["remedy"], optional=True, needs_root=True)
 
-    # 8. LPP dock -- optional hardware, so absence is never a failure.
-    try:
-        from hydroc.server import lpp_call
-        lppd = lpp_call({"op": "status"}, timeout=3.0)
-    except Exception as e:
-        lppd = {"running": False, "error": str(e)}
-    if lppd.get("present"):
+    # 8. LPP dock -- optional hardware, so absence is never a failure. Its
+    #    link is in the server, so ask the server.
+    lppd = server_get("/api/lpp")
+    if lppd is None:
+        add("LPP cooling dock", True, "hydroc-server not running", optional=True)
+    elif lppd.get("present"):
         add("LPP cooling dock", True, f"connected at {lppd.get('address')}",
             optional=True)
     elif lppd.get("running"):
         add("LPP cooling dock", True,
-            f"daemon up, dock not connected -- "
+            f"looking, not connected -- "
             f"{lppd.get('last_error') or 'no dock in range'}", optional=True)
     else:
-        add("LPP cooling dock", True, "hydroc-lpp not running", optional=True)
+        add("LPP cooling dock", True, f"no link: {lppd.get('error')}", optional=True)
 
     return out
+
+
+def server_get(path: str, timeout: float = 3.0) -> dict | None:
+    """GET one of the running server's routes; None if it isn't running."""
+    import urllib.request
+    from hydroc.server import HOST, PORT
+    try:
+        with urllib.request.urlopen(f"http://{HOST}:{PORT}{path}", timeout=timeout) as r:
+            return json.load(r)
+    except (OSError, ValueError):
+        return None
 
 
 def doctor(hw) -> int:
@@ -496,68 +506,16 @@ def main(argv=None) -> int:
     if os.geteuid() != 0 and not args.dry_run:
         raise SystemExit("apply needs root (or use --dry-run)")
 
-    # Read the hardware BEFORE writing to it. Everything below overwrites what
-    # the machine came up with, which is correct -- and is also why nobody could
-    # answer whether any given setting had survived. See hydroc/core/found.py.
-    if not args.dry_run:
-        rec = found.capture(hw, profile, args.reason)
-        if rec["differences"]:
-            print(f"found at {args.reason}, before applying:")
-            for d in rec["differences"]:
-                print(f"  {d['setting']}: hardware had {d['found']!r}, "
-                      f"profile wants {d['intent']!r}")
-
-    changes = hw.apply(profile, dry_run=args.dry_run)
+    from hydroc.apply import apply_saved
+    r = apply_saved(hw, profile, src, args.reason, dry_run=args.dry_run)
     if args.json:
-        print(json.dumps([c.__dict__ for c in changes], indent=2))
-    elif not changes:
-        print(f"nothing to do -- hardware already matches {src}")
+        print(json.dumps([c.__dict__ for c in r.changes], indent=2))
     else:
-        print(f"{'would apply' if args.dry_run else 'applied'} from {src}:")
-        for c in changes:
-            print(f"  {c}")
-
-    # The chin bar is not an EC setting, so Hardware.apply() cannot reach it --
-    # it is the light bar's own adapter. Without this it comes up dark after every power
-    # cycle and nothing ever restores it.
-    chin_ok = True
-    if not args.dry_run:
-        from hydroc.battery import dimming as batterylight
-        from hydroc.lighting import rgb
-        # Battery lighting owns the bar while unplugged: lighting it from the
-        # profile here would undo that at every boot and resume on battery.
-        ext = batterylight.on_external_power()
-        over = batterylight.chin_override(profile, ext is False)
-        res = rgb.apply_chinbar_profile({**profile, **over} if over else profile)
-        if res.get("skipped"):
-            print(f"  chin bar: skipped -- {res.get('error')}")
-        elif res.get("ok"):
-            print(f"  chin bar: {profile.get('chin_mode', 'static')}")
-        else:
-            chin_ok = False
-            print(f"  chin bar: FAILED -- {res.get('error')}", file=sys.stderr)
-
-    # Lock keys are not EC state either -- they belong to whoever reads the
-    # keyboard. On a VT that is the kernel; once a compositor holds it, only
-    # Hyprland's state can be verified, so any other is left to its own default
-    # (lockkeys.unreadable_owner). A compositor starting later resets them,
-    # which the daemon's SessionWatcher covers.
-    #
-    # A lock key that did not take is a warning, not a failed unit: it is a
-    # desktop convenience, and a failed hydroc-apply reads as "the hardware
-    # settings did not apply" when every one of them did.
-    if not args.dry_run:
-        from hydroc.keyboard import lockkeys
-        boot = lockkeys.apply_at_boot(profile)
-        if boot["skipped"]:
-            print(f"  lock keys: left alone -- {boot['skipped']}")
-        for r in boot["results"]:
-            print(f"  {r['lock']} lock: "
-                  + (f"{'on' if r['now'] else 'off'}" if r["ok"]
-                     else f"warning -- {r['error']}"),
-                  file=sys.stdout if r["ok"] else sys.stderr)
-
-    return 0 if (all(c.ok for c in changes) and chin_ok) else 1
+        for line in r.lines:
+            print(line)
+    for line in r.warnings:
+        print(line, file=sys.stderr)
+    return 0 if r.ok else 1
 
 
 def icc_command(argv: list[str], as_json: bool) -> int:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """What the hardware was holding before we wrote to it.
 
-`hydroc-apply.service` runs at boot and `hydroc-resume.service` after every
+The server applies the saved settings at boot and again after every
 resume, and both write stored intent into the hardware. That is correct and it
 is the reason this project exists -- almost nothing here survives a power cycle
 (HANDOFF, "Almost nothing persists"). But it means every observation anyone has

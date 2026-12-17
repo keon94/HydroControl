@@ -181,20 +181,25 @@ cannot provide. The dock does send notifications on RX, but nothing is known abo
 payload — the most recent frame is surfaced in status so that channel is an open question
 with data rather than a dropped one.
 
-**Architecture: a sidecar, not part of the HTTP daemon.** `hydroc.lpp.daemon` owns the BLE
-link and exposes a Unix socket at `/run/hydroc/lpp.sock`; `hydroc.server` proxies
-`/api/lpp/*` to it. Three reasons: `bleak` is async and the HTTP bridge is a synchronous
-threaded server holding the EC lock; the dock is optional hardware and `bleak` should not
-become a hard import for a machine that will never have one; and one owner per device —
-the same rule the chin bar follows. If the sidecar is not running the UI hides the
-section, and nothing else degrades.
+**Architecture: a service in the server, on its own thread.** `hydroc.lpp.service`'s
+`DockService` is one of `hydroc-server`'s services (§6). It runs the BLE link on a thread
+with its own asyncio loop, and `/api/lpp/*` runs each request on that loop
+(`DockService.call`). Until 2026-12-16 it was a separate unit, `hydroc-lpp`, reached over a
+Unix socket. The reasons for that hold, and the thread keeps them: `bleak` is async and the
+HTTP server is synchronous, so the link has its own loop, and a scan or reconnect backoff
+waits there, not in a request or under the EC lock. The dock is optional hardware, so
+`bleak` is imported only when config/ gives the machine a dock. One owner per device —
+the same rule the chin bar follows — is the server's: a second copy can't bind its port
+and stops before starting anything. With no dock in config/, no `bleak`, or
+`HYDROC_LPP=off` in the server's environment there's no link, the UI hides the section,
+and nothing else degrades.
 
 **Connected or not is an event, and it decides the cooling.** `hydroc/lpp/events.py`
 watches the kernel's Bluetooth links (`/sys/class/bluetooth/hci0:<handle>`, a uevent
 when one is made or lost). It then asks BlueZ which devices are connected, and the dock
-adapter whether one of them is the dock: by the address the sidecar saved, or by name.
+adapter whether one of them is the dock: by the address the dock service saved, or by name.
 While it is connected the machine is on the dock's cooling, which the family's `dock:`
-names (`cooling: water`); otherwise it is on air. This is independent of the sidecar: it
+names (`cooling: water`); otherwise it is on air. This is independent of the dock service: it
 follows the link, not `bleak`.
 
 **Verified 2026-08-26** against a real dock: scan, connect, init, and fan control
@@ -214,13 +219,13 @@ it has not been shown to be the fix. The protocol notes below were derived entir
 LibreLPP rather than from probing, which is why there was nothing to debug —
 the same lesson as the chin bar and the TDP latch, for the third time.
 
-Two operational notes. `bleak` must be importable **by root**: the sidecar runs
+Two operational notes. `bleak` must be importable **by root**: the server runs
 under systemd, so a `--user` install is invisible to it (DESIGN.md §4.4). And
 `DockLink._load_state` accepts LibreLPP's own `state.json` verbatim — its `pump` is
 a raw device code, which the "older file" compatibility path already handles —
 so migrating a user's existing settings is a file copy.
 
-**Fan and pump: the system's, or a curve the sidecar follows.** Each is independently
+**Fan and pump: the system's, or a curve the server follows.** Each is independently
 `null` (the system's) or a curve, `{"points": [[°C, value], ...], "hysteresis_c": n}`:
 30-100 °C in whole degrees, 1-16 points, the value a fan % or a pump mode, never falling
 as the temperature rises (`hydroc/lpp/curves.py`, pure). The system's sends nothing after
@@ -229,7 +234,7 @@ the connect sequence. The dock never reports its state, so "the system's" can on
 sends the connect default once, so it doesn't keep the curve's last value. A curve is
 followed against the hotter of the CPU and GPU, the same reading the telemetry uses
 (`hardware.reader("sensors")`), every `FOLLOW_SECONDS` (2 s). Temperature has no event to
-wait for, so this is the one timer the sidecar keeps. A frame goes out only when what the
+wait for, so this is the one timer the dock service keeps. A frame goes out only when what the
 curve says changes. The fan interpolates between points. The pump holds each point's mode
 up to the next point: its modes are steps, and nothing is known about values between
 them. Hysteresis is the curve's own: the temperature it reads by rises at once but falls
@@ -281,7 +286,7 @@ much cheaper route to the format than disassembly.
 
 **This dock stops advertising once it has been connected and then dropped.**
 That is device behaviour, not a bug in anything, and it has a sharp consequence:
-after the sidecar exits for any reason, a plain BLE scan can never find the dock
+after the link closes for any reason, a plain BLE scan can never find the dock
 again. It looks exactly like the dock being powered off, and the obvious remedy
 -- power cycle it -- works, which is how the real cause stayed hidden.
 
@@ -293,7 +298,7 @@ link, bleak attaches to it normally.
 
 So the connect order is: `HYDROC_LPP_MAC` -> the remembered address -> whatever
 BlueZ already knows -> a scan -> **a directed BlueZ connect, then attach again**.
-Without that last step every sidecar restart, every reboot and every update
+Without that last step every restart, every reboot and every update
 needed a physical power cycle of the dock.
 
 Related: a cached address is not a reachable device. `bluetoothctl devices`
@@ -431,13 +436,13 @@ launcher-dependent until tested under each launcher.
 |---|---|---|
 | Keyboard effect / per-key | 8291 onboard flash (`save=1`) | **Yes** — restored by the keyboard itself |
 | Chin bar colour/effect | 8233 RAM | No — saved in the profile and re-sent by `hydroc.cli apply` |
-| LPP fan / pump | dock RAM | No — `hydroc-lpp` re-sends intent on every reconnect |
+| LPP fan / pump | dock RAM | No — the server's dock service re-sends intent on every reconnect |
 | EC settings | EC RAM | Mostly no — each chassis's README says which, as measured |
 
 The maker's Windows software solves this with a background service whose job is
 re-applying EC settings at boot. That is not installer scaffolding; it is
-load-bearing, and HydroControl needs the equivalent: `hydroc-apply` at boot and
-`hydroc-resume` after resume.
+load-bearing, and HydroControl has the equivalent: the server's `apply` service, once
+at boot and after every resume (`hydroc/apply.py`).
 
 ---
 
@@ -447,12 +452,31 @@ As built:
 
 | Piece | Runs as | What it does |
 |---|---|---|
-| `hydroc-server` (`hydroc/server.py`) | root, systemd | The one process that touches the hardware: EC, hidraw, libusb and driver sysfs. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781`. |
-| `hydroc-apply`, `hydroc-resume` | root, oneshot | Re-apply the saved profile at boot and after resume (§5). |
-| `hydroc-lpp` (`hydroc/lpp/daemon.py`) | root, systemd | Owns the LPP dock's BLE link, with a Unix socket at `/run/hydroc/lpp.sock` that the server proxies (§3.5). |
+| `hydroc-server` (`hydroc/server.py`) | root, systemd, enabled at boot | The one process that touches the hardware: EC, hidraw, libusb, driver sysfs and the dock's BLE link. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781`. Its jobs are services inside it, below. |
 | `hydroc-display` (`hydroc/display/daemon.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
 | desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
 | `hydroc.cli` | either | status · state · telemetry · drift · apply · doctor |
+
+**One process, separate services.** What the server does on its own is a `Service`
+(`hydroc/core/services.py`), started in order, stopped in reverse, and reported at
+`GET /api/services`. One that fails to start is logged and reported; the others run.
+
+| Service | Where | What it does |
+|---|---|---|
+| `apply` | `hydroc/apply.py` | The saved settings into the hardware: once a boot (a mark in `/run/hydroc` stops a restart doing it again) and after every resume (§5). On the events hub's worker, ahead of what acts on the hardware. |
+| `tokens` | `hydroc/security/apitoken.py` | The app's API token. |
+| `profile-button` | `hydroc/performance/button.py` | The keyboard's profile key. |
+| `lock-keys` | `hydroc/keyboard/lockkeys.py` | Num and Caps Lock as a desktop session starts. |
+| `presets` | `hydroc/server.py` | Presets that follow the cooling and the power source. |
+| `power` | `hydroc/server.py` | Power Saver and lighting on battery. |
+| `dock` | `hydroc/lpp/service.py` | The LPP dock's BLE link, on its own thread and loop (§3.5). |
+| `events` | `hydroc/core/events.py` | Kernel uevents and logind's wake-ups, for the services above. Last, so their subscriptions are in place when it first reads. |
+
+They were separate units until 2026-12-16 (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`).
+The split bought nothing the packages don't already give, and cost a second owner of
+the hardware at boot and on resume: the oneshots wrote the EC while the server might
+be writing it too. In one process, apply and the subscribers take turns on the hub's
+worker and share one EC lock.
 
 **Where things live.** `hydroc/` is the engine, one subpackage per thing a
 user can control: `performance` (the machine's modes, presets, the profile

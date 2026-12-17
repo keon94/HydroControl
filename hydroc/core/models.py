@@ -84,3 +84,23 @@ class Transition:
     watch: str                       # the watch's name
     was: object
     now: object
+
+
+@dataclass
+class ServiceState:
+    """Where one of the process's services is (hydroc.core.services)."""
+    running: bool = False
+    since: float | None = None       # when it started, epoch seconds
+    error: str | None = None         # why it didn't start
+
+
+@dataclass
+class Applied:
+    """One apply of the saved settings: what it said, and whether all of it
+    took (hydroc.apply)."""
+    reason: str                      # boot, resume, apply
+    source: str                      # the profile's path, or the built-in defaults
+    changes: list[Change] = field(default_factory=list)
+    lines: list[str] = field(default_factory=list)      # what it did
+    warnings: list[str] = field(default_factory=list)   # what didn't take
+    ok: bool = True

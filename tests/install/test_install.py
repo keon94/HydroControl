@@ -465,52 +465,44 @@ class RunningDaemonTest(unittest.TestCase):
             install.install_units(bleak, dock)
         return [c.args[0] for c in run.call_args_list]
 
-    def test_a_running_daemon_is_restarted_after_the_reload(self):
+    def test_one_unit_enabled_and_restarted_after_the_reload(self):
         calls = self.calls(bleak=False)
-        restart = ["systemctl", "try-restart", "hydroc-server.service"]
-        self.assertIn(restart, calls)
-        self.assertGreater(calls.index(restart),
-                           calls.index(["systemctl", "daemon-reload"]))
+        reload = calls.index(["systemctl", "daemon-reload"])
+        enable = ["systemctl", "enable", "hydroc-server.service"]
+        restart = ["systemctl", "restart", "hydroc-server.service"]
+        self.assertGreater(calls.index(enable), reload)
+        self.assertGreater(calls.index(restart), calls.index(enable))
 
-    def test_it_is_not_started_when_it_was_not_running(self):
-        """try-restart, not restart: the desktop app starts it on demand."""
-        for c in self.calls(bleak=True):
-            self.assertNotIn(c[:2], (["systemctl", "restart"],
-                                     ["systemctl", "start"]))
-
-    def test_lpp_is_reached_too_where_it_is_installed(self):
-        self.assertIn(["systemctl", "try-restart", "hydroc-lpp.service"],
-                      self.calls(bleak=True))
-        self.assertNotIn(["systemctl", "try-restart", "hydroc-lpp.service"],
-                         self.calls(bleak=False))
-
-    def test_the_dock_sidecar_runs_where_config_has_a_dock(self):
-        """It was installed but left disabled everywhere, so an owner who
-        missed one warning never saw the dock in the app."""
-        calls = self.calls(bleak=True, dock=True)
-        enable = ["systemctl", "enable", "hydroc-lpp.service"]
-        start = ["systemctl", "start", "hydroc-lpp.service"]
-        self.assertIn(enable, calls)
-        self.assertIn(start, calls)
-        # After the try-restart, so a running one isn't started twice.
-        self.assertGreater(calls.index(start),
-                           calls.index(["systemctl", "try-restart", "hydroc-lpp.service"]))
-
-    def test_nor_without_a_dock_or_without_bleak(self):
-        for bleak, dock in ((True, False), (False, True), (False, False)):
+    def test_nothing_else_is_enabled_or_started(self):
+        for bleak, dock in ((True, True), (True, False), (False, True), (False, False)):
             for c in self.calls(bleak, dock):
-                self.assertFalse(c[:2] in (["systemctl", "enable"], ["systemctl", "start"])
-                                 and c[2] == "hydroc-lpp.service", (bleak, dock))
+                if c[:2] in (["systemctl", "enable"], ["systemctl", "start"],
+                             ["systemctl", "restart"]):
+                    self.assertEqual(c[2], "hydroc-server.service", (bleak, dock))
+
+    def test_old_units_are_disabled_stopped_and_removed_first(self):
+        """Their work is the server's now; hydroc-lpp would hold the dock."""
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.object(install, "SYSTEMD", d), \
+             mock.patch.object(install, "run") as run, \
+             mock.patch("builtins.print"):
+            for u in install.RETIRED_UNITS:
+                open(os.path.join(d, f"{u}.service"), "w").close()
+            install.install_units(True, True)
+            left = sorted(os.listdir(d))
+        calls = [c.args[0] for c in run.call_args_list]
+        self.assertEqual(left, ["hydroc-server.service"])
+        restart = calls.index(["systemctl", "restart", "hydroc-server.service"])
+        for u in ("hydroc-apply", "hydroc-resume", "hydroc-lpp"):
+            off = ["systemctl", "disable", "--now", f"{u}.service"]
+            self.assertLess(calls.index(off), restart)
+
+    def test_a_fresh_install_has_nothing_to_retire(self):
+        for c in self.calls(bleak=True, dock=True):
+            self.assertNotEqual(c[:2], ["systemctl", "disable"])
 
     def test_has_dock_reads_the_family(self):
         from vendors import loader
         variants = loader.load().variants
         self.assertTrue(install.has_dock(variants["eluktronics/hydroc-16/g2"]))
         self.assertFalse(install.has_dock(None))
-
-    def test_the_oneshot_units_are_not_rerun(self):
-        """hydroc-apply would write the saved profile again mid-install."""
-        for c in self.calls(bleak=True):
-            if c[:2] == ["systemctl", "try-restart"]:
-                self.assertNotIn(c[2], ("hydroc-apply.service",
-                                        "hydroc-resume.service"))

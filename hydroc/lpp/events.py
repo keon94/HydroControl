@@ -33,7 +33,7 @@ from hydroc.support import bluez
 from hydroc.support.models import BtDevice
 
 AIR = Cooling("air", "Air", "💨")
-DOCK_STATE = "/etc/hydroc/lpp.json"      # hydroc.lpp.daemon's: the address it found
+DOCK_STATE = "/etc/hydroc/lpp.json"      # hydroc.lpp.service's: the address it found
 
 
 def dock() -> DockAdapter | None:

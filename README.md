@@ -100,8 +100,9 @@ When your machine's kernel driver doesn't know the machine yet, the installer
 sets up a DKMS package that, whenever a kernel is installed, fetches the stock
 driver source for that kernel and builds it with the machine's entry from
 `patches/` (nothing is built once the stock driver knows the machine). It sets
-the driver to load at boot, and installs two systemd units that re-apply EC
-settings after every power cycle and resume.
+the driver to load at boot, and installs one systemd service, `hydroc-server`,
+enabled at boot, that re-applies EC settings after every power cycle and resume
+and serves the app.
 
 Running `make install` again (after a `git pull`, say) rebuilds the driver
 only when its package changed, and only for kernels that don't have it yet;
@@ -184,7 +185,7 @@ journalctl -u hydroc-server -f            # follow it
 journalctl -u hydroc-server -p warning    # just what went wrong
 ```
 
-It runs as a service (the app starts it). To restart it, use `sudo systemctl
+It runs as a service, started at boot. To restart it, use `sudo systemctl
 restart hydroc-server`, not a second `sudo python3 -m hydroc.server`: a second
 copy can't have the port, and says so.
 
@@ -468,22 +469,26 @@ failure rather than claiming success.
 
 If you have the **LPP** (Liquid Propulsion Package, sold by Eluktronics) external liquid
 cooler, HydroControl can drive its fan and pump. It is a Bluetooth LE device,
-not part of the laptop, so it is handled by a separate small daemon
-(`hydroc-lpp`), and the UI shows a **Cooling dock** section once that daemon
-is connected to it.
+not part of the laptop: `hydroc-server` holds its link on a thread of its own,
+and the UI shows a **Cooling dock** section once it's connected.
 
-On a machine whose family has the dock in `config/`, `sudo make install`
-enables and starts the daemon, provided bleak is importable by root:
+On a machine whose family has the dock in `config/`, the server looks for it,
+provided bleak is importable by root:
 
 ```bash
 sudo pacman -S python-bleak                    # must be importable BY ROOT
-sudo make install                              # or, by hand: sudo systemctl enable --now hydroc-lpp
+sudo make install
 ```
 
-With no dock in range it rescans once a minute. If you don't have one:
-`sudo systemctl disable --now hydroc-lpp` (a reinstall enables it again).
+With no dock in range it rescans once a minute. If you don't have one, or
+want another program to drive it, turn the link off:
 
-Already using LibreLPP? Your settings migrate as a file copy — `hydroc-lpp`
+```bash
+sudo systemctl edit hydroc-server     # add, under [Service]: Environment=HYDROC_LPP=off
+sudo systemctl restart hydroc-server
+```
+
+Already using LibreLPP? Your settings migrate as a file copy — HydroControl
 reads its `state.json` format directly:
 
 ```bash
@@ -501,7 +506,7 @@ systemctl --user disable --now lpp-daemon
 BLE connection at every boot, and which one wins is a coin toss.
 
 The dock forgets its settings when it loses power, the same way the EC does, so
-`hydroc-lpp` saves what you set and re-sends it on every reconnect. Bluetooth
+HydroControl saves what you set and re-sends it on every reconnect. Bluetooth
 writes here are unacknowledged, so the values shown are what was *sent* — the
 dock reports nothing back that we know how to read yet.
 
@@ -510,7 +515,7 @@ address instead of by name:
 
 ```bash
 bluetoothctl devices                  # find its MAC
-sudo systemctl edit hydroc-lpp        # add: Environment=HYDROC_LPP_MAC=XX:XX:...
+sudo systemctl edit hydroc-server     # add, under [Service]: Environment=HYDROC_LPP_MAC=XX:XX:...
 ```
 
 ---

@@ -18,7 +18,7 @@ against those facts rather than a copy of that code, but the knowledge is
 theirs and this project would not have had it otherwise.
 
 Pure: it builds frames and touches no transport. The BLE link is the
-engine's (hydroc.lpp.daemon).
+engine's (hydroc.lpp.service).
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The LPP sidecar's curves: the system's sends nothing, a curve sends
+"""The LPP dock's service and its curves: the system's sends nothing, a curve sends
 what it says as the temperature moves, and intent survives a restart.
 Against a stand-in dock: no Bluetooth."""
 
@@ -13,7 +13,7 @@ from unittest import mock
 from vendors.models import Cooling, Reading
 from vendors.protocols import DockAdapter
 
-from hydroc.lpp import daemon
+from hydroc.lpp import service as daemon
 
 MODES = ("low", "medium", "high", "max")
 FAN = {"points": [[30, 20], [50, 40], [70, 80]], "hysteresis_c": 3}
@@ -253,6 +253,68 @@ class DispatchTest(Base):
     def test_nothing_to_set(self):
         out = self.go(daemon.dispatch(self.link(), {"op": "curves"}))
         self.assertFalse(out["ok"])
+
+
+class DockServiceTest(Base):
+    """The link on its own thread and loop, reached through call()."""
+
+    def setUp(self):
+        super().setUp()
+        self.env = mock.patch.dict(os.environ, {"HYDROC_LPP": ""})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        p = mock.patch.object(daemon, "_log")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def machine(self, dock):
+        p = mock.patch.object(daemon.machine, "peripherals",
+                              return_value=mock.Mock(dock=dock))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_turned_off_starts_no_link(self):
+        os.environ["HYDROC_LPP"] = "off"
+        self.machine(StubDock())
+        svc = daemon.DockService()
+        svc.start()
+        self.assertFalse(svc.linked)
+        r = svc.call({"op": "status"})
+        self.assertEqual((r["ok"], r["running"]), (False, False))
+        self.assertIn("HYDROC_LPP", r["error"])
+
+    def test_no_dock_in_config_starts_no_link(self):
+        self.machine(None)
+        svc = daemon.DockService()
+        svc.start()
+        self.assertFalse(svc.linked)
+        self.assertIn("no dock", svc.call({"op": "status"})["error"])
+
+    def test_calls_run_on_the_link_and_stop_ends_it(self):
+        self.machine(StubDock())
+        stopped = []
+
+        async def idle(_dock):
+            await asyncio.Event().wait()             # forever, until cancelled
+
+        async def on_stop(why):
+            stopped.append(why)
+
+        with mock.patch.dict("sys.modules", {"bleak": mock.Mock()}), \
+                mock.patch.object(daemon, "keepalive", idle), \
+                mock.patch.object(daemon, "follow", idle):
+            svc = daemon.DockService()
+            svc.start()
+            self.assertTrue(svc.linked)
+            svc.dock.pump_on_if_off = on_stop
+            r = svc.call({"op": "status"})
+            self.assertTrue(r["running"])
+            self.assertTrue(r["ok"])
+            self.assertFalse(svc.status()["connected"])
+            svc.stop()
+        self.assertFalse(svc.linked)
+        self.assertEqual(stopped, ["stopping"])      # the pump isn't left off
+        self.assertFalse(svc.call({"op": "status"})["running"])
 
 
 if __name__ == "__main__":

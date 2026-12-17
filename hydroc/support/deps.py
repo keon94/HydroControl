@@ -5,13 +5,13 @@ Three surfaces used to ask this question independently and disagree about it:
 
   * `install.sh` imported the library in whatever shell ran the installer
   * `hydroc.cli.diagnose` asked whether *this* process could reach the hardware
-  * `hydroc.lpp.daemon` asked at runtime, as root under systemd, and printed its own
+  * `hydroc.lpp.service` asks at runtime, as root under systemd, and printed its own
     remedy text
 
-Only the third asks the question that matters. The daemons run as root under
+Only the third asks the question that matters. The server runs as root under
 systemd, so "can the caller import it" is a different question with a different
 answer, and answering the wrong one told a tester their library was fine when
-the sidecar could not load it. It also let `install.sh` recommend a plain
+the dock's link could not load it. It also let `install.sh` recommend a plain
 `pip install`, which lands in the caller's ~/.local where root cannot see it --
 the same launcher-dependence trap as DESIGN.md §4.4, third occurrence.
 
@@ -48,7 +48,7 @@ DEPS: dict[str, Dep] = {
                 "  sudo pacman -S python-bleak                      (Arch/CachyOS)\n"
                 "  sudo pip install --break-system-packages bleak   (elsewhere)\n"
                 "A plain 'pip install bleak' installs into your home directory,\n"
-                "where the root sidecar cannot see it."),
+                "where the root server cannot see it."),
     ),
     "ite8291r3-ctl": Dep(
         label="ite8291r3-ctl (keyboard RGB)",

@@ -61,7 +61,10 @@ from hydroc.security import apitoken
 from hydroc.battery import dimming as batterylight, powersaver
 from hydroc.battery import events as battery_events
 from hydroc.core import events
+from hydroc.core.services import Services, Simple
+from hydroc.apply import ApplyService, apply_saved
 from hydroc.lpp import events as lpp_events
+from hydroc.lpp.service import DockService
 from hydroc.display import colorprofile, daemon as displayd
 from hydroc.keyboard import lockkeys
 from hydroc.performance.button import ProfileButton
@@ -69,38 +72,16 @@ from hydroc.support import logs, notify
 
 log = logging.getLogger("hydroc.server")
 
-# The LPP dock lives behind a sidecar daemon (hydroc.lpp.daemon) because BLE is async
-# and the dock is optional hardware. This is a thin proxy: no bleak import here,
-# so a machine without a dock never pays for one.
-LPP_SOCKET = "/run/hydroc/lpp.sock"
+# The LPP dock's link: one of this process's services, on its own thread and
+# asyncio loop (hydroc.lpp.service). bleak is imported only when there's a
+# dock to look for.
+_dock = DockService()
 
 
 def lpp_call(request: dict, timeout: float = 12.0) -> dict:
-    """One request/response over the sidecar's Unix socket.
-
-    A missing socket is the normal state on a machine with no dock, so it is
-    reported as "not running" rather than raised -- the UI hides the section.
-    """
-    import socket
-    if not os.path.exists(LPP_SOCKET):
-        return {"ok": False, "running": False,
-                "error": "hydroc-lpp is not running"}
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(timeout)
-            sock.connect(LPP_SOCKET)
-            sock.sendall((json.dumps(request) + "\n").encode())
-            buf = b""
-            while not buf.endswith(b"\n"):
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                buf += chunk
-        if not buf.strip():
-            return {"ok": False, "running": True, "error": "no reply from hydroc-lpp"}
-        return {"running": True, **json.loads(buf)}
-    except (OSError, ValueError) as e:
-        return {"ok": False, "running": False, "error": f"hydroc-lpp: {e}"}
+    """One request to the dock's link. With no link (no dock in config/, no
+    bleak, turned off), "running": False and why: the UI hides the section."""
+    return _dock.call(request, timeout)
 
 # The page the daemon serves: ui/web/ in the checkout (or bundle) hydroc/ sits in.
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -927,7 +908,7 @@ class Handler(BaseHTTPRequestHandler):
                 "native_active": state.get("native_mode"),
                 "button": _button.status()})
         if route == "/api/found":
-            # What the hardware was holding before hydroc-apply wrote to it.
+            # What the hardware was holding before the boot apply wrote to it.
             # None until the first boot after this shipped.
             return self._json(found.read() or {"none": True})
 
@@ -942,8 +923,8 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/power-saver":
             return self._json(power_saver_status())
         if route == "/api/display":
-            # A user-session service (Wayland), reached by its socket the way
-            # the LPP sidecar is. Root never resolves the user's $HOME.
+            # A user-session service (Wayland), reached by its socket. Root
+            # never resolves the user's $HOME.
             return self._json(displayd.call({"op": "status"}))
 
         if route == "/api/fan":
@@ -957,6 +938,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(rgb.effect_params())
         if route == "/api/lpp":
             return self._json(lpp_call({"op": "status"}))
+        if route == "/api/services":
+            return self._json(_services.status())
         if route == "/api/state":
             profile, src = load_profile()
             # One reading, used twice. Two calls here meant two passes over
@@ -1242,7 +1225,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/lpp/curves":
             # Each of "fan" and "pump" given: its curve, or null for the
-            # system's. The sidecar checks them.
+            # system's. The dock service checks them.
             req = {"op": "curves", **{k: payload[k] for k in ("fan", "pump") if k in payload}}
             return self._json(lpp_call(req))
 
@@ -1355,6 +1338,40 @@ def _thread_died(args) -> None:
               exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
 
 
+_services = Services()
+
+
+def _apply_saved(reason: str):
+    """The saved profile into the hardware, through this process's own
+    Hardware, so it takes the same EC lock as everything else here."""
+    profile, src = load_profile()
+    return apply_saved(_hw, profile, src, reason)
+
+
+def _subscribe() -> None:
+    """What the server itself follows: the cooling and the power source."""
+    events.hub.add(battery_events.power_source, lpp_events.cooling)
+    lpp_events.cooling.subscribe(_on_cooling)
+    battery_events.power_source.subscribe(_on_power_source)
+    events.hub.on_start(lambda: follow_cooling(None, cooling_now()))
+
+
+def add_services(services: Services) -> None:
+    """Everything this process runs, in the order it starts. What
+    subscribes to the events hub comes before it, so it's subscribed
+    when the hub first reads."""
+    services.add(
+        ApplyService(events.hub, _apply_saved),
+        Simple("tokens", _tokens.start, _tokens.stop),
+        Simple("profile-button", _button.start, _button.stop),
+        Simple("lock-keys", _sessions.start, _sessions.stop),
+        Simple("presets", _subscribe),
+        Simple("power", lambda: _power.start(events.hub)),
+        _dock,
+        Simple("events", events.hub.start, events.hub._stop_monitor, events.hub.status),
+    )
+
+
 def main() -> int:
     logs.setup(verbose="--verbose" in sys.argv)
     threading.excepthook = _thread_died
@@ -1374,15 +1391,8 @@ def main() -> int:
         raise SystemExit(f"signal {signal.Signals(signum).name}")
     signal.signal(signal.SIGTERM, _terminate)      # systemctl stop
 
-    _tokens.start()
-    _button.start()
-    _sessions.start()
-    events.hub.add(battery_events.power_source, lpp_events.cooling)
-    lpp_events.cooling.subscribe(_on_cooling)
-    battery_events.power_source.subscribe(_on_power_source)
-    events.hub.on_start(lambda: follow_cooling(None, cooling_now()))
-    _power.start(events.hub)
-    events.hub.start()
+    add_services(_services)
+    _services.start()
     log.info("listening on http://%s:%d (loopback only)", *srv.server_address[:2])
     try:
         srv.serve_forever()
@@ -1392,6 +1402,7 @@ def main() -> int:
         log.info("stopped (%s)", e.code)
     finally:
         srv.server_close()
+        _services.stop()
     return 0
 
 

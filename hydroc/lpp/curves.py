@@ -5,7 +5,7 @@ temperature.
 
 The dock has no temperature of its own to go by, and no curve: it runs at
 what it was last told. So the curves are ours, followed by the daemon
-(hydroc.lpp.daemon), against the hotter of the CPU and the GPU, since the
+(hydroc.lpp.service), against the hotter of the CPU and the GPU, since the
 water cools both.
 
 Each of the fan and the pump is the system's or a curve:

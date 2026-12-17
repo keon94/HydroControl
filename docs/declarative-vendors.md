@@ -687,9 +687,11 @@ Not built now; the design leaves room for them.
   - The last three are groups the user takes from the firmware one at a
     time. Each has a `release_*` method that hands it back.
   - The G2 has `fan_boost`, `cpu_power` and `gpu_power` (measured
-    2026-12-16). `fan_curve` waits: under its tables the GPU fan stopped.
+    2026-12-16). `fan_curve` waits for its class: the tables are followed only
+    with 0x0727 bit 6 set; without it the GPU fan stopped (measured 2026-12-16,
+    in config/).
 - **Not everything is the laptop.** The LPP dock speaks Bluetooth LE, runs in
-  its own process (`hydroc-lpp`) and needs `bleak`, which most machines
+  its own thread in the server (`hydroc/lpp/service.py`) and needs `bleak`, which most machines
   don't have. Its frames are `vendors/brands/eluktronics/lpp.py` and its
   data the family's `dock:` (done); the link stays the engine's. A second
   dock, or one shared between brands, would move to `vendors/components/`.

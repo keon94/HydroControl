@@ -1272,7 +1272,7 @@ function bindFans(){
 // be one stray click away. The mode shown is read from the firmware variables,
 // never from stored intent.
 // ── what the hardware was holding before we wrote to it ─────────────────────
-// hydroc-apply overwrites stored intent into the hardware at every boot, which
+// The boot apply overwrites stored intent into the hardware at every boot, which
 // is right -- almost nothing here survives a power cycle. The cost was that
 // nobody could tell which settings HAD survived, because our own write landed
 // first. This shows the reading taken immediately before that write, and only
@@ -1740,7 +1740,7 @@ function tccCard(){
 }
 // The dock's fan and pump: each the system's (nothing sent: the dock runs at
 // what the connect sequence set, or at what other software tells it) or a
-// curve of the hotter of CPU and GPU, which the sidecar follows. An edit is a
+// curve of the hotter of CPU and GPU, which the server follows. An edit is a
 // draft until applied.
 const LPP_LIM={temp_min_c:30,temp_max_c:100,max_points:16,hysteresis_max_c:15};
 function lppCurve(dev){
@@ -2510,7 +2510,7 @@ function bind(){
     kbSpd.previousElementSibling.querySelector('.kv').textContent=`${kbSpd.value} / ${SPEED_MAX}`;};
 
   // cooling dock
-  // A curve goes to the sidecar, which keeps it and follows it; null hands
+  // A curve goes to the server, which keeps it and follows it; null hands
   // that device back to the system. Bluetooth writes are unacknowledged, so
   // the message says "sent", never "applied".
   const lppSend=async(dev,body,label)=>{

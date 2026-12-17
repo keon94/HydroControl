@@ -470,44 +470,46 @@ def has_dock(variant: Variant | None) -> bool:
     return variant is not None and "dock" in variant.family_data
 
 
+SERVICE = "hydroc-server"
+# Units an older install put in: their work is now hydroc-server's own
+# (hydroc.apply's apply service, hydroc.lpp.service's dock link).
+RETIRED_UNITS = ("hydroc-apply", "hydroc-resume", "hydroc-lpp")
+
+
+def retire_units() -> None:
+    """Disable, stop and remove the old units. hydroc-lpp first of all: it
+    holds the dock's link, which the server is about to take."""
+    for u in RETIRED_UNITS:
+        path = os.path.join(SYSTEMD, f"{u}.service")
+        if not os.path.exists(path):
+            continue
+        run(["systemctl", "disable", "--now", f"{u}.service"])
+        os.remove(path)
+        ok(f"{u}.service removed -- hydroc-server does its work now")
+
+
 def install_units(bleak: bool, dock: bool = False) -> None:
+    """One unit: hydroc-server, enabled at boot. It applies the saved
+    settings at boot and after sleep, serves the app, and holds the dock's
+    link, each a service in the one process (hydroc.core.services)."""
     step("Installing systemd units")
-    units = ["hydroc-apply", "hydroc-resume", "hydroc-server"]
-    if bleak:
-        units.append("hydroc-lpp")
-    elif dock:
-        warn("hydroc-lpp.service skipped -- bleak not importable by root, so the "
-             "cooling dock can't be controlled")
-    for u in units:
-        with open(os.path.join(SYSTEMD, f"{u}.service"), "w") as fh:
-            fh.write(render_unit(u))
-        ok(f"{u}.service")
+    retire_units()
+    with open(os.path.join(SYSTEMD, f"{SERVICE}.service"), "w") as fh:
+        fh.write(render_unit(SERVICE))
+    ok(f"{SERVICE}.service")
     run(["systemctl", "daemon-reload"])
-    for u in ("hydroc-apply.service", "hydroc-resume.service"):
-        run(["systemctl", "enable", u])
-    ok("enabled — EC settings will be re-applied at boot and after resume")
-    # Installed but NOT enabled: the daemon has no job when nobody is looking
-    # at the UI. The desktop app starts it through pkexec when opened.
-    warn("hydroc-server installed but NOT enabled (the desktop app starts it on demand)")
-    # The long-lived daemons load the code once. One already running keeps
-    # the old code -- and the old model gating -- until it is restarted,
-    # and the desktop app only starts it when it is NOT running. try-restart
-    # restarts what runs and starts nothing. The oneshots are left alone:
-    # hydroc-apply would write the saved settings again mid-install.
-    for u in units:
-        if u in ("hydroc-server", "hydroc-lpp"):
-            run(["systemctl", "try-restart", f"{u}.service"])
-    ok("a running hydroc-server / hydroc-lpp restarted onto the new code "
-       "(an open HydroControl window keeps working)")
-    # The dock sidecar runs on machines whose family has a dock. With no dock
-    # in range it backs off to one scan a minute, which is cheap; the app
-    # shows the dock's section once it connects. Started after the
-    # try-restart above, so a running one isn't started twice.
-    if bleak and dock:
-        run(["systemctl", "enable", "hydroc-lpp.service"])
-        run(["systemctl", "start", "hydroc-lpp.service"])
-        ok("hydroc-lpp enabled and started -- it connects to the cooling dock "
-           "when it is on and in range")
+    run(["systemctl", "enable", f"{SERVICE}.service"])
+    # restart, not start: one already running loads the code once and keeps
+    # the old code -- and the old model gating -- until it is restarted. A
+    # restart the same boot doesn't apply the saved settings again.
+    run(["systemctl", "restart", f"{SERVICE}.service"])
+    ok("hydroc-server enabled and (re)started -- settings are applied at boot "
+       "and after sleep (an open HydroControl window keeps working)")
+    if dock and not bleak:
+        warn("bleak isn't importable by root, so the cooling dock can't be "
+             "controlled until it is")
+    elif dock:
+        ok("the cooling dock is looked for while it's on and in range")
         warn("  using LibreLPP? Two processes can't hold the dock: "
              "systemctl --user disable --now lpp-daemon")
 

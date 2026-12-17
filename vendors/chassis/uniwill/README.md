@@ -276,7 +276,7 @@ after every boot, so it is volatile too. The rest has not been measured there.
 |---|---|---|
 | Keyboard effect / per-key | 8291 onboard flash (`save=1`) | **Yes** — restored by the keyboard itself |
 | Chin bar colour/effect | 8233 RAM | No — now saved in the profile and re-sent by `hydroc.cli apply` |
-| LPP fan / pump | dock RAM | No — `hydroc-lpp` re-sends intent on every reconnect |
+| LPP fan / pump | dock RAM | No — the server's dock service re-sends intent on every reconnect |
 | Charging profile (`0x07A6`) | EC RAM | **No** — observed reverting to `HIGH_CAPACITY` after reboot |
 | Custom-profile latch (`0x0727` bit 6) | EC RAM | No |
 | CPU power limits (`0x0783`/`0x0784`) | EC RAM | No |
