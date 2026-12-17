@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### The cooling dock's effects run on both its lights
+
+- On the LCT22002 (the G2's dock), an effect ran on one of the dock's two
+  lights while the other only took the colour. That dock has a second light
+  layer; an effect is now sent on both. Spiral, Rotating rainbow and Fast
+  colour wave, which only that layer runs, are offered on it too.
+- HydroControl's keepalive switched that layer off every 30 s: it now asks
+  the flow meter instead, which also keeps the flow reading fresh.
+- The dock's unit is read from what it advertises (BlueZ) on connect and
+  kept with its address; an LCT21001 is sent the first layer alone.
+
+### The cooling dock's light, on the Lighting page
+
+- A **Cooling dock** card on the Lighting page sets the dock's light:
+  System (left as the dock sets it on connect, nothing sent), Static,
+  Breathe, Rainbow, Breathe rainbow, or Off, with a colour for the effects
+  that take one. It's kept in /etc/hydroc/lpp.json and sent again on every
+  connect, so it can be set while the dock is away.
+- The effects are the family's `dock.light` in config/, documented for this
+  dock by watercooler-manager and Uniwill Control Utility; not yet
+  confirmed on hardware.
+
 ### `make install` no longer leaves the old server running on new files
 
 - A running hydroc-server is restarted as soon as the new copy is in

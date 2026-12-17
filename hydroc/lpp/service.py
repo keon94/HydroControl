@@ -51,13 +51,13 @@ import subprocess
 import threading
 import time
 
-from vendors.models import DockStep
+from vendors.models import DockLight, DockStep
 from vendors.protocols import DockAdapter
 
 from hydroc.core import machine
 from hydroc.core.hardware import reader
 from hydroc.core.services import Service
-from hydroc.lpp import curves
+from hydroc.lpp import curves, light
 from hydroc.lpp.models import DockCurves
 
 STATE_PATH = "/etc/hydroc/lpp.json"
@@ -90,10 +90,12 @@ class DockLink:
         self.client = None
         self.connected = False
         self.address: str | None = None
+        self.unit = ""                           # what it advertises as in full, once seen
         # What the dock was last sent, the connect sequence's included.
         self.fan: int = proto.default_fan
         self.pump: str = proto.default_pump
         self.curves = DockCurves()               # both the system's
+        self.light: DockLight | None = None      # the system's
         self.follower = curves.Follower()
         self.temp_c: float | None = None         # the hotter of CPU and GPU, last read
         self.temp_error: str | None = None
@@ -128,12 +130,15 @@ class DockLink:
         if isinstance(addr, str) and addr:
             self.address = addr
         self.held = saved.get("held") is True
+        if isinstance(saved.get("unit"), str):
+            self.unit = saved["unit"]
         # A file from before the curves holds a fixed fan and pump: each is
         # read as a flat curve, so the dock runs as it did.
         self.curves, problems = curves.from_state(
             saved, self.proto.fan_range, self.proto.pump_modes, self.proto.pump_mode_of,
             self.proto.pump_off)
-        for p in problems:
+        self.light, light_problems = light.from_state(saved, self.proto.light_effects_of(self.unit))
+        for p in problems + light_problems:
             log(f"{STATE_PATH}: {p}; left to the system")
 
     def _save_state(self) -> None:
@@ -141,8 +146,9 @@ class DockLink:
             os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
             tmp = STATE_PATH + ".tmp"
             with open(tmp, "w") as fh:
-                json.dump({"address": self.address, "held": self.held,
-                           **curves.to_state(self.curves)},
+                json.dump({"address": self.address, "unit": self.unit, "held": self.held,
+                           **curves.to_state(self.curves),
+                           "light": light.as_dict(self.light)},
                           fh, indent=2)
                 fh.write("\n")
             os.replace(tmp, STATE_PATH)        # never leave a half-written file
@@ -290,6 +296,21 @@ class DockLink:
         except Exception:
             return False
 
+    @staticmethod
+    def _unit_name(address: str) -> str:
+        """What the device at `address` advertises as, as BlueZ holds it; ""
+        if it can't say. Units of one dock differ in what they run."""
+        try:
+            r = subprocess.run(["bluetoothctl", "info", address],
+                               capture_output=True, text=True, timeout=10)
+        except Exception:
+            return ""
+        for line in r.stdout.splitlines():
+            key, _, value = line.strip().partition(": ")
+            if key == "Name":
+                return value.strip()
+        return ""
+
     async def _attach(self, address: str) -> bool:
         """Open the link to one address. Sets last_error on failure."""
         from bleak import BleakClient
@@ -400,8 +421,9 @@ class DockLink:
         self.connected = True
         self.connected_since = time.time()
         self.last_error = None
+        self.unit = self._unit_name(self.address) or self.unit
         self._save_state()          # remember the address for next time
-        log(f"connected to {self.address}")
+        log(f"connected to {self.address} ({self.unit or 'name unknown'})")
 
         await self._subscribe()
 
@@ -499,6 +521,8 @@ class DockLink:
             await self._reapply()
 
     async def _reapply(self) -> None:
+        if self.light is not None:
+            await self._send_light(self.light)
         self.follower = curves.Follower()
         if self.curves.fan is None and self.curves.pump is None:
             log(f"fan and pump the system's: left at {self.fan}%, {self.pump}")
@@ -605,6 +629,35 @@ class DockLink:
             if await self.send(self.proto.pump_frame(self.proto.default_pump)):
                 self.pump = self.proto.default_pump
 
+    # -- the light -----------------------------------------------------------
+
+    async def set_light(self, req: dict) -> None:
+        """The light `req` asks for ("effect", and "color" for one): kept,
+        and sent if the dock is connected; the connect sends it otherwise.
+        One handed back to the system is sent the dock's default once.
+        LightError, and nothing changed, if it's refused."""
+        new = light.parse(req, self.proto.light_effects_of(self.unit))
+        was, self.light = self.light, new
+        self._save_state()
+        if not self.connected:
+            return
+        target = new if new is not None else self.proto.default_light
+        if target is not None and (new is not None or was is not None):
+            async with self._sending():
+                await self._send_light(target)
+
+    async def _send_light(self, target: DockLight) -> None:
+        try:
+            frames = self.proto.light_frames(target, self.unit)
+        except ValueError as e:
+            log(f"light: {e}; left as it is")
+            return
+        for frame in frames:
+            if not await self.send(frame):
+                return
+            log(self.proto.describe(frame))
+            await asyncio.sleep(0.1)
+
     # -- the fill routine ------------------------------------------------------
 
     def start_prime(self) -> str | None:
@@ -700,6 +753,12 @@ class DockLink:
             "flow": self.flow,
             "flow_since": self.flow_since,
             "can_prime": bool(self.proto.prime_steps()),
+            # The light: the system's, off or an effect; what it may be.
+            "light": light.as_dict(self.light),
+            "light_effects": [dataclasses.asdict(e) for e in self.proto.light_effects_of(self.unit)],
+            "unit": self.unit,
+            "light_default": (light.as_dict(self.proto.default_light)
+                              if self.proto.default_light else None),
             "priming": priming,
             # The transport cannot confirm a write, so these values are what we
             # asked for, not what the dock reports. Say so where the UI can see it.
@@ -727,6 +786,13 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
         try:
             await dock.set_curves(req)
         except curves.CurveError as e:
+            return {"ok": False, "error": str(e), **dock.status()}
+        return {"ok": True, **dock.status()}
+
+    if op == "light":
+        try:
+            await dock.set_light(req)
+        except light.LightError as e:
             return {"ok": False, "error": str(e), **dock.status()}
         return {"ok": True, **dock.status()}
 

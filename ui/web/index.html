@@ -598,7 +598,7 @@ function lum(hex){const n=parseInt(hex.slice(1),16);
 // ── app state ──
 const S={section:'overview',status:{},state:{},profile:{},drift:{},tel:{},
   kbColors:{},sel:[],cur:'#37D6D6',kbBri:34,kbSave:true,kbCorrect:true,kbTab:'effect',kbStatic:'#37D6D6',applyResult:null,hist:{pkg:[],cpu:[],gpu:[]},eff:'rainbow',effColor:4,
-  chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppDraft:{fan:null,pump:null},
+  chin:{mode:'static',color:'#8CBF73',bri:100,speed:5},lpp:{running:false},lppDraft:{fan:null,pump:null},dockLight:null,
   effParams:{},kbSpeed:5,presets:[],applied:null,button:{},health:null,repair:null,native:[],nativeActive:null,presetCurrent:{},
   presetEdit:null,presetName:'',presetView:null,presetDraft:null,fanName:'',fanMsg:null,fanSel:null,fanBase:null,fanCool:null,fanDraft:null,
   cooling:'air',coolings:[],coolView:null,onPower:{},ddOpen:null,ddSub:null};
@@ -677,7 +677,7 @@ async function api(path,opts){
   }catch(e){return null;}
 }
 function unsaved(){
-  return !!(S.fanDirty||S.presetEdit||S.presetDraft||S.tccDraft!=null||S.chinTouched||S.dispDrag
+  return !!(S.fanDirty||S.presetEdit||S.presetDraft||S.tccDraft!=null||S.chinTouched||S.dockLight||S.dispDrag
     ||S.fanName||(S.fanDraft&&S.fanDraft.dirty));
 }
 async function refreshState(){
@@ -2430,6 +2430,32 @@ function vLight(){
     ${picker('chin',S.chin.color)}
     <div class="sws"><button class="btn btn-primary" id="applychin">Apply to chin bar</button></div>
     <div class="lbl" id="chinmsg"></div>
+  </div>${dockLightCard(S.lpp)}`;
+}
+// The dock's light, while the dock's service runs: the system's (as the dock
+// connects, nothing sent), one of its effects in a colour, or off. Kept by the
+// service and sent again on every connect, so it can be set while away.
+function dockLightView(l){
+  const saved=l.light||{effect:'system'};
+  return S.dockLight||{effect:saved.effect,
+    color:saved.color||(l.light_default&&l.light_default.color)||'#00B8FF'};
+}
+function dockLightCard(l){
+  const fx=l.light_effects||[];
+  if(!l.running||!fx.length)return '';
+  const v=dockLightView(l),cur=fx.find(e=>e.name===v.effect);
+  const opts=[['system','System'],...fx.map(e=>[e.name,e.label]),['off','Off']];
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">Cooling dock</div><span class="tag">Bluetooth</span></div>
+    <div class="seg wrap" id="docklight" style="align-self:flex-start">${opts.map(([id,name])=>
+      `<button data-v="${id}" aria-pressed="${v.effect===id}">${esc(name)}</button>`).join('')}</div>
+    <div class="lbl"><span class="tag tag-warn">unverified</span> documented for this dock, not yet confirmed on this hardware</div>
+    ${v.effect==='system'?'<div class="lbl">Left as the dock sets it on connect; nothing is sent.</div>'
+      :v.effect==='off'?'':cur&&cur.own_colors?'<div class="lbl">This effect runs on its own colours.</div>'
+      :picker('dock',v.color)}
+    ${l.present?'':'<div class="lbl">The dock isn\'t connected: this is kept and sent when it connects.</div>'}
+    <div class="sws"><button class="btn btn-primary" id="applydocklight">Apply to dock</button></div>
+    <div class="lbl" id="docklightmsg"></div>
   </div>`;
 }
 function vEffect(){
@@ -3103,6 +3129,17 @@ function bind(){
   if(chin)chin.onclick=e=>{const b=e.target.closest('[data-v]');
     if(b){S.chin.mode=b.dataset.v;S.chinTouched=true;render();}};
   const cb=$('#chinbri');if(cb)cb.oninput=()=>{S.chin.bri=+cb.value;};
+  const dl=$('#docklight');
+  if(dl)dl.onclick=e=>{const b=e.target.closest('[data-v]');
+    if(b){S.dockLight={...dockLightView(S.lpp),effect:b.dataset.v};render();}};
+  const adl=$('#applydocklight');
+  if(adl)adl.onclick=async()=>{msg('#docklightmsg','applying…');
+    const v=dockLightView(S.lpp);
+    const d=await api('/api/lpp/light',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(v.effect==='system'||v.effect==='off'?{effect:v.effect}:v)});
+    if(d&&d.ok){S.lpp={...S.lpp,...d};S.dockLight=null;}
+    msg('#docklightmsg',d&&d.ok?`dock light → ${v.effect}${d.present?'':' (sent when it connects)'}`
+      :'failed: '+((d&&d.error)||'no response'),!(d&&d.ok));};
   const chinSpd=$('#chinspeed');
   if(chinSpd)chinSpd.oninput=()=>{S.chin.speed=+chinSpd.value;S.chinTouched=true;
     chinSpd.previousElementSibling.querySelector('.kv').textContent=`${chinSpd.value} / ${SPEED_MAX}`;};
@@ -3225,6 +3262,7 @@ function bind(){
     const read=()=>CHAN.map(([k])=>+p.querySelector(`[data-ch="${k}"]`).value);
     const store=hex=>{
       if(id==='chin')S.chin.color=hex;
+      else if(id==='dock')S.dockLight={...dockLightView(S.lpp),color:hex};
       else if(id==='kbstatic')S.kbStatic=hex;
       else{S.cur=hex;S.sel.forEach(kid=>S.kbColors[kid]=hex);}
     };

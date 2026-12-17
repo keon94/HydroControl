@@ -15,6 +15,7 @@ import unittest
 
 from tests.machines import peripherals
 from vendors.brands.eluktronics import lpp
+from vendors.models import DockLight
 from vendors.protocols import DockAdapter
 
 
@@ -88,7 +89,7 @@ class FrameShapeTest(unittest.TestCase):
 
     def test_payload_is_zero_padded(self):
         self.assertEqual(dock().status_frame(),
-                         bytes([0xFE, 0x33, 0, 0, 0, 0, 0, 0xEF]))
+                         bytes([0xFE, 0x32, 0, 0, 0, 0, 0, 0xEF]))
 
 
 class PumpModeTest(unittest.TestCase):
@@ -135,7 +136,7 @@ class PumpModeTest(unittest.TestCase):
         d = dock()
         self.assertEqual(d.describe(d.pump_frame("max")), "pump max")
         self.assertEqual(d.describe(d.fan_frame(40)), "fan 40%")
-        self.assertEqual(d.describe(d.status_frame()), "status")
+        self.assertEqual(d.describe(d.status_frame()), "flow query")
 
 
 class FanFrameTest(unittest.TestCase):
@@ -229,6 +230,109 @@ class FillTest(unittest.TestCase):
             fan_frame = pump_frame = status_frame = init_frames = lambda *a: b""
         self.assertEqual(Bare().prime_steps(), ())
         self.assertIsNone(Bare().flow_of(bytes.fromhex("fe310502ef")))
+
+
+class LightTest(unittest.TestCase):
+    """FE 1E 01 R G B <effect> EF, and FE 1E 00 ... off: documented by
+    watercooler-manager and Uniwill Control Utility for this dock."""
+
+    def test_the_effects_an_lct21001_runs(self):
+        self.assertEqual([e.name for e in dock().light_effects_of(self.MK1)],
+                         ["static", "breathe", "rainbow", "breathe_rainbow"])
+        self.assertEqual(dock().light_effects_of(""), dock().light_effects_of(self.MK1))
+
+    def test_it_is_sent_the_first_layer_alone(self):
+        self.assertEqual(self.frames("breathe", "#FF0010", self.MK1), ["fe1e01ff001001ef"])
+        with self.assertRaises(ValueError):
+            self.frames("spiral", unit=self.MK1)
+
+    def test_the_effects_an_lct22002_runs(self):
+        self.assertEqual([(e.name, e.own_colors) for e in dock().light_effects_of(self.MK2)],
+                         [("static", False), ("breathe", False), ("rainbow", True),
+                          ("breathe_rainbow", True), ("spiral", False),
+                          ("rotating_rainbow", True), ("fast_color_wave", False)])
+
+    MK2, MK1 = "CoolingSystem LCT22002", "CoolingSystem LCT21001"
+
+    def frames(self, effect, color="#000000", unit=MK2):
+        return [f.hex() for f in dock().light_frames(DockLight(effect, color), unit)]
+
+    def test_static_is_the_first_layer_alone(self):
+        self.assertEqual(self.frames("static", "#00b8ff"),
+                         ["fe330000000000ef", "fe1e0100b8ff00ef"])
+
+    def test_an_effect_runs_on_both_layers(self):
+        """The second layer overrides the first: with the first alone, an
+        effect ran on one of the dock's lights only (seen 2026-12-17)."""
+        self.assertEqual(self.frames("breathe_rainbow", "#FF0010"),
+                         ["fe330000000000ef", "fe1e01ff001003ef", "fe3301ff001003ef"])
+
+    def test_a_second_layer_only_effect_has_a_static_first_layer(self):
+        self.assertEqual(self.frames("spiral", "#010203"),
+                         ["fe330000000000ef", "fe1e0101020300ef", "fe3301010203" "04ef"])
+
+    def test_off(self):
+        self.assertEqual(self.frames(None, "#010203"), ["fe330000000000ef", "fe1e0000000000ef"])
+
+    def test_the_keepalive_leaves_the_light_alone(self):
+        """LibreLPP's keepalive, FE 33 00, is the second layer off: an effect
+        stopped within 30 s of being set."""
+        self.assertNotEqual(dock().status_frame()[1], 0x33)
+
+    def test_the_connect_sequence_is_librelpp_s(self):
+        """Its light frame, then FE 33 00, as LibreLPP sent them."""
+        d = dock()
+        self.assertEqual(d.default_light, DockLight("static", "#00B8FF"))
+        self.assertEqual([f.hex() for f in d.init_frames()[2:]],
+                         ["fe1e0100b8ff00ef", "fe330000000000ef"])
+
+    def test_refused(self):
+        with self.assertRaises(ValueError):
+            dock().light_frames(DockLight("lava", "#000000"), self.MK2)
+        for color in ("#00B8F", "00B8FF0", "#GG0000", None):
+            with self.assertRaises(ValueError):
+                DockLight("static", color)
+
+    def test_described(self):
+        d = dock()
+        self.assertEqual([d.describe(f) for f in d.light_frames(DockLight("breathe", "#0102ab"), self.MK2)],
+                         ["light layer off", "light breathe #0102AB", "light layer breathe #0102AB"])
+        self.assertEqual(d.describe(d.light_frames(DockLight(None), self.MK2)[-1]), "light off")
+
+    def test_a_repeated_effect_code_is_a_problem(self):
+        data = {"pump_modes": [{"name": "medium", "code": 3}],
+                "light": {"default": {"effect": "a", "color": "#000000"},
+                          "effects": [{"name": "a", "code": 0, "label": "A"},
+                                      {"name": "b", "code": 0, "label": "B"}]}}
+        self.assertTrue(lpp.problems(data, "x"))
+
+    def test_effects_may_share_a_code_with_another_layer(self):
+        data = {"pump_modes": [{"name": "medium", "code": 3}],
+                "light": {"default": {"effect": "a", "color": "#000000"},
+                          "effects": [{"name": "a", "code": 0, "label": "A"},
+                                      {"name": "b", "code": 0, "layer": 4, "label": "B"},
+                                      {"name": "c", "layer": 5, "label": "C"}]}}
+        self.assertEqual(lpp.problems(data, "x"), [])
+
+    def test_a_default_with_no_code_is_a_problem(self):
+        data = {"pump_modes": [{"name": "medium", "code": 3}],
+                "light": {"default": {"effect": "c", "color": "#000000"},
+                          "effects": [{"name": "c", "layer": 5, "label": "C"}]}}
+        self.assertTrue(any("default" in p for p in lpp.problems(data, "x")))
+
+    def test_a_default_that_isn_t_an_effect_is_a_problem(self):
+        data = {"pump_modes": [{"name": "medium", "code": 3}],
+                "light": {"default": {"effect": "spiral", "color": "#000000"},
+                          "effects": [{"name": "a", "code": 0, "label": "A"}]}}
+        self.assertTrue(any("default" in p for p in lpp.problems(data, "x")))
+
+    def test_a_dock_without_a_light_has_none(self):
+        class Bare(DockAdapter):
+            fan_frame = pump_frame = status_frame = init_frames = lambda *a: b""
+        self.assertEqual(Bare().light_effects, ())
+        self.assertIsNone(Bare().default_light)
+        with self.assertRaises(ValueError):
+            Bare().light_frames(DockLight("static"), "")
 
 
 class FlowTest(unittest.TestCase):

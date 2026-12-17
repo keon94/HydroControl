@@ -73,6 +73,12 @@ class PostRoutesAnswerTest(unittest.TestCase):
         self.assertEqual([c.args[0] for c in m.call_args_list],
                          [{"op": "prime"}, {"op": "prime_cancel"}])
 
+    def test_lpp_light_goes_to_the_dock_service_as_given(self):
+        with mock.patch.object(server, "lpp_call", return_value={"ok": True}) as m:
+            status, _ = self.post("/api/lpp/light", {"effect": "breathe", "color": "#00B8FF", "x": 1})
+        self.assertEqual(status, 200)
+        m.assert_called_once_with({"op": "light", "effect": "breathe", "color": "#00B8FF"})
+
     def test_gpu_set_replies(self):
         with mock.patch.object(server.gpumode, "set_mode",
                                return_value={"ok": True, "message": "written"}) as m:

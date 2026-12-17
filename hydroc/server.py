@@ -1394,6 +1394,12 @@ class Handler(BaseHTTPRequestHandler):
             req = {"op": "curves", **{k: payload[k] for k in ("fan", "pump") if k in payload}}
             return self._json(lpp_call(req))
 
+        if route == "/api/lpp/light":
+            # "effect": "system", "off" or one of the dock's, and "color"
+            # for one. Kept whether the dock is connected or not.
+            req = {"op": "light", **{k: payload[k] for k in ("effect", "color") if k in payload}}
+            return self._json(lpp_call(req))
+
         if route == "/api/lpp/prime":
             # The dock's fill routine (about a minute), or {"cancel": true}
             # to stop it. It runs on the link's loop; this returns at once.

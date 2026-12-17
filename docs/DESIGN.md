@@ -162,8 +162,10 @@ Frames are 8 bytes, `FE <cmd> … EF`:
 |---|---|
 | Fan duty | `FE 1B 01 <0–100> 00 00 00 EF` |
 | Pump mode | `FE 1C 01 3C <mode> 00 00 EF` (`3C`: duty, 60 %; mode: the voltage) |
-| Init: the dock's light (R G B `00 B8 FF`, static) | `FE 1E 01 00 B8 FF 00 EF` |
-| Status / keepalive | `FE 33 00 00 00 00 00 EF` |
+| Light: an effect in a colour (init: `00 B8 FF`, static) | `FE 1E 01 <R> <G> <B> <effect> EF` |
+| Light off | `FE 1E 00 00 00 00 00 EF` |
+| Light, second layer (LCT22002): an effect over the first / off | `FE 33 01 <R> <G> <B> <effect> EF` / `FE 33 00 00 00 00 00 EF` |
+| Flow meter query / keepalive | `FE 32 00 00 00 00 00 EF` (answered `FE 32 05 <state> …`) |
 | Fill mode on / off | `FE 19 01 04 50 00 00 EF` / `FE 19 00 04 00 00 00 EF` |
 | Flow meter (RX) | `FE 31 05 <state> EF`: `02` flowing, anything else not |
 
@@ -175,7 +177,7 @@ curves send nothing while it does and take over again however it ends. The
 routine, `0x19`, the flow meter and the pump frame's duty and voltage bytes
 (`0` 11 V, `1` 12 V, `2` 7 V, `3` 8 V) are documented by
 [watercooler-manager](https://github.com/tomups/watercooler-manager) and Uniwill
-Control Utility, both GPL-3.0, for the same pump (LCT21001). Only the facts are
+Control Utility, both GPL-3.0, for the same dock (LCT21001 and LCT22002). Only the facts are
 used, none of their code. The voltages are not yet in config/ (`volts:`): not
 measured here.
 
@@ -238,6 +240,27 @@ under systemd, so a `--user` install is invisible to it (DESIGN.md §4.4). And
 `DockLink._load_state` accepts LibreLPP's own `state.json` verbatim — its `pump` is
 a raw device code, which the "older file" compatibility path already handles —
 so migrating a user's existing settings is a file copy.
+
+**The light: the system's, off, or an effect.** The family's `dock.light` lists the
+effects, each with its first-layer `code` and, for a unit with a second layer, its
+`layer` (static `0`; breathe, rainbow, breathe rainbow `1`-`3` on both; spiral, rotating
+rainbow, fast colour wave `4`-`6` on the second only; `own_colors` for those that ignore
+the colour), and the default the connect sequence sends. The dock ships as two units:
+the LCT21001, and the LCT22002, whose light has a second layer (`0x33`) that overrides
+the first. On a G2's LCT22002 the first layer alone ran an effect on one of its two
+lights while the other only took the colour (2026-12-17), so an effect goes on both,
+after the second is cleared. `layered_units` names the units that have it; the dock
+link reads the unit's advertised name from BlueZ on connect (`bluetoothctl info`) and
+keeps it in `lpp.json`, and only such a unit is offered or sent the second layer.
+LibreLPP's keepalive, `FE 33 00 …`, is that layer off, so it stopped any effect within
+30 s: the keepalive asks the flow meter (`FE 32`) instead, as watercooler-manager does.
+The connect sequence still sends LibreLPP's frames as they were, and what the user chose
+follows it. All of this is documented by watercooler-manager and Uniwill Control Utility,
+facts only; the two layers were seen on the G2's dock, the frames otherwise not yet
+measured here. The user's choice (`hydroc/lpp/light.py`) is kept in `lpp.json` as `{"effect", "color"}`: `system`
+sends nothing beyond the connect sequence; anything else is sent when set and again
+after every connect, so it can be chosen while the dock is away. Handing it back sends
+the default once, as the curves do. The Lighting page sets it (`POST /api/lpp/light`).
 
 **Fan and pump: the system's, or a curve the server follows.** Each is independently
 `null` (the system's) or a curve, `{"points": [[°C, value], ...], "hysteresis_c": n}`:

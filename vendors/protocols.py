@@ -41,8 +41,8 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, Cooling, CpuPower, DockStep, FanCurves, FanPoint,
-                            FirmwareStatus, GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
+from vendors.models import (ChargeMode, Cooling, CpuPower, DockLight, DockLightEffect, DockStep,
+                            FanCurves, FanPoint, FirmwareStatus, GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
                             Toggle, VariantData)
 
 
@@ -309,6 +309,8 @@ class DockAdapter(ABC):
     default_pump: str
     pump_off: str | None = None      # the mode that stops the pump, if one is known
     pump_caution: Mapping[str, str] = MappingProxyType({})   # a warning per mode, those with one
+    light_effects: tuple[DockLightEffect, ...] = ()   # its light's, none without one
+    default_light: DockLight | None = None   # what the connect sequence sets it to
 
     @abstractmethod
     def fan_frame(self, speed: int) -> bytes:
@@ -329,6 +331,17 @@ class DockAdapter(ABC):
     def init_trailer(self) -> bytes:
         """Sent once, after the first pass of init_frames. None by default."""
         return b""
+
+    def light_effects_of(self, unit: str) -> tuple[DockLightEffect, ...]:
+        """The effects the unit advertising as `unit` runs ("" if not yet
+        known). By default, all of them."""
+        return self.light_effects
+
+    def light_frames(self, light: DockLight, unit: str) -> tuple[bytes, ...]:
+        """The frames that set the light of the unit advertising as `unit`
+        to `light`, in order. ValueError for an effect that unit hasn't, or
+        a dock without a light, the default."""
+        raise ValueError("this dock has no light")
 
     def is_dock(self, name: str) -> bool:
         """Whether a Bluetooth device called `name` is this dock: by

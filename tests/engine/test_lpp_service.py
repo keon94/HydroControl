@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from vendors.models import Cooling, DockStep, Reading
+from vendors.models import Cooling, DockLight, DockLightEffect, DockStep, Reading
 from vendors.protocols import DockAdapter
 
 from hydroc.lpp import service as daemon
@@ -29,6 +29,16 @@ class StubDock(DockAdapter):
     pump_modes = MODES
     pump_volts = {}
     default_fan, default_pump = 60, "medium"
+    light_effects = (DockLightEffect("static", "Static"), DockLightEffect("rainbow", "Rainbow", True))
+    default_light = DockLight("static", "#00B8FF")
+
+    def light_effects_of(self, unit):
+        return self.light_effects if unit else self.light_effects[:1]
+
+    def light_frames(self, light, unit):
+        if light.effect not in (None, *(e.name for e in self.light_effects_of(unit))):
+            raise ValueError(light.effect)
+        return (f"light {light.effect or 'off'} {light.color}".encode(),)
 
     def fan_frame(self, speed):
         if not 0 <= speed <= 100:
@@ -85,6 +95,7 @@ class Base(unittest.TestCase):
             with open(self.state, "w") as fh:
                 json.dump(saved, fh)
         dock = daemon.DockLink(StubDock())
+        dock.unit = dock.unit or "Chiller Mk2"
         dock.sent = []
 
         async def send(frame):
@@ -263,6 +274,104 @@ class DispatchTest(Base):
     def test_nothing_to_set(self):
         out = self.go(daemon.dispatch(self.link(), {"op": "curves"}))
         self.assertFalse(out["ok"])
+
+
+class LightTest(Base):
+    """The light: the system's by default (nothing sent), else what the user
+    asked for, kept across restarts and sent again on every connect."""
+
+    def test_the_system_s_sends_nothing(self):
+        d = self.link()
+        self.go(d.reapply())
+        self.assertEqual(d.sent, [])
+        self.assertEqual(d.status()["light"], {"effect": "system"})
+
+    def test_an_effect_is_sent_and_kept(self):
+        d = self.link()
+        self.go(d.set_light({"effect": "static", "color": "#ff0000"}))
+        self.assertEqual(d.sent, ["light static #FF0000"])
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh)["light"], {"effect": "static", "color": "#FF0000"})
+
+    def test_off(self):
+        d = self.link()
+        self.go(d.set_light({"effect": "off"}))
+        self.assertEqual(d.sent, ["light off #000000"])
+        self.assertEqual(d.status()["light"], {"effect": "off"})
+
+    def test_handed_back_it_gets_the_default_once(self):
+        d = self.link({"light": {"effect": "off"}})
+        self.go(d.set_light({"effect": "system"}))
+        self.go(d.set_light({"effect": "system"}))
+        self.assertEqual(d.sent, ["light static #00B8FF"])
+
+    def test_set_while_disconnected_is_sent_on_the_connect(self):
+        d = self.link()
+        d.connected = False
+        self.go(d.set_light({"effect": "rainbow", "color": "#00ff00"}))
+        self.assertEqual(d.sent, [])
+        d.connected = True
+        self.go(d.reapply())
+        self.assertEqual(d.sent, ["light rainbow #00FF00"])
+
+    def test_it_survives_a_restart(self):
+        self.go(self.link().set_light({"effect": "rainbow", "color": "#123456"}))
+        self.assertEqual(self.link().status()["light"], {"effect": "rainbow", "color": "#123456"})
+
+    def test_a_saved_light_it_can_t_run_is_the_system_s(self):
+        d = self.link({"light": {"effect": "spiral", "color": "#000000"}})
+        self.assertIsNone(d.light)
+
+    def test_refused_changes_nothing(self):
+        d = self.link({"light": {"effect": "off"}})
+        for req in ({"effect": "spiral"}, {"effect": "static", "color": "red"}, {}):
+            with self.assertRaises(daemon.light.LightError):
+                self.go(d.set_light(req))
+        self.assertEqual(d.status()["light"], {"effect": "off"})
+        self.assertEqual(d.sent, [])
+
+    def test_status_says_what_it_may_be(self):
+        st = self.link().status()
+        self.assertEqual(st["light_effects"],
+                         [{"name": "static", "label": "Static", "own_colors": False},
+                          {"name": "rainbow", "label": "Rainbow", "own_colors": True}])
+        self.assertEqual(st["light_default"], {"effect": "static", "color": "#00B8FF"})
+
+    def test_a_unit_runs_only_its_own_effects(self):
+        d = self.link()
+        d.unit = ""                              # not yet seen
+        self.assertEqual([e["name"] for e in d.status()["light_effects"]], ["static"])
+        with self.assertRaises(daemon.light.LightError):
+            self.go(d.set_light({"effect": "rainbow"}))
+
+    def test_a_saved_effect_another_unit_lacks_is_logged_not_sent(self):
+        d = self.link()
+        self.go(d.set_light({"effect": "rainbow", "color": "#00ff00"}))
+        d.sent.clear()
+        d.unit = ""
+        self.go(d.reapply())
+        self.assertEqual(d.sent, [])
+
+    def test_the_unit_is_kept_with_the_address(self):
+        self.link({"unit": "Chiller Mk2", "address": "AA"})._save_state()
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh)["unit"], "Chiller Mk2")
+
+    def test_the_unit_s_name_is_read_from_bluez(self):
+        out = mock.Mock(stdout="Device AA\n\tName: CoolingSystem LCT22002\n\tAlias: x\n")
+        with mock.patch.object(daemon.subprocess, "run", return_value=out):
+            self.assertEqual(daemon.DockLink._unit_name("AA"), "CoolingSystem LCT22002")
+        with mock.patch.object(daemon.subprocess, "run", side_effect=OSError):
+            self.assertEqual(daemon.DockLink._unit_name("AA"), "")
+
+    def test_dispatch(self):
+        d = self.link()
+        out = self.go(daemon.dispatch(d, {"op": "light", "effect": "static", "color": "#0000ff"}))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["light"], {"effect": "static", "color": "#0000FF"})
+        out = self.go(daemon.dispatch(d, {"op": "light", "effect": "spiral"}))
+        self.assertFalse(out["ok"])
+        self.assertIn("spiral", out["error"])
 
 
 class FillDock(StubDock):

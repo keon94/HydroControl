@@ -475,9 +475,12 @@ failure rather than claiming success.
 ## The LPP cooling dock
 
 If you have the **LPP** (Liquid Propulsion Package, sold by Eluktronics) external liquid
-cooler, HydroControl can drive its fan and pump. It is a Bluetooth LE device,
-not part of the laptop: `hydroc-server` holds its link on a thread of its own,
-and the UI shows a **Cooling dock** section once it's connected.
+cooler, HydroControl can drive its fan and pump, and its light. It is a
+Bluetooth LE device, not part of the laptop: `hydroc-server` holds its link on
+a thread of its own, and the UI shows a **Cooling dock** section once it's
+connected. The light is on the **Lighting** page: the system's (left as the
+dock sets it), off, or static, breathing, rainbow or breathing rainbow, and
+on the LCT22002 also spiral, rotating rainbow and fast colour wave.
 
 On a machine whose family has the dock in `config/`, the server looks for it,
 provided bleak is importable by root:

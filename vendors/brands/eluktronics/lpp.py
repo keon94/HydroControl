@@ -8,8 +8,11 @@ config/'s (the family's `dock:`); the frames are here:
     FE 1B 01 <speed>  00 00 00 EF     fan speed, 0-100 decimal
     FE 1C 01 3C <mode> 00 00 EF       pump mode
     FE 1C 00 3C <mode> 00 00 EF       pump off (the 01 is "on"; mode: medium's, as measured)
-    FE 1E 01 00 B8 FF 00 EF           init: the dock's light, R G B = 00 B8 FF, static
-    FE 33 00 00 00 00 00 EF           status poll / keepalive
+    FE 1E 01 <R> <G> <B> <effect> EF  the light: an effect in a colour (init: config/'s default)
+    FE 1E 00 00 00 00 00 EF           the light off
+    FE 33 01 <R> <G> <B> <effect> EF  the light's second layer: an effect over the first
+    FE 33 00 00 00 00 00 EF           the second layer off (LibreLPP's "status poll")
+    FE 32 00 00 00 00 00 EF           ask the flow meter (the keepalive)
     FE 19 01 04 50 00 00 EF           fill (priming) mode on
     FE 19 00 04 00 00 00 EF           fill mode off
 
@@ -28,11 +31,13 @@ established by LibreLPP (https://github.com/Sebastian-Alexis/LibreLPP, MIT,
 Copyright (c) 2024 sra). This module is an independent implementation
 against those facts rather than a copy of that code, but the knowledge is
 theirs and this project would not have had it otherwise. The fill routine,
-the 0x19 system command, the flow meter (0x31) and the pump frame's duty and
-voltage bytes are documented by watercooler-manager
-(https://github.com/tomups/watercooler-manager) and Uniwill Control Utility,
-both GPL-3.0, for the same pump (LCT21001): only those facts are used here,
-none of their code.
+the 0x19 system command, the flow meter (0x31, 0x32), the pump frame's duty
+and voltage bytes, the light's effects and off, and its second layer (0x33,
+which overrides the first on this dock, the LCT22002) are documented by
+watercooler-manager (https://github.com/tomups/watercooler-manager) and
+Uniwill Control Utility, both GPL-3.0: only those facts are used here, none of
+their code. LibreLPP's keepalive was FE 33 00 ...: on this dock that turns the
+second layer off, so the keepalive asks the flow meter instead.
 
 Pure: it builds frames and touches no transport. The BLE link is the
 engine's (hydroc.lpp.service).
@@ -43,7 +48,7 @@ from __future__ import annotations
 from typing import Mapping
 
 from vendors.compat import override
-from vendors.models import Cooling, DockStep
+from vendors.models import Cooling, DockLight, DockLightEffect, DockStep
 from vendors.protocols import DockAdapter
 
 FRAME_START = 0xFE
@@ -52,8 +57,8 @@ FRAME_LEN = 8
 
 CMD_FAN = 0x1B
 CMD_PUMP = 0x1C
-CMD_INIT_UNKNOWN = 0x1E
-CMD_STATUS = 0x33
+CMD_LIGHT = 0x1E
+CMD_LIGHT_LAYER = 0x33             # the light's second layer
 CMD_SYSTEM = 0x19
 CMD_FLOW = 0x31                     # what the dock sends on its own
 CMD_FLOW_QUERY = 0x32               # and in answer to this, the same shape
@@ -74,6 +79,9 @@ def frame(cmd: int, *payload: int) -> bytes:
 
 PUMP_ON, PUMP_OFF = 0x01, 0x00     # the pump frame's third byte
 PUMP_ARG = 0x3C                     # its fourth: the duty, 60 %; the modes all use it
+
+LIGHT_ON, LIGHT_OFF = 0x01, 0x00   # the light frame's third byte
+LIGHT_STATIC = 0x00                 # the first layer under an effect only the second has
 
 SYSTEM_FILL = 0x04                  # 0x19's mode byte: the fill routine
 FILL_ON_ARG = 0x50
@@ -99,6 +107,14 @@ def problems(data: Mapping, where: str) -> list[str]:
         out.append(f"{where}: pump_modes has no {INIT_PUMP!r}, which the init sequence sets")
     if FILL_PUMP not in names:
         out.append(f"{where}: pump_modes has no {FILL_PUMP!r}, which the fill routine runs at")
+    light = data.get("light", {})
+    effects = light.get("effects", [])
+    if (len({e["name"] for e in effects}) != len(effects)
+            or len({(e.get("code"), e.get("layer")) for e in effects}) != len(effects)):
+        out.append(f"{where}: light effects repeat a name, or a code and layer")
+    default = light.get("default", {}).get("effect")
+    if effects and default not in {e["name"] for e in effects if "code" in e}:
+        out.append(f"{where}: the light's default {default!r} isn't an effect with a code")
     return out
 
 
@@ -123,6 +139,12 @@ class Lpp(DockAdapter):
         self.default_fan, self.default_pump = INIT_FAN, INIT_PUMP     # what init sets
         self.pump_off = next((m["name"] for m in data["pump_modes"] if m.get("stops")), None)
         self.pump_caution = {m["name"]: m["caution"] for m in data["pump_modes"] if m.get("caution")}
+        light = data["light"]
+        self.light_effects = tuple(DockLightEffect(e["name"], e["label"], e.get("own_colors", False)) for e in light["effects"])
+        self._light_codes = {e["name"]: e["code"] for e in light["effects"] if "code" in e}
+        self._light_layers = {e["name"]: e["layer"] for e in light["effects"] if "layer" in e}
+        self._layered_units = tuple(u.casefold() for u in light.get("layered_units", ()))
+        self.default_light = DockLight(light["default"]["effect"], light["default"]["color"])
 
     @override
     def fan_frame(self, speed: int) -> bytes:
@@ -143,7 +165,8 @@ class Lpp(DockAdapter):
 
     @override
     def status_frame(self) -> bytes:
-        return frame(CMD_STATUS)
+        # Not LibreLPP's FE 33 00: that turns the light's second layer off.
+        return frame(CMD_FLOW_QUERY)
 
     @override
     def init_frames(self) -> tuple[bytes, ...]:
@@ -151,12 +174,43 @@ class Lpp(DockAdapter):
         the first pass is unreliable on a cold connection."""
         return (self.pump_frame(INIT_PUMP),
                 frame(CMD_FAN, 0x01, INIT_FAN),
-                frame(CMD_INIT_UNKNOWN, 0x01, 0x00, 0xB8, 0xFF),
-                self.status_frame())
+                self._light_base(self.default_light),
+                frame(CMD_LIGHT_LAYER))          # LibreLPP's, as it sent it
 
     @override
     def init_trailer(self) -> bytes:
         return INIT_TRAILER
+
+    def _layered(self, unit: str) -> bool:
+        """Whether the unit advertising as `unit` has the light's second layer."""
+        return any(u in unit.casefold() for u in self._layered_units)
+
+    @override
+    def light_effects_of(self, unit: str) -> tuple[DockLightEffect, ...]:
+        layered = self._layered(unit)
+        return tuple(e for e in self.light_effects if layered or e.name in self._light_codes)
+
+    @override
+    def light_frames(self, light: DockLight, unit: str) -> tuple[bytes, ...]:
+        """On a unit with the second layer: that layer off (it overrides the
+        first), the first, then the second again for an effect it has there.
+        On one without: the first alone."""
+        names = [e.name for e in self.light_effects_of(unit)]
+        if light.effect is not None and light.effect not in names:
+            raise ValueError(f"this dock ({unit or 'not yet seen'}) has no light effect "
+                             f"{light.effect!r} (want one of {', '.join(names)})")
+        base = self._light_base(light)
+        if not self._layered(unit):
+            return (base,)
+        layer = self._light_layers.get(light.effect)
+        over = () if layer is None else (frame(CMD_LIGHT_LAYER, LIGHT_ON, *light.rgb, layer),)
+        return (frame(CMD_LIGHT_LAYER), base, *over)
+
+    def _light_base(self, light: DockLight) -> bytes:
+        if light.effect is None:
+            return frame(CMD_LIGHT, LIGHT_OFF)
+        code = self._light_codes.get(light.effect, LIGHT_STATIC)
+        return frame(CMD_LIGHT, LIGHT_ON, *light.rgb, code)
 
     @override
     def pump_mode_of(self, code: int) -> str | None:
@@ -173,8 +227,15 @@ class Lpp(DockAdapter):
                 return "pump off"
             duty = "" if f[3] == PUMP_ARG else f" at {f[3]}%"
             return f"pump {self._names.get(f[4], f[4])}{duty}"
-        if f[1] == CMD_STATUS:
-            return "status"
+        if f[1] == CMD_FLOW_QUERY:
+            return "flow query"
+        if f[1] in (CMD_LIGHT, CMD_LIGHT_LAYER):
+            what = "light" if f[1] == CMD_LIGHT else "light layer"
+            if f[2] == LIGHT_OFF:
+                return f"{what} off"
+            codes = self._light_codes if f[1] == CMD_LIGHT else self._light_layers
+            effect = next((n for n, c in codes.items() if c == f[6]), f[6])
+            return f"{what} {effect} #{f[3]:02X}{f[4]:02X}{f[5]:02X}"
         if f[1] == CMD_SYSTEM and f[3] == SYSTEM_FILL:
             return "fill mode on" if f[2] else "fill mode off"
         return f.hex(" ")

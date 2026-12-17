@@ -356,6 +356,35 @@ class DockStep:
 
 
 @dataclass(frozen=True)
+class DockLightEffect:
+    """One effect a dock's light runs: its name, its label for people, and
+    whether it runs on its own colours (the colour given is ignored)."""
+    name: str
+    label: str
+    own_colors: bool = False
+
+
+@dataclass(frozen=True)
+class DockLight:
+    """A dock's light: `effect`, one of the dock's light effects, in `color`
+    ("#RRGGBB", upper case); off when `effect` is None. ValueError for a
+    colour that isn't one."""
+    effect: str | None
+    color: str = "#000000"
+
+    def __post_init__(self) -> None:
+        c = self.color
+        if not (isinstance(c, str) and len(c) == 7 and c[0] == "#"
+                and all(ch in "0123456789abcdefABCDEF" for ch in c[1:])):
+            raise ValueError(f"colour {c!r} isn't #RRGGBB")
+        object.__setattr__(self, "color", c.upper())
+
+    @property
+    def rgb(self) -> tuple[int, int, int]:
+        return tuple(int(self.color[i:i + 2], 16) for i in (1, 3, 5))
+
+
+@dataclass(frozen=True)
 class GpuMode:
     id: str                          # igpu, dgpu or dynamic
     label: str

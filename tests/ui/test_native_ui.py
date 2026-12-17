@@ -160,6 +160,17 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("${fillCard(l)}", self.src)
         self.assertIn("${flowTag(l)}", self.src)
 
+    def test_the_dock_s_light_is_on_the_lighting_page(self):
+        i = self.src.index("function dockLightCard")
+        body = self.src[i:self.src.index("\n}", i)]
+        self.assertIn("l.light_effects", body)
+        self.assertIn("['system','System']", body)
+        self.assertIn("['off','Off']", body)
+        self.assertIn("own_colors", body)
+        self.assertIn("picker('dock'", body)
+        self.assertIn("${dockLightCard(S.lpp)}", self.src)
+        self.assertIn("/api/lpp/light", self.src)
+
     def test_a_pump_step_with_a_caution_warns_as_the_curve_reaches_it(self):
         self.assertIn("pump_caution", self.src)
         self.assertIn('id="lppwarn-pump"', self.src)

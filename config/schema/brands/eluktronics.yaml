@@ -16,7 +16,7 @@ properties:
       vendors/brands/eluktronics/lpp.py builds its frames.
     type: object
     additionalProperties: false
-    required: [cooling, ble, pump_modes]
+    required: [cooling, ble, pump_modes, light]
     properties:
       cooling:
         description: >
@@ -103,6 +103,77 @@ properties:
                 stays usable: this only says what to know about it.
               type: string
               minLength: 1
+      light:
+        description: >
+          The dock's light: the effects it runs, each in a colour, and what
+          it's set to on connect. Off needs no entry.
+        type: object
+        additionalProperties: false
+        required: [effects, default]
+        properties:
+          layered_units:
+            description: >
+              The units whose light has a second layer, which overrides the
+              first: a unit is one when its advertised name holds one of
+              these. Others are sent the first layer alone.
+            type: array
+            uniqueItems: true
+            items:
+              description: Part of a unit's advertised name.
+              type: string
+              minLength: 1
+          default:
+            description: >
+              What the connect sequence sets the light to, and what it's
+              set back to when handed back to the system.
+            type: object
+            additionalProperties: false
+            required: [effect, color]
+            properties:
+              effect:
+                description: One of the effects with a code, by name.
+                $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+              color:
+                description: Its colour, "#RRGGBB".
+                type: string
+                pattern: "^#[0-9A-Fa-f]{6}$"
+          effects:
+            description: The effects, in the order they're offered.
+            type: array
+            minItems: 1
+            items:
+              description: >
+                One effect. One with a layer but no code runs only on a unit
+                with the second layer, over a static first layer.
+              type: object
+              additionalProperties: false
+              required: [name, label]
+              anyOf: [{ required: [code] }, { required: [layer] }]
+              properties:
+                name:
+                  description: >
+                    What the engine and the interfaces call it. Not "system"
+                    or "off": those are the light left alone, and off.
+                  allOf:
+                    - $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+                    - not: { enum: [system, "off"] }
+                code:
+                  description: The byte the light frame carries for it.
+                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                layer:
+                  description: >
+                    The byte the light's second layer carries for it, on a
+                    unit that has one; left out, that layer is off for it.
+                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                label:
+                  description: Its name for people.
+                  type: string
+                  minLength: 1
+                own_colors:
+                  description: >
+                    It runs on its own colours: the colour the frame carries
+                    is ignored, so none is asked for. False when left out.
+                  type: boolean
 
 $defs:
   uuid:

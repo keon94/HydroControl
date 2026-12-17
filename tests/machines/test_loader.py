@@ -851,7 +851,9 @@ class DockConfig(Fixture):
             "ble": {"name": "CoolingSystem",
                     "tx": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
                     "rx": "6e400003-b5a3-f393-e0a9-e50e24dcca9e"},
-            "pump_modes": [{"name": "low", "code": 2}, {"name": "medium", "code": 3}]}
+            "pump_modes": [{"name": "low", "code": 2}, {"name": "medium", "code": 3}],
+            "light": {"default": {"effect": "static", "color": "#00B8FF"},
+                      "effects": [{"name": "static", "code": 0, "label": "Static"}]}}
     REL = "brands/eluktronics/rocket.yaml"
 
     def doc(self, dock):
@@ -878,6 +880,19 @@ class DockConfig(Fixture):
         dock = copy.deepcopy(self.DOCK)
         dock["pump_modes"] = [{"name": "low", "code": 2}]
         self.rejected(self.doc(dock), says="no 'medium'", rel=self.REL)
+
+    def test_a_light_effect_can_t_be_called_system_or_off(self):
+        for name in ("system", "off"):
+            dock = copy.deepcopy(self.DOCK)
+            dock["light"]["effects"].append({"name": name, "code": 9, "label": "X"})
+            self.rejected(self.doc(dock), says="dock", rel=self.REL)
+
+    def test_a_light_effect_needs_a_code_or_a_layer(self):
+        dock = copy.deepcopy(self.DOCK)
+        dock["light"]["effects"].append({"name": "spiral", "label": "Spiral"})
+        self.rejected(self.doc(dock), says="dock", rel=self.REL)
+        dock["light"]["effects"][-1]["layer"] = 4
+        self.load(self.doc(dock), rel=self.REL)
 
     def test_a_brand_with_no_dock_code(self):
         """Acme's schema doesn't define a dock, so this is the schema's
