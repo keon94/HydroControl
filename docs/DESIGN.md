@@ -561,17 +561,20 @@ name. The engine's own `EC` object writes nothing. See
    no driver path, and only through the machine's class.
 3. **The profile file is intent; the hardware is state.** Keep them separate and
    surface drift rather than hiding it.
-   - CPU power, GPU power and the fan curves are each the system's until the
-     user switches them off (`hardware.GROUPS`): `cpu_power_system`,
-     `gpu_power_system`, `fan_curve_system`.
+   - CPU power, GPU power, the fan curves and the CPU's frequency range are
+     each the system's until the user takes them over (`hardware.GROUPS`):
+     `cpu_power_system`, `gpu_power_system`, `fan_curve_system`,
+     `cpu_freq_system`. The UI's switch for each reads the other way round:
+     on overrides the system.
    - While a group's switch is on, nothing in it is written or reported as
      drift, so other software can drive it.
    - It's released back to the firmware once, by the request that switches it
      on, and never by a boot, a resume or Re-apply.
    - The user's values sit on top of whichever mode is in force, and are
      written again after every mode change.
-   - A preset (`hydroc/performance/presets.py`) is a mode plus CPU and GPU
-     power, each its own or the system's. The built-in presets are the
+   - A preset (`hydroc/performance/presets.py`) is a mode plus CPU power,
+     GPU power and the CPU's frequency range (`presets.SETTINGS`), each its
+     own or the system's. The built-in presets are the
      machine's modes, and they leave both to the system. The user's presets
      live in the profile under `presets`.
    - Each mode is a category: its built-in preset, which can't be changed,
@@ -581,7 +584,7 @@ name. The engine's own `EC` object writes nothing. See
      mode stands for, what the profile button puts in force when it reaches
      that mode. Applying a preset also makes it its mode's active one; the
      one last applied is under `preset`.
-   - A user's preset has its CPU and GPU power once per cooling: air, and
+   - A user's preset has those settings once per cooling: air, and
      each kind a peripheral brings (the dock's cooling, from config). A
      preset is its mode, its id and the cooling in force. A preset's
      settings are stored under `cooling: {air: {...}, water: {...}}`; one

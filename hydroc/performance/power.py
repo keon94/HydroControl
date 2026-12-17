@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """What the UI is told about the settings that sit on top of a mode: CPU
-and GPU power, and the fan curves. Each is the system's until the user takes
+and GPU power, the CPU's frequency range, and the fan curves. Each is the system's until the user takes
 it (hydroc.core.hardware.GROUPS); the shapes and limits are the machine's.
 """
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from hydroc.core.hardware import GROUPS, is_system
+from hydroc.core.hardware import GROUP, GROUPS, is_system
 from hydroc.lpp.events import AIR
 from hydroc.performance import fanprofiles, fans
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
@@ -39,14 +39,14 @@ def _spec(m: MachineProtocol | None, cap: str, read):
 
 def fan_spec(m: MachineProtocol | None):
     """(the machine's fan curve limits, None), or (None, why it has none)."""
-    return _spec(m, GROUPS[2].capability, lambda: m.fan_curves())
+    return _spec(m, "fan_curve", lambda: m.fan_curves())
 
 
 def fan_intent(spec, profile: dict) -> dict | None:
     """The curves `profile` holds in force, {fan: points}, or None while
     the fans are the system's. The intent, not a read: reading the curves
     back takes the machine seconds."""
-    if is_system(GROUPS[2], profile):
+    if is_system(GROUP["fan_curve"], profile):
         return None
     return {f: profile.get(f"fan_curve_{f}") or [] for f in spec.fans}
 
@@ -55,8 +55,9 @@ def status(m: MachineProtocol | None, profile: dict) -> dict:
     """GET /api/power: each group's limits, the profile's switch, and why a
     machine lacks one."""
     out = {}
-    for g, read in ((GROUPS[0], lambda: m.cpu_power()),
-                    (GROUPS[1], lambda: m.gpu_power())):
+    for g, read in ((GROUP["cpu_power"], lambda: m.cpu_power()),
+                    (GROUP["gpu_power"], lambda: m.gpu_power()),
+                    (GROUP["cpu_freq"], lambda: m.cpu_freq())):
         spec, why = _spec(m, g.capability, read)
         out[g.capability] = {"supported": spec is not None, "why": why,
                              "system": is_system(g, profile),
@@ -74,7 +75,7 @@ def fan_status(m: MachineProtocol | None, profile: dict, state: dict, *,
     `cooling`, the cooling in force.
     `busy`: the curves are being read or written (FanState.phase), so
     which profile is in force isn't known yet."""
-    g = GROUPS[2]
+    g = GROUP["fan_curve"]
     spec, why = fan_spec(m)
     out = {"supported": spec is not None, "why": why, "system": is_system(g, profile),
            "busy": busy,

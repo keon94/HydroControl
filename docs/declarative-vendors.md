@@ -669,7 +669,13 @@ resolves in this order:
    the only code that knows the driver's sysfs names) provides it, if the
    driver exposes it. The driver creates a sysfs file only for the
    features its flags claim, so the files say what it has.
-3. Otherwise the machine doesn't have it.
+3. Otherwise the kernel may offer it, the same on any machine: a
+   `KernelAdapter` in `VariantData.kernel` (`vendors/loader.kernel_adapters`).
+   `vendors/generic/cpufreq.py` offers `cpu_freq`, the CPU's frequency
+   range, through cpufreq's `scaling_min_freq` and `scaling_max_freq` on
+   every policy. The kernel holds them within each core's own range and
+   puts them back at boot.
+4. Otherwise the machine doesn't have it.
 
 The uniwill adapter offers `toggles` (the platform attributes), `charge_modes`
 (`charge_types`), `charge_limit` (`charge_control_end_threshold`) and
@@ -677,7 +683,8 @@ The uniwill adapter offers `toggles` (the platform attributes), `charge_modes`
 to the EC, so the driver's cache and resume restore stay right. Its answers
 are live: binding the driver later makes them appear without a restart.
 
-`machine.source(capability)` says which: `"config"`, `"driver"`, or None.
+`machine.source(capability)` says which: `"config"`, `"driver"`,
+`"kernel"`, or None.
 When the chassis declares a driver and it isn't bound, the capabilities it
 could provide report `machine.unavailable(capability)`, "needs the
 uniwill-laptop driver, which isn't bound", rather than vanishing.

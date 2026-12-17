@@ -9,9 +9,10 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Preset:
-    """One of the machine's modes, with the CPU and GPU power on top.
-    `cpu_power_w` and `gpu_ctgp_offset` are None where the preset leaves
-    them to the system. Built-in presets are the modes alone.
+    """One of the machine's modes, with the CPU and GPU power and the CPU's
+    frequency range on top. `cpu_power_w`, `gpu_ctgp_offset` and
+    `cpu_freq_mhz` are None where the preset leaves them to the system.
+    Built-in presets are the modes alone.
 
     A preset has settings for each cooling the machine can be in (air, and
     a dock's), and this is one of them: (base, id, cooling) is unique."""
@@ -21,6 +22,7 @@ class Preset:
     base: str                                       # a mode id
     cpu_power_w: Mapping[str, int] | None = None    # limit id -> watts
     gpu_ctgp_offset: int | None = None
+    cpu_freq_mhz: Mapping[str, int] | None = None   # {"min": MHz, "max": MHz}
     builtin: bool = False
     icon: str = ""                                  # the mode's, for a built-in
     cooling: str = "air"                            # which of its settings these are

@@ -28,14 +28,16 @@ DEFAULT_PROFILE = {
     # it its own power limits, fan curve and LED colour. None leaves it be.
     # `Hardware.apply` drops the custom keys when a native mode is set.
     "native_mode": None,
-    # CPU power, GPU power and the fan curves, each the system's (True)
-    # until the user takes it, on a machine that offers it. While True
-    # nothing of it is written, so other software can drive it. The user's
-    # values sit beside it (cpu_power_w, gpu_ctgp_offset, fan_curve_cpu and
-    # fan_curve_gpu), kept for the next time the switch goes off.
+    # CPU power, GPU power, the fan curves and the CPU's frequency range,
+    # each the system's (True) until the user takes it, on a machine that
+    # offers it. While True nothing of it is written, so other software can
+    # drive it. The user's values sit beside it (cpu_power_w,
+    # gpu_ctgp_offset, fan_curve_cpu and fan_curve_gpu, cpu_freq_mhz), kept
+    # for the next time the switch goes off.
     "cpu_power_system": True,
     "gpu_power_system": True,
     "fan_curve_system": True,
+    "cpu_freq_system": True,
     # The machine's settings -- charge mode (a `charge_modes` id), charge
     # limit (percent), and its toggles by id -- are absent until the user
     # sets one: what a machine has is its own, and an absent key leaves the

@@ -215,8 +215,7 @@ def apply_preset(pid: str, cooling: str | None = None) -> dict:
     if p is None:
         return {"ok": False, "error": f"unknown preset {pid!r}"}
     settings = {**power.carried(profile), **presets.settings_for(m, p)}
-    for switch, key in (("cpu_power_system", "cpu_power_w"),
-                        ("gpu_power_system", "gpu_ctgp_offset")):
+    for key, switch in presets.SETTINGS.items():
         if settings.get(switch):
             settings.pop(key, None)        # the system's: none of ours with it
     if profile.get("fan_boost") is not None:
@@ -271,15 +270,15 @@ def edit_presets(op: str, payload: dict) -> tuple[dict, int]:
                 raise presets.PresetError(f"variants: expected some of {kinds}")
             if "base" in payload:
                 base = payload.get("base")
-                cpu, gpu = payload.get("cpu_power_w"), payload.get("gpu_ctgp_offset")
+                given = {k: payload.get(k) for k in presets.SETTINGS}
             else:
                 now = presets.current(m, profile, _hw.read_state())
-                base, cpu, gpu = now.base, now.cpu_power_w, now.gpu_ctgp_offset
+                base, given = now.base, {k: getattr(now, k) for k in presets.SETTINGS}
                 if pid is not None and cooling is None:
                     cooling = cooling_now()
             profile, p = presets.save(m, profile, payload.get("name"), base,
-                                      cpu, gpu, pid=pid, cooling=cooling,
-                                      coolings=kinds, variants=variants)
+                                      pid=pid, cooling=cooling, coolings=kinds,
+                                      variants=variants, **given)
             if "base" not in payload:              # it is what's in force
                 profile[presets.LAST_KEY] = p.id
                 profile = presets.activate(profile, p)
@@ -1046,8 +1045,8 @@ class Handler(BaseHTTPRequestHandler):
                                        "name": k.name} for k in coolings()]},
                 # What's in force, as a preset: the base a "Save as preset"
                 # starts from, and what Custom shows.
-                "current": {"base": now.base, "cpu_power_w": now.cpu_power_w,
-                            "gpu_ctgp_offset": now.gpu_ctgp_offset},
+                "current": {"base": now.base,
+                            **{k: getattr(now, k) for k in presets.SETTINGS}},
                 # The machine's own modes, listed beside ours because they
                 # are a different kind of thing: these hand control to the
                 # EC, the presets above keep it here.

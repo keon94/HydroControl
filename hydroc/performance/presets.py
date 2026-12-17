@@ -3,13 +3,14 @@
 hydroc.performance.presets — what the app offers as one click.
 
 Every preset is one of the machine's own modes (hydroc.performance.modes)
-with the CPU and GPU power on top of it:
+with the CPU and GPU power, and the CPU's frequency range, on top of it:
 
-  * the built-in presets are the modes themselves, with both left to the
-    system: exactly what the machine does on its own, and nothing written
-    but the mode;
-  * the user's own start from one of those modes and set the CPU limits,
-    the GPU's offset, or both. Either can stay the system's.
+  * the built-in presets are the modes themselves, with all of those left
+    to the system: exactly what the machine does on its own, and nothing
+    written but the mode;
+  * the user's own start from one of those modes and set any of the CPU
+    limits, the GPU's offset and the CPU's frequency range. Each can stay
+    the system's.
 
 Each mode is a category: its built-in preset, which can't be changed, and
 the user's made from it. One preset per category is active, the built-in
@@ -24,6 +25,8 @@ are in force follows the cooling. A built-in's are the system's in every
 cooling. The user's are stored under "cooling", by cooling id; one with
 none for a cooling uses its air settings, and one saved before there were
 any (flat "cpu_power_w" / "gpu_ctgp_offset") uses those for all.
+A cooling's settings are the SETTINGS keys, each left out while it's the
+system's.
 
 A preset can also be named for mains and for battery (hydroc.battery
 .events): when the machine changes to that power source, the preset is put
@@ -37,7 +40,7 @@ The user's presets live in the profile under "presets", the one last
 applied under "preset", and each category's active one under
 "preset_active", by mode, and those for mains and battery under
 "preset_on_power", by power source. Which preset is in force is worked out from the
-mode the hardware reports and the CPU and GPU the profile holds (the CPU's
+mode the hardware reports and the settings the profile holds (the CPU's
 limits can't be read back), never from the remembered name alone: a mode
 changed with the button, or a slider moved, is a preset no longer.
 """
@@ -60,6 +63,10 @@ ON_POWER_KEY = "preset_on_power"  # profile: {"ac"/"battery": the preset to appl
 SOURCES = (AC, BATTERY)
 NAME_MAX = 40
 USER_PREFIX = "user-"
+# A cooling's settings, as stored and as the profile holds them in force,
+# each with the switch that hands it to the system.
+SETTINGS = {"cpu_power_w": "cpu_power_system", "gpu_ctgp_offset": "gpu_power_system",
+            "cpu_freq_mhz": "cpu_freq_system"}
 
 
 class PresetError(ValueError):
@@ -78,6 +85,12 @@ def _gpu_spec(m):
     if m is None or not m.supports("gpu_power"):
         return None
     return m.gpu_power()
+
+
+def _freq_spec(m):
+    if m is None or not m.supports("cpu_freq"):
+        return None
+    return m.cpu_freq()
 
 
 def _mode_names(m) -> dict[str, str]:
@@ -126,6 +139,36 @@ def check_gpu(m, raw) -> int | None:
     return w
 
 
+def check_freq(m, raw) -> dict[str, int] | None:
+    """`raw` as {"min": MHz, "max": MHz} the CPU takes, or None for the
+    system's. PresetError otherwise."""
+    if raw is None:
+        return None
+    spec = _freq_spec(m)
+    if spec is None:
+        raise PresetError("this machine doesn't set the CPU's frequencies")
+    if not isinstance(raw, dict) or set(raw) != {"min", "max"}:
+        raise PresetError('CPU frequencies: expected {"min": MHz, "max": MHz}')
+    try:
+        lo, hi = int(raw["min"]), int(raw["max"])
+    except (TypeError, ValueError):
+        raise PresetError("CPU frequencies: not a number of MHz") from None
+    if not spec.min_mhz <= lo <= hi <= spec.max_mhz:
+        raise PresetError(f"CPU frequencies: {lo}-{hi} MHz isn't a range within "
+                          f"{spec.min_mhz}-{spec.max_mhz} MHz")
+    return {"min": lo, "max": hi}
+
+
+# What checks each of SETTINGS.
+_CHECKS = {"cpu_power_w": check_cpu, "gpu_ctgp_offset": check_gpu,
+           "cpu_freq_mhz": check_freq}
+
+
+def _checked(m, raw: Mapping) -> dict:
+    """Each of SETTINGS in `raw`, checked; None where it's the system's."""
+    return {k: check(m, raw.get(k)) for k, check in _CHECKS.items()}
+
+
 # -- the presets ------------------------------------------------------------
 
 def builtin(m, cooling: str = AIR.id) -> list[Preset]:
@@ -161,13 +204,11 @@ def _from_profile(m, raw, cooling: str = AIR.id) -> Preset | None:
         return None
     try:
         for b in [raw, *(v for v in _blocks(raw).values() if isinstance(v, dict))]:
-            check_cpu(m, b.get("cpu_power_w"))
-            check_gpu(m, b.get("gpu_ctgp_offset"))
+            _checked(m, b)
     except PresetError:
         return None
-    b = _block(raw, cooling)
     return Preset(raw["id"], str(raw.get("label") or raw["id"]), "", raw["base"],
-                  check_cpu(m, b.get("cpu_power_w")), check_gpu(m, b.get("gpu_ctgp_offset")),
+                  **_checked(m, _block(raw, cooling)),
                   icon=_mode_icons(m).get(raw["base"], ""), cooling=cooling)
 
 
@@ -226,38 +267,36 @@ def settings_for(m, p: Preset) -> dict:
     """The profile keys that put `p` in force. A group the machine lacks
     isn't mentioned; one the preset leaves to the system is switched to it."""
     out: dict = {"native_mode": p.base}
-    if _cpu_spec(m) is not None:
-        out["cpu_power_system"] = p.cpu_power_w is None
-        if p.cpu_power_w is not None:
-            out["cpu_power_w"] = dict(p.cpu_power_w)
-    if _gpu_spec(m) is not None:
-        out["gpu_power_system"] = p.gpu_ctgp_offset is None
-        if p.gpu_ctgp_offset is not None:
-            out["gpu_ctgp_offset"] = p.gpu_ctgp_offset
+    specs = {"cpu_power_w": _cpu_spec(m), "gpu_ctgp_offset": _gpu_spec(m),
+             "cpu_freq_mhz": _freq_spec(m)}
+    for key, switch in SETTINGS.items():
+        if specs[key] is None:
+            continue
+        v = getattr(p, key)
+        out[switch] = v is None
+        if v is not None:
+            out[key] = dict(v) if isinstance(v, Mapping) else v
     return out
 
 
 def current(m, profile: dict, state: dict, cooling: str = AIR.id) -> Preset:
     """What's in force, as a preset: the mode the hardware reports (the
-    profile's if it can't), and the CPU and GPU the profile holds."""
-    cpu = gpu = None
-    if _cpu_spec(m) is not None and profile.get("cpu_power_system") is False:
-        try:
-            cpu = check_cpu(m, profile.get("cpu_power_w"))
-        except PresetError:
-            cpu = None
-    if _gpu_spec(m) is not None and profile.get("gpu_power_system") is False:
-        try:
-            gpu = check_gpu(m, profile.get("gpu_ctgp_offset"))
-        except PresetError:
-            gpu = None
+    profile's if it can't), and the settings the profile holds that aren't
+    the system's. One the machine doesn't take counts as the system's."""
+    held = {}
+    for key, switch in SETTINGS.items():
+        held[key] = None
+        if profile.get(switch) is False:
+            try:
+                held[key] = _CHECKS[key](m, profile.get(key))
+            except PresetError:
+                pass
     base = state.get("native_mode") or profile.get("native_mode")
-    return Preset(CUSTOM, "Custom", "", base, cpu, gpu, cooling=cooling)
+    return Preset(CUSTOM, "Custom", "", base, **held, cooling=cooling)
 
 
 def _same(a: Preset, b: Preset) -> bool:
-    return (a.base, a.cpu_power_w, a.gpu_ctgp_offset) == \
-        (b.base, b.cpu_power_w, b.gpu_ctgp_offset)
+    return a.base == b.base and all(getattr(a, k) == getattr(b, k) for k in SETTINGS)
 
 
 def match(m, profile: dict, state: dict, cooling: str = AIR.id) -> str:
@@ -325,6 +364,10 @@ def summary(m, p: Preset) -> str:
         parts.append("CPU: system" if p.cpu_power_w is None else
                      "CPU " + " / ".join(f"{p.cpu_power_w[lim.id]}"
                                          for lim in spec.limits) + " W")
+    if _freq_spec(m) is not None:
+        f = p.cpu_freq_mhz
+        parts.append("CPU clock: system" if f is None else
+                     f"CPU clock {f['min'] / 1000:.1f}-{f['max'] / 1000:.1f} GHz")
     if _gpu_spec(m) is not None:
         parts.append("GPU: system" if p.gpu_ctgp_offset is None
                      else f"GPU +{p.gpu_ctgp_offset} W")
@@ -344,9 +387,8 @@ def describe(m, profile: dict, cooling: str = AIR.id,
     return [{"id": p.id, "name": p.name, "label": p.label, "icon": p.icon,
              "desc": summary(m, p), "active": act.get(p.base) == p.id,
              "builtin": p.builtin, "base": p.base, "base_name": names.get(p.base),
-             "cpu_power_w": p.cpu_power_w, "gpu_ctgp_offset": p.gpu_ctgp_offset,
-             "cooling": {c: {"cpu_power_w": q.cpu_power_w,
-                             "gpu_ctgp_offset": q.gpu_ctgp_offset,
+             **{k: getattr(p, k) for k in SETTINGS},
+             "cooling": {c: {**{k: getattr(q, k) for k in SETTINGS},
                              "desc": summary(m, q)}
                          for c in coolings if (q := by[c].get(p.id)) is not None}}
             for p in available(m, profile, cooling)]
@@ -380,27 +422,20 @@ def _new_id(profile: dict, name: str) -> str:
 def _check_block(m, raw) -> dict:
     """One cooling's settings, as stored: only what isn't the system's."""
     if not isinstance(raw, Mapping):
-        raise PresetError("expected {cpu_power_w, gpu_ctgp_offset} for a cooling")
-    cpu = check_cpu(m, raw.get("cpu_power_w"))
-    gpu = check_gpu(m, raw.get("gpu_ctgp_offset"))
-    out: dict = {}
-    if cpu is not None:
-        out["cpu_power_w"] = cpu
-    if gpu is not None:
-        out["gpu_ctgp_offset"] = gpu
-    return out
+        raise PresetError(f"expected {{{', '.join(SETTINGS)}}} for a cooling")
+    return {k: v for k, v in _checked(m, raw).items() if v is not None}
 
 
 def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
-         pid: str | None = None, *, cooling: str | None = None,
+         pid: str | None = None, *, cpu_freq_mhz=None, cooling: str | None = None,
          coolings: list[str] | None = None,
          variants: Mapping[str, Mapping] | None = None) -> tuple[dict, Preset]:
     """Add a preset to `profile` (a copy is returned), or replace the
     user's preset `pid`. PresetError if it can't be.
 
-    Which coolings the settings are for: `variants`, {cooling: {cpu_power_w,
-    gpu_ctgp_offset}}, each its own; else `cpu_power_w` and
-    `gpu_ctgp_offset` for `cooling`; else for all of `coolings`. A cooling
+    Which coolings the settings are for: `variants`, {cooling: {the
+    SETTINGS keys}}, each its own; else `cpu_power_w`, `gpu_ctgp_offset`
+    and `cpu_freq_mhz` for `cooling`; else for all of `coolings`. A cooling
     of `coolings` not given keeps what it had, or, for a new preset, takes
     the air settings given (else the first)."""
     name = _name(name)
@@ -408,7 +443,8 @@ def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
     if base not in _mode_names(m):
         raise PresetError(f"{base!r} isn't one of this machine's modes")
     if variants is None:
-        block = {"cpu_power_w": cpu_power_w, "gpu_ctgp_offset": gpu_ctgp_offset}
+        block = {"cpu_power_w": cpu_power_w, "gpu_ctgp_offset": gpu_ctgp_offset,
+                 "cpu_freq_mhz": cpu_freq_mhz}
         variants = {c: block for c in ([cooling] if cooling else coolings)}
     if not variants:
         raise PresetError("no settings to save")

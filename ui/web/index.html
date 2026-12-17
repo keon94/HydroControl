@@ -1856,13 +1856,15 @@ function plSlider(key,label,max,armed,step){
 function hasCap(c){return !!((S.status.machine||{}).capabilities||{})[c];}
 // CPU and GPU power: each the system's until switched off here. While it is,
 // nothing of it is written, so other software can set it.
-function systemSwitch(id,on,label){
+// On: the values below override the system's. Off: the system's, and
+// nothing is written.
+function overrideSwitch(id,on,label){
   return `<div class="row" style="margin-top:var(--space-2)">
     <button class="sw" id="${id}" aria-pressed="${on}"><i></i></button>
     <div style="flex:1;line-height:1.25"><div style="font-size:13px">${label}</div>
       <div class="lbl" style="font-size:11px">${on
-        ?'Left to the firmware, or to other software. Nothing is written here.'
-        :'Set here, on top of the mode. Switch back to hand it to the system.'}</div></div></div>`;
+        ?'Set here, on top of the mode. Switch off to hand it back to the system.'
+        :'Left to the system, or to other software. Nothing is written here.'}</div></div></div>`;
 }
 // The preset loaded into the window: one picked that isn't running. The
 // CPU and GPU cards show its settings, and a change there goes to a draft
@@ -1891,16 +1893,44 @@ function viewSettings(p){
   if(d&&d.id===p.id&&d.cooling===c)return d;
   const s=(p.cooling||{})[c]||p;
   return {id:p.id,cooling:c,cpu_system:s.cpu_power_w==null,cpu_power_w:s.cpu_power_w||{},
-    gpu_system:s.gpu_ctgp_offset==null,gpu_ctgp_offset:s.gpu_ctgp_offset??0};
+    gpu_system:s.gpu_ctgp_offset==null,gpu_ctgp_offset:s.gpu_ctgp_offset??0,
+    freq_system:s.cpu_freq_mhz==null,cpu_freq_mhz:s.cpu_freq_mhz||null};
 }
-function cpuPowerCard(){
-  const g=(S.power||{}).cpu_power;if(!g||!g.supported)return '';
-  const v=viewed(),vs=v&&viewSettings(v);
+// The CPU: its frequency range and its power limits, each a section with
+// its own override, either one shown only where the machine has it.
+function cpuCard(){
+  const p=S.power||{},f=p.cpu_freq,w=p.cpu_power;
+  const hasF=f&&f.supported,hasW=w&&w.supported;if(!hasF&&!hasW)return '';
+  const v=viewed();
+  return `<div class="card" style="margin-top:var(--space-4)">
+    <div class="row"><div class="kick">CPU</div>${v?`<span class="kv">${esc(viewLabel(v))}</span>`:''}</div>
+    ${hasF?cpuFreqSection(f,v):''}${hasW?cpuPowerSection(w,v):''}</div>`;
+}
+const ghz=mhz=>(mhz/1000).toFixed(2)+' GHz';
+function cpuFreqSection(g,v){
+  const vs=v&&viewSettings(v),spec=g.spec,sys=v?vs.freq_system:g.system;
+  const want=(v?vs.cpu_freq_mhz:S.profile.cpu_freq_mhz)||{min:spec.min_mhz,max:spec.max_mhz};
+  const now=v||sys?null:S.state.cpu_freq_mhz;
+  const row=(id,label,desc)=>`<div style="margin-top:var(--space-3)">
+    <div class="row"><span class="lbl">${label}</span><span class="kv"><span id="cpufreq-${id}">${ghz(want[id])}</span>${
+      now&&now[id]!==want[id]?`<span class="lbl" style="margin-left:6px">in force ${ghz(now[id])}</span>`:''}</span></div>
+    <input type="range" data-freq="${id}" min="${spec.min_mhz}" max="${spec.max_mhz}" step="1"
+      value="${want[id]}" ${sys?'disabled':''}>
+    <div class="lbl">${desc}</div></div>`;
+  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-3)">Frequencies</div>
+    ${overrideSwitch('cpufreqsys',!sys,'Override')}
+    <div style="${sys?'opacity:.5':''}">
+      ${row('max','Highest','The fastest any core may run. Lower runs cooler and quieter, and slower under load.')}
+      ${row('min','Lowest','The slowest any core drops to when idle.')}
+      <div class="lbl" style="margin-top:var(--space-2)">The CPU can run ${ghz(spec.min_mhz)} to ${ghz(spec.max_mhz)}.
+        Every boot starts at the whole range; it's set again from here.</div></div>`;
+}
+function cpuPowerSection(g,v){
+  const vs=v&&viewSettings(v);
   const spec=g.spec,sys=v?vs.cpu_system:g.system;
   const want=v?vs.cpu_power_w:(S.profile.cpu_power_w||{}),now=v?null:S.state.cpu_power_w;
-  return `<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div class="kick">CPU power</div>${v?`<span class="kv">${esc(viewLabel(v))}</span>`:''}</div>
-    ${systemSwitch('cpusys',sys,'Use the system setting')}
+  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-4)">Power</div>
+    ${overrideSwitch('cpusys',!sys,'Override')}
     ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
     <div style="${sys?'opacity:.5':''}">${spec.limits.map(l=>{
       const v=want[l.id]??l.max_w, held=now&&now[l.id];
@@ -1912,7 +1942,7 @@ function cpuPowerCard(){
           value="${v}" ${sys?'disabled':''}>
         ${l.description?`<div class="lbl">${esc(l.description)}</div>`:''}</div>`;}).join('')}
     ${spec.readable?'':'<div class="lbl">The CPU can\'t report these back, so they\'re set again at every apply and after every mode change.</div>'}
-    </div></div>`;
+    </div>`;
 }
 function gpuPowerCard(){
   const g=(S.power||{}).gpu_power;if(!g||!g.supported)return '';
@@ -1923,7 +1953,7 @@ function gpuPowerCard(){
     <div class="row"><div class="kick">GPU power</div>
       <span class="kv">${pv?esc(viewLabel(pv))
         :sys||now===null||now===undefined?'firmware':'+'+now+' W'}</span></div>
-    ${systemSwitch('gpusys',sys,'Use the system setting')}
+    ${overrideSwitch('gpusys',!sys,'Override')}
     <div style="${sys?'opacity:.5':''}">
       <div class="row" style="margin-top:var(--space-3)"><span class="lbl">Offset${spec.base_w
         ?` on ${spec.base_w} W`:''}</span><span class="kv">+<span id="gpuw">${v}</span> W</span></div>
@@ -1965,7 +1995,7 @@ function vPerf(){
   const last=S.presets.find(p=>p.id===S.profile.preset&&!p.builtin&&p.base===cur.base);
   if(!S.presets.length&&!hasCap('custom_profile'))return `<div class="card"><div class="kick">Presets</div>
     <div class="lbl">This machine has no performance modes to pick from.</div></div>
-    ${cpuPowerCard()}${gpuPowerCard()}`;
+    ${cpuCard()}${gpuPowerCard()}`;
   return `<div class="card">
     <div class="row"><div class="kick">Presets</div>
       <span class="kv">${custom?(cur.base?'Custom, based on '+esc(baseName):'Custom'):esc(pre.name||act)}${
@@ -1997,7 +2027,7 @@ function vPerf(){
          to the machine.`
       : other ? `Click a preset to see its settings on ${esc(coolName(cv))}.`
       : custom
-      ? 'Your own CPU and GPU power on '+esc(baseName||'the machine\'s mode')
+      ? 'Your own CPU and GPU settings on '+esc(baseName||'the machine\'s mode')
         +'. Save it as a preset to come back to it.'
       : esc(pre.desc||'')}</div>
     <div class="row" style="margin-top:var(--space-3);gap:8px;justify-content:flex-start;flex-wrap:wrap">
@@ -2017,14 +2047,14 @@ function vPerf(){
     <div class="lbl" style="margin-top:var(--space-2)">${b.listening
       ? 'The performance button beside the power key steps through the modes, applying each one\'s active preset.'
       : `The performance button beside the power key isn't in use: ${esc(b.error||'not listening')}.`}</div>
-    <div class="lbl" style="margin-top:var(--space-2)">A default leaves CPU and GPU power to the
-      system. The fans and the cooling dock are set on their own pages and no preset changes them.</div>
+    <div class="lbl" style="margin-top:var(--space-2)">A default leaves the CPU's frequencies and
+      power, and the GPU's power, to the system. The fans and the cooling dock are set on their own pages and no preset changes them.</div>
     ${multi?`<div class="lbl" style="margin-top:var(--space-2)">Each preset has settings for
       ${S.coolings.map(c=>esc(c.name)).join(' and ')}. The ones in force follow the dock: connecting
       or disconnecting it puts the running preset's other settings in force.</div>`:''}
     <div class="lbl" id="presetmsg"></div>
   </div>
-  ${cpuPowerCard()}${gpuPowerCard()}
+  ${cpuCard()}${gpuPowerCard()}
   ${hasCap('custom_profile')?`<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div><div class="card-title" style="font-size:14px">Custom profile mode</div>
       <div class="lbl">Required before any power-limit write takes effect.
@@ -2931,6 +2961,23 @@ function bind(){
       document.querySelectorAll('[data-cpuw]').forEach(x=>{const t=$('#cpuw-'+x.dataset.cpuw);if(t)t.textContent=x.value;});};
     r.onchange=()=>{if(!redraft({cpu_system:false,cpu_power_w:cpuw()}))
       applySettings({cpu_power_system:false,cpu_power_w:cpuw()});};});
+  // The range: the highest is never below the lowest, the one moved pushes
+  // the other; between the ends it snaps to 100 MHz.
+  const freqv=()=>{const o={};document.querySelectorAll('[data-freq]').forEach(r=>o[r.dataset.freq]=+r.value);return o;};
+  const fsys=$('#cpufreqsys');
+  if(fsys)fsys.onclick=()=>{const p=viewed();
+    if(p){redraft({freq_system:!viewSettings(p).freq_system,cpu_freq_mhz:freqv()});return;}
+    applySettings(S.power.cpu_freq.system
+      ?{cpu_freq_system:false,cpu_freq_mhz:freqv()}:{cpu_freq_system:true});};
+  document.querySelectorAll('[data-freq]').forEach(r=>{
+    r.oninput=()=>{
+      const lo=+r.min,hi=+r.max,x=+r.value;
+      r.value=x-lo<50?lo:hi-x<50?hi:Math.round(x/100)*100;
+      const mn=document.querySelector('[data-freq="min"]'),mx=document.querySelector('[data-freq="max"]');
+      if(mn&&mx&&+mx.value<+mn.value){if(r===mn)mx.value=mn.value;else mn.value=mx.value;}
+      document.querySelectorAll('[data-freq]').forEach(x=>{const t=$('#cpufreq-'+x.dataset.freq);if(t)t.textContent=ghz(+x.value);});};
+    r.onchange=()=>{if(!redraft({freq_system:false,cpu_freq_mhz:freqv()}))
+      applySettings({cpu_freq_system:false,cpu_freq_mhz:freqv()});};});
   const gpusys=$('#gpusys'),gpuoff=$('#gpuoff');
   if(gpusys)gpusys.onclick=()=>{const p=viewed();
     if(p){redraft({gpu_system:!viewSettings(p).gpu_system,gpu_ctgp_offset:+gpuoff.value});return;}
@@ -3035,12 +3082,13 @@ function bind(){
   // shown, or (all) for every cooling, the others as the preset has them.
   const viewBody=all=>{const p=viewed(),vs=viewSettings(p),c=coolView();
     const shown={cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,
-      gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset};
+      gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset,
+      cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz};
     if(!all||!S.coolings.length)return {base:p.base,cooling:c,...shown};
     const variants={};
     for(const k of S.coolings){const s=(p.cooling||{})[k.id]||p;
       variants[k.id]=k.id===c?shown:{cpu_power_w:s.cpu_power_w??null,
-        gpu_ctgp_offset:s.gpu_ctgp_offset??null};}
+        gpu_ctgp_offset:s.gpu_ctgp_offset??null,cpu_freq_mhz:s.cpu_freq_mhz??null};}
     return {base:p.base,variants};};
   const pst=$('#presetstore');
   if(pst)pst.onclick=async()=>{const p=viewed();if(!p)return;

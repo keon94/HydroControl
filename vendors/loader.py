@@ -822,6 +822,13 @@ def driver_adapter(chassis_name: str, chassis: Mapping, sys_root: str = "/"):
     return pkg.Driver(block, root=sys_root)
 
 
+def kernel_adapters(sys_root: str = "/") -> tuple:
+    """What Linux itself offers every machine, asked after its class and
+    its chassis's driver (vendors.protocols)."""
+    from vendors.generic.cpufreq import CpuFreq
+    return (CpuFreq(root=sys_root),)
+
+
 def peripherals(v: Variant, chassis: Mapping) -> Peripherals:
     """What variant `v` has besides its EC, with an adapter for each device
     whose code is in vendors/. `chassis` is its chassis file."""
@@ -878,7 +885,8 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
             key=v.key, name=v.name, chassis=config.chassis[v.chassis], data=resolved.data,
             firmware=resolved.status(),
             driver=driver_adapter(v.chassis, config.chassis[v.chassis], sys_root),
-            peripherals=peripherals(v, config.chassis[v.chassis]))
+            peripherals=peripherals(v, config.chassis[v.chassis]),
+            kernel=kernel_adapters(sys_root))
         machine = cls(data)
     except Exception as e:                       # noqa: BLE001 -- read-only, with the reason
         return Detected(None, v, f"{cls.__qualname__} could not be built",

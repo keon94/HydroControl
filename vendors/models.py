@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Mapping, Sequence
 
 if TYPE_CHECKING:
-    from vendors.protocols import DockAdapter, DriverAdapter, LightbarAdapter, MachineProtocol
+    from vendors.protocols import (DockAdapter, DriverAdapter, KernelAdapter, LightbarAdapter,
+                                   MachineProtocol)
 
 
 # -- firmware ------------------------------------------------------------------
@@ -322,6 +323,7 @@ class VariantData:
     firmware: FirmwareStatus = FirmwareStatus()
     driver: DriverAdapter | None = None      # None: the chassis declares no driver
     peripherals: Peripherals = Peripherals()
+    kernel: tuple[KernelAdapter, ...] = ()   # what Linux itself offers, asked last
 
 
 # -- what capabilities return --------------------------------------------------
@@ -434,6 +436,14 @@ class CpuPower:
     limits: tuple[PowerLimit, ...]
     readable: bool
     note: str = ""
+
+
+@dataclass(frozen=True)
+class CpuFreqRange:
+    """The range the CPU's clock can be held to, in MHz: the lowest any
+    core can run at and the highest any can boost to."""
+    min_mhz: int
+    max_mhz: int
 
 
 @dataclass(frozen=True)

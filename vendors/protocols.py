@@ -18,11 +18,15 @@ and not claimed.
 A capability the class leaves out falls back to the chassis's kernel driver,
 when the chassis declares one (docs/declarative-vendors.md, "The kernel
 driver"): VariantData.driver is its DriverAdapter, and the methods the class
-doesn't override ask it. So, in order:
+doesn't override ask it. After that, to Linux itself: a few capabilities
+are a standard kernel interface, the same on every machine (the CPU's
+frequency range, through cpufreq), and VariantData.kernel holds a
+KernelAdapter for each. So, in order:
 
   1. the class has it (from config/): source(cap) == "config"
   2. else the driver offers it now:   source(cap) == "driver"
-  3. else it's unsupported:           source(cap) is None, and
+  3. else Linux offers it:            source(cap) == "kernel"
+  4. else it's unsupported:           source(cap) is None, and
                                        unavailable(cap) says why
 
 The driver's answer is live: it changes when the driver is bound or not,
@@ -41,7 +45,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, Cooling, CpuPower, DockLight, DockLightEffect, DockStep,
+from vendors.models import (ChargeMode, Cooling, CpuFreqRange, CpuPower, DockLight, DockLightEffect, DockStep,
                             FanCurves, FanPoint, FirmwareStatus, GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
                             Toggle, VariantData)
 
@@ -70,6 +74,8 @@ CAPABILITY_METHODS: dict[str, tuple[str, ...]] = {
                   "release_cpu_power"),
     "gpu_power": ("gpu_power", "current_gpu_power", "set_gpu_power",
                   "release_gpu_power"),
+    "cpu_freq": ("cpu_freq", "current_cpu_freq", "set_cpu_freq",
+                 "release_cpu_freq"),
 }
 
 
@@ -218,6 +224,25 @@ class _Capabilities(ABC):
 
     def release_gpu_power(self) -> None:
         raise self._unsupported("gpu_power")
+
+    # -- cpu_freq: the range the CPU's clock is held to ------------------------
+
+    def cpu_freq(self) -> CpuFreqRange:
+        """The range the hardware allows, in MHz."""
+        raise self._unsupported("cpu_freq")
+
+    def current_cpu_freq(self) -> dict[str, int] | None:
+        """The range in force, {"min": MHz, "max": MHz}; None if unread."""
+        raise self._unsupported("cpu_freq")
+
+    def set_cpu_freq(self, mhz: Mapping[str, int]) -> None:
+        """Hold the clock to {"min": MHz, "max": MHz}. MachineError if it's
+        outside cpu_freq(), upside down, or refused."""
+        raise self._unsupported("cpu_freq")
+
+    def release_cpu_freq(self) -> None:
+        """Give the clock its whole range back."""
+        raise self._unsupported("cpu_freq")
 
 
 class DriverAdapter(_Capabilities):
@@ -373,6 +398,25 @@ class DockAdapter(ABC):
         return None
 
 
+class KernelAdapter(_Capabilities):
+    """A capability Linux itself has on any machine, through a standard
+    kernel interface. Asked after the class and its chassis's driver.
+    `CAPABILITIES`: the ones it can have, offered or not."""
+
+    CAPABILITIES: frozenset[str] = frozenset()
+
+    @abstractmethod
+    def offers(self, capability: str) -> bool:
+        """The kernel has `capability` on this machine now."""
+
+    def why_not(self, capability: str) -> str:
+        return f"the kernel doesn't offer {capability} on this machine"
+
+    @override
+    def _unsupported(self, capability: str) -> Exception:
+        return Unsupported(self.why_not(capability))
+
+
 class MachineProtocol(_Capabilities):
     CAPABILITIES: frozenset[str] = frozenset()
     KEY: str = ""                    # set by @variant
@@ -393,18 +437,30 @@ class MachineProtocol(_Capabilities):
 
     def source(self, capability: str) -> str | None:
         """Where `capability` comes from: "config" (this class), "driver"
-        (the kernel driver, for what the class leaves out), or None."""
+        (the kernel driver, for what the class leaves out), "kernel" (Linux
+        itself, for what neither has), or None."""
         if capability in self.CAPABILITIES:
             return "config"
+        if capability not in CAPABILITY_METHODS:
+            return None
         d = self.data.driver
-        if d is not None and capability in CAPABILITY_METHODS and d.offers(capability):
+        if d is not None and d.offers(capability):
             return "driver"
+        if self._kernel(capability) is not None:
+            return "kernel"
         return None
+
+    def _kernel(self, capability: str) -> KernelAdapter | None:
+        """The kernel adapter that offers `capability` now, if one does."""
+        return next((k for k in self.data.kernel if k.offers(capability)), None)
 
     def unavailable(self, capability: str) -> str | None:
         """Why `capability` is unsupported, for people; None if it isn't."""
         if self.supports(capability):
             return None
+        k = next((k for k in self.data.kernel if capability in k.CAPABILITIES), None)
+        if k is not None:
+            return k.why_not(capability)
         d = self.data.driver
         if d is not None and capability in CAPABILITY_METHODS:
             return d.why_not(capability)
@@ -418,10 +474,14 @@ class MachineProtocol(_Capabilities):
 
 
 def _from_driver(capability: str, name: str):
-    """MachineProtocol's `name`: the driver's, while it offers the capability."""
+    """MachineProtocol's `name`: the driver's while it offers the
+    capability, else the kernel's while that does."""
     def method(self, *args, **kwargs):
-        if self.source(capability) == "driver":
+        src = self.source(capability)
+        if src == "driver":
             return getattr(self.data.driver, name)(*args, **kwargs)
+        if src == "kernel":
+            return getattr(self._kernel(capability), name)(*args, **kwargs)
         raise self._unsupported(capability)
     method.__name__ = method.__qualname__ = name
     method.__doc__ = getattr(_Capabilities, name).__doc__

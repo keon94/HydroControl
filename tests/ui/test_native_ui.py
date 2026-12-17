@@ -68,10 +68,11 @@ class UIExposesNativeModesTest(unittest.TestCase):
         """With one loaded, the power cards show its settings and a change
         goes to a draft of it, kept from an auto-reload until it's saved
         or discarded."""
-        for card in ("function cpuPowerCard", "function gpuPowerCard"):
+        for card in ("function cpuFreqSection", "function cpuPowerSection",
+                     "function gpuPowerCard"):
             i = self.src.index(card)
             self.assertIn("viewSettings(", self.src[i:i + 500])
-        self.assertEqual(self.src.count("if(!redraft("), 2)      # the sliders
+        self.assertEqual(self.src.count("if(!redraft("), 3)      # the sliders
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
         for route in ('id="presetstore"', 'id="presetdiscard"', 'id="presetback"'):
             self.assertIn(route, self.src)
@@ -226,9 +227,28 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_power_and_fan_controls_have_a_system_switch(self):
         """Each group is the system's until switched off, so other software
         can drive it; the UI sends the switch with the values."""
-        for key in ("cpu_power_system", "gpu_power_system", "fan_curve_system"):
+        for key in ("cpu_power_system", "gpu_power_system", "cpu_freq_system",
+                    "fan_curve_system"):
             self.assertIn(key + ":true", self.src)
             self.assertIn(key + ":false", self.src)
+
+    def test_the_cpu_is_one_card_with_frequencies_and_power(self):
+        """Each section has its own switch, on to override the system,
+        and is there only where the machine has it."""
+        i = self.src.index("function cpuCard")
+        card = self.src[i:i + 600]
+        for part in ("cpuFreqSection(", "cpuPowerSection(", "f.supported", "w.supported"):
+            self.assertIn(part, card)
+        for sw in ("overrideSwitch('cpufreqsys',!sys", "overrideSwitch('cpusys',!sys",
+                   "overrideSwitch('gpusys',!sys"):
+            self.assertIn(sw, self.src)
+        self.assertNotIn("systemSwitch", self.src)
+
+    def test_a_presets_range_is_saved_with_it(self):
+        i = self.src.index("const viewBody")
+        body = self.src[i:i + 900]
+        self.assertIn("cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz", body)   # shown
+        self.assertIn("cpu_freq_mhz:s.cpu_freq_mhz??null", body)                 # the others
 
     def test_the_g1s_cards_need_their_capabilities(self):
         for cap in ("custom_profile", "tcc_offset"):

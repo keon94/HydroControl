@@ -53,13 +53,16 @@ NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
 
 # What the user can take over from the firmware, a group at a time, in the
 # order apply() writes them: after the mode (which may reset them), CPU
-# before GPU before fans.
+# before GPU before fans; the CPU's frequency range, which no mode touches,
+# last. By name: GROUP.
 GROUPS = (
     Group("cpu_power", "cpu_power_system", ("cpu_power_w",), "release_cpu_power"),
     Group("gpu_power", "gpu_power_system", ("gpu_ctgp_offset",), "release_gpu_power"),
     Group("fan_curve", "fan_curve_system", ("fan_curve_cpu", "fan_curve_gpu"),
           "release_fan_curves"),
+    Group("cpu_freq", "cpu_freq_system", ("cpu_freq_mhz",), "release_cpu_freq"),
 )
+GROUP = {g.capability: g for g in GROUPS}
 
 # Settings that belong to a capability of the machine (hydroc/core/machine.py).
 # On a machine without it they are neither written nor reported as drift:
@@ -210,7 +213,7 @@ def _apply_groups(m: MachineProtocol, desired: dict, actual: dict,
     a boost change or a release is written whatever `actual` says.
     `fan_guard`: what the fan curves' writes and release run inside."""
     out: list[Change] = []
-    fan_keys = (GROUPS[2].switch, *GROUPS[2].keys)
+    fan_keys = (GROUP["fan_curve"].switch, *GROUP["fan_curve"].keys)
 
     def write(key, fn, *args, was=None):
         ch = Change(key, actual.get(key) if was is None else was, desired.get(key))
@@ -259,6 +262,9 @@ def _apply_groups(m: MachineProtocol, desired: dict, actual: dict,
             if wanted("gpu_ctgp_offset"):
                 write("gpu_ctgp_offset",
                       lambda: m.set_gpu_power(int(desired["gpu_ctgp_offset"])))
+        elif g.capability == "cpu_freq":
+            if wanted("cpu_freq_mhz"):
+                write("cpu_freq_mhz", m.set_cpu_freq, desired["cpu_freq_mhz"])
         elif g.capability == "fan_curve":
             try:
                 spec = m.fan_curves()
@@ -509,6 +515,11 @@ class Hardware:
         if m.supports("gpu_power"):
             try:
                 out["gpu_ctgp_offset"] = m.current_gpu_power()
+            except _READ_ERRORS:
+                pass
+        if m.supports("cpu_freq"):
+            try:
+                out["cpu_freq_mhz"] = m.current_cpu_freq()
             except _READ_ERRORS:
                 pass
         if m.supports("fan_curve") and self.fan_state.readable():

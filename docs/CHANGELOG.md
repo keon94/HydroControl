@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### The CPU's frequency range
+
+- The Performance page's **CPU** card has two sections, **Frequencies** and
+  **Power**, each with an **Override** switch: off leaves it to the
+  system and writes nothing; on puts the values shown in force. The GPU
+  power switch reads the same way now.
+- Frequencies sets the highest and lowest clock any core may run, within
+  what the CPU reports (1.22-5.46 GHz on the G2's 9955HX3D). It goes
+  through the kernel's cpufreq, so it works on any machine with a cpufreq
+  driver, identified or not by its EC.
+- A preset carries the range like CPU and GPU power, once per cooling; the
+  built-in presets leave it to the system. A range moved by other software
+  shows as drift, and the kernel restores the full range at every boot, so
+  it's set again from the profile.
+
 ### The cooling dock's effects run on both its lights
 
 - On the LCT22002 (the G2's dock), an effect ran on one of the dock's two
