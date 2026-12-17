@@ -27,10 +27,9 @@ ones should be *read* rather than applied, the way GPU mode already is.
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from datetime import datetime
 
+from hydroc.core import files
 from hydroc.core.consts_paths import FOUND_PATH
 
 # Keys that are live readings rather than settings. Comparing them against
@@ -77,13 +76,7 @@ def write(rec: dict, path: str = FOUND_PATH) -> str | None:
     diagnostic that cannot be written must not stop settings being restored.
     """
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
-        with os.fdopen(fd, "w") as fh:
-            json.dump(rec, fh, indent=2)
-            fh.write("\n")
-        os.replace(tmp, path)
-        return path
+        return files.write_json(path, rec)
     except OSError:
         return None
 

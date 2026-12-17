@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed: a page failing as the power changed
+
+- Plugging in or unplugging could make a page fail with `profile.json:
+  Expecting value`: the service emptied the profile before writing it
+  again, and a page reading it at that moment found nothing. The profile,
+  and every other file the service keeps, is now written beside itself
+  and moved into place, so a read finds the old file or the new one.
+
 ### USB-C a power source of its own; modes the firmware refuses off the brick
 
 - A USB-C supply is now a power source of its own, `USB-C`, beside `AC`

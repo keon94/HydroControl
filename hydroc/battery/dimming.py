@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 
+from hydroc.core import files
 from hydroc.lighting.keyboard import BRIGHTNESS_MAX as KEYBOARD_MAX
 
 MODES = ("keep", "dim", "off")
@@ -102,9 +103,7 @@ class BatteryLighting:
             except OSError:
                 pass
             return
-        os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
-        with open(self.state_path, "w") as fh:
-            json.dump(st, fh)
+        files.write_json(self.state_path, st, indent=None)
 
     def status(self) -> dict:
         st = self._load()

@@ -517,7 +517,11 @@ As built:
 
 **The HTTP surface.** `hydroc/server/` is a FastAPI app over one `Daemon`
 (`daemon.py`): the hardware, the saved profile and every service, built once
-by `main.py` and given to each route. The routes are thin, a module per part
+by `main.py` and given to each route. The files it keeps (the profile,
+the dock's state, the battery lighting's, the last capture) are written
+whole or not at all (`hydroc/core/files.py`: beside the file, then moved
+over it), since a route may read one while an event saves it. The routes
+are thin, a module per part
 of the machine in `routes/`; what they do is in the services (`FanService`,
 `PresetService`, `PowerWatcher`, the dock's link), so the button, the events
 and a request all change the machine the same way. Every route runs through

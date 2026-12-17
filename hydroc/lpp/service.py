@@ -54,7 +54,7 @@ import time
 from vendors.models import DockLight, DockStep
 from vendors.protocols import DockAdapter
 
-from hydroc.core import machine
+from hydroc.core import files, machine
 from hydroc.core.hardware import reader
 from hydroc.core.services import Service
 from hydroc.lpp import curves, light
@@ -157,15 +157,9 @@ class DockLink:
 
     def _save_state(self) -> None:
         try:
-            os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
-            tmp = STATE_PATH + ".tmp"
-            with open(tmp, "w") as fh:
-                json.dump({"address": self.address, "unit": self.unit, "held": self.held,
-                           **curves.to_state(self.curves),
-                           "light": light.as_dict(self.light)},
-                          fh, indent=2)
-                fh.write("\n")
-            os.replace(tmp, STATE_PATH)        # never leave a half-written file
+            files.write_json(STATE_PATH, {
+                "address": self.address, "unit": self.unit, "held": self.held,
+                **curves.to_state(self.curves), "light": light.as_dict(self.light)})
         except OSError as e:
             log(f"could not save state: {e}")
 

@@ -17,7 +17,7 @@ import json
 import os
 import sys
 
-from hydroc.core import machine
+from hydroc.core import files, machine
 from hydroc.core.hardware import Hardware
 
 PROFILE_PATHS = ["/etc/hydroc/profile.json",
@@ -103,13 +103,10 @@ def load_profile(path: str | None = None) -> tuple[dict, str]:
 
 
 def save_profile(profile: dict, path: str | None = None) -> str:
-    """Persist the profile. Returns the path written."""
-    dest = path or PROFILE_PATHS[0]
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with open(dest, "w") as fh:
-        json.dump(profile, fh, indent=2)
-        fh.write("\n")
-    return dest
+    """Persist the profile, whole or not at all: a reader at the same moment
+    (an open window polling while a power change saves) finds the old file
+    or the new one. Returns the path written."""
+    return files.write_json(path or PROFILE_PATHS[0], profile)
 
 
 # What a failed check means and what fixes it. `repair` names an action the app
@@ -499,11 +496,7 @@ def main(argv=None) -> int:
     profile, src = load_profile(args.profile)
 
     if args.command == "write-default-profile":
-        dest = args.profile or PROFILE_PATHS[0]
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, "w") as fh:
-            json.dump(DEFAULT_PROFILE, fh, indent=2)
-            fh.write("\n")
+        dest = save_profile(DEFAULT_PROFILE, args.profile)
         print(f"wrote {dest}")
         return 0
 
