@@ -86,6 +86,14 @@ class FanFollowing(ServerStub):
         hush = next(p for p in body["profiles"] if p["name"] == "Hush")
         self.assertEqual(hush["curves"], two(CURVE_L))
 
+    def test_renaming_through_the_server(self):
+        body, code = server.edit_fan_profiles("rename", {"name": "Hush", "to": "Soft"})
+        self.assertEqual(code, 200, body)
+        self.assertEqual(body["name"], "Soft")
+        self.assertIn("Soft", self.profile[fp.KEY])
+        body, code = server.edit_fan_profiles("rename", {"name": "Nope", "to": "X"})
+        self.assertEqual(code, 400)
+
     def test_saving_for_the_other_cooling(self):
         body, code = server.edit_fan_profiles("save", {"name": "Hush", "cooling": "water",
                                                        "curves": two(CURVE_L)})

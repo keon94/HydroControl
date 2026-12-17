@@ -178,8 +178,7 @@ def save(spec: FanCurves, profile: dict, name, curves, *, cooling: str | None,
     saved = {n: r for n, r in (profile.get(KEY) or {}).items() if isinstance(r, dict)}
     was = next((r for n, r in saved.items() if n.casefold() == name.casefold()), None)
     if new and was is not None:
-        raise CurveError(f"there's a profile named {name!r} already: pick another name, "
-                         "or leave it empty to save to the one selected")
+        raise CurveError(f"there's a profile named {name!r} already: pick another name")
     blocks = {}
     if was is not None:
         for c in dict.fromkeys([*coolings, *_blocks(was)]):
@@ -194,6 +193,24 @@ def save(spec: FanCurves, profile: dict, name, curves, *, cooling: str | None,
     mine = {n: r for n, r in saved.items() if n.casefold() != name.casefold()}
     mine[name] = {"cooling": blocks}
     return {**profile, KEY: mine}, name
+
+
+def rename(spec: FanCurves, profile: dict, name: str, to) -> tuple[dict, str]:
+    """`profile` (a copy) with the user's profile `name` called `to`, in
+    its place, and still the one chosen or last put in force where it
+    was; and the new name as saved."""
+    mine = dict(profile.get(KEY) or {})
+    if name not in mine:
+        raise CurveError("only your own fan profiles can be renamed")
+    to = _name(to, spec)
+    if any(n.casefold() == to.casefold() for n in mine if n != name):
+        raise CurveError(f"there's a profile named {to!r} already: pick another name")
+    swap = {name: to}
+    out = {**profile, KEY: {swap.get(n, n): r for n, r in mine.items()},
+           FOR_KEY: {c: swap.get(n, n) for c, n in (profile.get(FOR_KEY) or {}).items()}}
+    if out.get(LAST_KEY) == name:
+        out[LAST_KEY] = to
+    return out, to
 
 
 def delete(profile: dict, name: str) -> dict:

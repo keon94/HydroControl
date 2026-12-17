@@ -58,7 +58,7 @@ class PageTest(unittest.TestCase):
     def test_it_doesnt_reload_over_an_edit(self):
         self.assertIn("S.uiStale&&!unsaved()", self.src)
         i = self.src.index("function unsaved")
-        for draft in ("S.fanDirty", "S.presetEdit", "S.tccDraft"):
+        for draft in ("S.fanDraft", "S.naming", "S.presetDraft", "S.tccDraft"):
             self.assertIn(draft, self.src[i:i + 200])
 
     def test_a_banner_offers_it_meanwhile(self):

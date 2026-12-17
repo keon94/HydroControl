@@ -80,6 +80,26 @@ When two settings cannot both be on, present one choice, not two switches that
 can reach an invalid state. AC auto-boot and USB powershare are one three-way
 choice.
 
+## Editing presets and profiles
+
+A page that edits named settings (presets on Performance, fan profiles on
+Fans) edits one at a time, and never the machine directly:
+
+- A click picks the preset or profile to show; nothing is written.
+- A change goes to a draft of it. Picking another, or another cooling,
+  drops the draft, and the page says so.
+- A bar fixed to the bottom of the page holds **Undo**, **Save** and **Apply**. Save
+  writes the draft into one of the user's own (the machine's own can't
+  change). Apply puts what's shown in force, saved or not. A button that
+  can't be used now is disabled, and its tooltip says why.
+- A right-click, or the menu key, on one opens **Add**, **Rename** and
+  **Delete**. Rename and Delete are offered only on the user's own, and
+  Delete takes a second click. A new one is added before it is edited, not
+  named after an edit.
+
+Switches that hand a whole group to the system (System and Custom on the Fans
+page) still act at once: they are not part of any preset or profile.
+
 ## The per-key keyboard editor
 
 Its layout is a fixed unit grid that is never stretched (1u is one keycap,

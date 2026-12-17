@@ -324,8 +324,8 @@ def fan_reply(profile: dict) -> dict:
 
 
 def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
-    """The user's named fan curves: save, delete, choose. Only the profile
-    changes.
+    """The user's named fan curves: save, rename (to `to`), delete,
+    choose. Only the profile changes.
 
     Saving: the curves for `cooling` (else the cooling in force); a new
     profile (`new`: refused if the name is taken) takes them in every
@@ -353,6 +353,8 @@ def edit_fan_profiles(op: str, payload: dict) -> tuple[dict, int]:
             if cooling not in kinds:
                 raise fanprofiles.CurveError(f"{cooling!r} isn't a cooling this machine has")
             profile = fanprofiles.choose(spec, profile, name, cooling)
+        elif op == "rename":
+            profile, name = fanprofiles.rename(spec, profile, name, payload.get("to"))
         else:
             profile = fanprofiles.delete(profile, name)
     except fanprofiles.CurveError as e:
@@ -1325,8 +1327,8 @@ class Handler(BaseHTTPRequestHandler):
                      "/api/presets/on-power"):
             return self._json(*edit_presets(route.rsplit("/", 1)[1], payload))
 
-        if route in ("/api/fan/profiles/save", "/api/fan/profiles/delete",
-                     "/api/fan/profiles/choose"):
+        if route in ("/api/fan/profiles/save", "/api/fan/profiles/rename",
+                     "/api/fan/profiles/delete", "/api/fan/profiles/choose"):
             return self._json(*edit_fan_profiles(route.rsplit("/", 1)[1], payload))
         if route == "/api/fan/profiles/apply":
             return self._json(*apply_fan_profile(str(payload.get("name") or "")))

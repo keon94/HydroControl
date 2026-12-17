@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Presets and fan profiles: pick, change, then Undo, Save or Apply
+
+- Changing the running preset's settings went straight to the machine, so
+  there was nothing to save it to ("Save to" never showed). Now a click on
+  any preset, the running one too, picks it to show; a change is a draft of
+  it, and nothing is written until **Apply**.
+- A bar at the foot of the Performance and Fans pages has **Undo**, **Save**
+  (into one of your own) and **Apply** (in force, saved or not; on Fans, in
+  another cooling, the profile chosen for it). A button that can't be used
+  says why when hovered.
+- Right-click a preset or fan profile, or press the menu key on one, to
+  **Add** one (a preset to its mode, everything left to the system; a fan
+  profile from its curves), or to **Rename** or **Delete** one of your own.
+  The per-row apply buttons, the name box and its buttons are gone.
+- Picking a fan profile no longer puts it in force: Apply does.
+
 ### The CPU's frequency range
 
 - The Performance page's **CPU** card has two sections, **Frequencies** and

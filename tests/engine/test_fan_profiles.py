@@ -200,6 +200,24 @@ class Chosen(unittest.TestCase):
         self.assertEqual(prof[fp.FOR_KEY], {})
         self.assertIsNone(fp.chosen(SPEC, prof, "air"))
 
+    def test_renaming_keeps_it_chosen_last_and_in_its_place(self):
+        prof = fp.choose(SPEC, self.with_calm(), "Calm", "water")
+        prof[fp.LAST_KEY] = "Calm"
+        prof, to = fp.rename(SPEC, prof, "Calm", "  Still   air ")
+        self.assertEqual(to, "Still air")
+        self.assertEqual(list(prof[fp.KEY]), ["Hush", "Still air"])
+        self.assertEqual(prof[fp.FOR_KEY], {"water": "Still air"})
+        self.assertEqual(prof[fp.LAST_KEY], "Still air")
+        self.assertEqual(fp.curves_of(SPEC, prof, "Still air", "water"), two(HUSH))
+
+    def test_renaming_refuses_the_machines_a_taken_name_and_not_mine(self):
+        for name, to in (("quiet", "Mine"), ("Calm", "hush"), ("Calm", "Quiet"),
+                         ("Calm", " ")):
+            with self.assertRaises(CurveError):
+                fp.rename(SPEC, self.with_calm(), name, to)
+        prof, _ = fp.rename(SPEC, self.with_calm(), "Calm", "CALM")    # its own case
+        self.assertIn("CALM", prof[fp.KEY])
+
     def test_new_refuses_a_name_taken(self):
         with self.assertRaises(CurveError):
             fp.save(SPEC, hush_calm(), "hush", two(CALM), cooling="air",

@@ -32,7 +32,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_a_column_per_mode_with_the_presets_made_from_it(self):
         """The machine's modes head the columns; under each, its default
         and the user's presets made from it, the active one marked."""
-        body = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        body = self.src[self.src.index("function presetsCard"):self.src.index("function tccField")]
         self.assertIn("S.presets.filter(m=>m.builtin)", body)
         self.assertIn("p.base===m.id", body)
         self.assertIn('aria-pressed="${!!p.active}"', body)
@@ -42,40 +42,69 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_a_users_preset_is_named_with_its_modes_icon(self):
         """The name the server gives ("🍃 Quiet gaming"), not the bare
         label, wherever one is shown; the label only to edit."""
-        body = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        body = self.src[self.src.index("function presetsCard"):self.src.index("function tccField")]
         self.assertIn("p.builtin?'Default':p.name", body)
-        for shown in ("last.name", "mine.name"):
-            self.assertIn(shown, body)
-        self.assertNotIn("esc(mine.label)", body)
+        menu = self.src[self.src.index("function presetMenu"):self.src.index("async function namedPreset")]
+        self.assertIn("Rename “${p.name}”", menu)
+        self.assertIn("value:p.label", menu)                  # the label only to edit
 
     def test_only_apply_applies(self):
-        """A click on a preset loads it into the window; its apply button,
-        and nothing else, puts it in force."""
-        i = self.src.index("const preset=$('#preset')")
-        body = self.src[i:self.src.index("const pb=$('#presetback')")]
-        self.assertEqual(body.count("applyPreset("), 1)
-        self.assertIn("applyPreset(ap.dataset.apply)", body)
-        self.assertIn("view(row.dataset.view)", body)
-        self.assertIn("/api/presets/activate", body)          # the dot
+        """A click on a preset, the running one too, picks it to show;
+        Apply in the bar, and nothing else, puts it in force."""
+        body = self.src[self.src.index("function bindPresets"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("selectPreset(row.dataset.view)", body)
+        self.assertIn("apply:applyShown", body)
+        self.assertNotIn("applyPresetId(", body)
+        self.assertEqual(self.src.count("applyPresetId("), 2)   # defined, and Apply's
+        self.assertIn("activatePreset(dot.dataset.activate)", body)   # the dot
 
-    def test_each_row_says_running_or_offers_apply(self):
-        body = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+    def test_each_row_says_running_and_has_no_apply_of_its_own(self):
+        body = self.src[self.src.index("function presetsCard"):self.src.index("function tccField")]
         self.assertIn('<span class="run">running</span>', body)
-        self.assertIn('class="papply" data-apply=', body)
-        self.assertIn('>apply</button>', body)
+        self.assertNotIn("data-apply", self.src)
 
-    def test_a_loaded_preset_is_edited_not_applied(self):
-        """With one loaded, the power cards show its settings and a change
-        goes to a draft of it, kept from an auto-reload until it's saved
-        or discarded."""
-        for card in ("function cpuFreqSection", "function cpuPowerSection",
-                     "function gpuPowerCard"):
+    def test_every_change_is_a_draft_of_the_preset_shown(self):
+        """The power cards show the preset picked, else the one running,
+        else what's in force; a change goes to a draft of it, never to the
+        machine, kept from an auto-reload until it's undone, saved or
+        applied."""
+        for card in ("function cpuCard", "function gpuPowerCard"):
             i = self.src.index(card)
-            self.assertIn("viewSettings(", self.src[i:i + 500])
-        self.assertEqual(self.src.count("if(!redraft("), 3)      # the sliders
+            self.assertIn("shown()", self.src[i:i + 500])
+        cards = self.src[self.src.index("function bindPowerCards"):self.src.index("function presetReply")]
+        self.assertEqual(cards.count("redraft({"), 6)          # three switches, three sliders
+        self.assertNotIn("applySettings(", cards)
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
-        for route in ('id="presetstore"', 'id="presetdiscard"', 'id="presetback"'):
-            self.assertIn(route, self.src)
+
+    def test_undo_save_and_apply_are_in_a_bar_at_the_foot(self):
+        bar = self.src[self.src.index("function actionBar"):self.src.index("function bindActionBar")]
+        for act in ("'undo','Undo'", "'save','Save'", "'apply','Apply'", "ACT_ICON[act]"):
+            self.assertIn(act, bar)
+        self.assertIn(".actbar{position:sticky;bottom:", self.src)
+        perf = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        self.assertEqual(perf.count("${perfBar()}"), 2)         # with modes, and without
+
+    def test_save_goes_only_into_the_users_own(self):
+        bar = self.src[self.src.index("function perfBar"):]
+        bar = bar[:bar.index("\n}\n")]
+        self.assertIn("is the machine's own and can't change", bar)
+        save = self.src[self.src.index("async function saveShown"):self.src.index("function presetMenu")]
+        self.assertIn("p.builtin", save)
+
+    def test_a_right_click_adds_renames_and_deletes(self):
+        """Presets are added from the menu, before any setting is changed,
+        to the mode clicked; rename and delete are for the user's own."""
+        menu = self.src[self.src.index("function presetMenu"):self.src.index("async function namedPreset")]
+        self.assertIn("op:'add',base:mode", menu)
+        self.assertIn("if(p&&!p.builtin)", menu)
+        self.assertIn("confirm:", menu)                         # delete takes two clicks
+        add = self.src[self.src.index("async function namedPreset"):self.src.index("async function deletePreset")]
+        self.assertIn("postJSON('/api/presets/save',{name,base:n.base})", add)
+        self.assertIn("S.presetView=d.id", add)                 # then shown, to change
+        binds = self.src[self.src.index("function bindPresets"):]
+        self.assertIn("oncontextmenu", binds[:binds.index("\n}\n")])
+        self.assertIn("isMenuKey(e)", binds[:binds.index("\n}\n")])   # and from the keyboard
 
     def test_fan_boost_still_posts_to_the_native_route(self):
         self.assertIn("/api/native", self.src)
@@ -88,7 +117,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_a_preset_shows_the_mode_it_put_in_force(self):
         """A preset is a mode with power on top: the mode shown is what the
         hardware reads after it, not cleared and not guessed."""
-        i = self.src.index("presetPost('/api/preset',")
+        i = self.src.index("postJSON('/api/preset',")
         self.assertIn("S.nativeActive=d.state.native_mode", self.src[i:i + 400])
 
     def test_the_users_presets_can_be_saved_renamed_and_deleted(self):
@@ -112,24 +141,48 @@ class UIExposesNativeModesTest(unittest.TestCase):
         lpp = self.src[self.src.index("function vLpp(){"):]
         self.assertIn("inert", lpp[:lpp.index("\n}\n")])
 
-    def test_save_is_to_the_profile_selected_unless_named(self):
-        # The profile the curves came from is remembered through an edit...
-        self.assertIn("if(!S.fanDirty)S.fanBase=S.fan.active_profile||S.fanBase;", self.src)
-        # Save with no name saves to it; a name makes a new profile.
-        self.assertIn("if(typed)return save(typed,true);", self.src)
-        self.assertIn("save(p.name,false);", self.src)
-        # The machine's own can't take an edit.
-        self.assertIn("is the machine's own and can't change", self.src)
-        # ...and what saving says outlives the redraw a fan reading makes.
+    def test_a_fan_edit_is_a_draft_of_the_profile_shown(self):
+        """Curves are dragged into a draft of the profile picked (pinned at
+        the first edit, so it stays shown when it goes in force), never
+        into what's in force; the trio of edits all go through it."""
+        self.assertIn("S.fanPick=s.name;", self.src[self.src.index("function fanEditable"):][:300])
+        for f in ("function setDuty", "function setFanTemp", "function setFanHyst"):
+            i = self.src.index(f)
+            self.assertIn("fanEditable()[fan]", self.src[i:i + 200])
+        self.assertNotIn("fanMark", self.src)
+
+    def test_fan_profiles_use_the_bar_and_the_menu(self):
+        binds = self.src[self.src.index("function bindFans"):]
+        binds = binds[:binds.index("\n}\n")]
+        self.assertIn("bindActionBar('fanbar',", binds)
+        self.assertIn("selectFan(b.dataset.v)", binds)          # a click only picks
+        self.assertNotIn("applyFanProfile(", binds)
+        self.assertIn("fanMenu(b.dataset.v)", binds)
+        menu = self.src[self.src.index("function fanMenu"):self.src.index("function fanAddCurves")]
+        for route in ("op:'add'", "op:'rename'", "deleteFan(p)", "if(p&&!p.builtin)"):
+            self.assertIn(route, menu)
+        self.assertIn("'/api/fan/profiles/rename'", self.src)
+        for gone in ('id="fansave"', 'id="fanapply"', 'id="fanname"', 'id="fandelete"'):
+            self.assertNotIn(gone, self.src)
+
+    def test_fan_save_goes_only_into_the_users_own(self):
+        bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
+        self.assertIn("is the machine's own and can't change", bar)
+        save = self.src[self.src.index("async function saveFanShown"):self.src.index("async function applyFanShown")]
+        self.assertIn("cooling:d0.cooling", save)               # for the cooling shown
+        # What saving says outlives the redraw a fan reading makes.
         self.assertIn("S.fanMsg={text:t,bad:!!bad}", self.src)
 
     def test_a_profile_is_chosen_for_another_cooling(self):
+        apply = self.src[self.src.index("async function applyFanShown"):self.src.index("async function chooseFanFor")]
+        self.assertIn("if(fanOther())return chooseFanFor(", apply)
         self.assertIn("'/api/fan/profiles/choose'", self.src)
-        self.assertIn("other?chosen===p.name", self.src)
+        self.assertIn("chosen===p.name", self.src[self.src.index("function fanBar"):])
 
     def test_air_and_water_settings_can_be_viewed(self):
         self.assertIn('id="coolseg"', self.src)
-        self.assertIn("variants", self.src)
+        save = self.src[self.src.index("async function saveShown"):self.src.index("function presetMenu")]
+        self.assertIn("cooling:coolView()", save)               # saved for the cooling shown
 
     def test_custom_says_what_it_is_based_on(self):
         self.assertIn("Custom, based on", self.src)
@@ -198,8 +251,11 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_presets_dont_touch_the_fans(self):
         """Fan and dock settings are independent of presets: the preset
         bindings send no fan keys."""
-        i = self.src.index("const presetPost=")
-        j = self.src.index("const fb=$('#fanboost')")
+        i = self.src.index("function settingsOf")
+        j = self.src.index("function cpuCard")
+        self.assertNotIn("fan_curve", self.src[i:j])
+        i = self.src.index("function redraft")
+        j = self.src.index("function bind(){")
         self.assertNotIn("fan_curve", self.src[i:j])
 
     def test_the_native_row_reflects_only_the_server_truth(self):
@@ -227,10 +283,12 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_power_and_fan_controls_have_a_system_switch(self):
         """Each group is the system's until switched off, so other software
         can drive it; the UI sends the switch with the values."""
-        for key in ("cpu_power_system", "gpu_power_system", "cpu_freq_system",
-                    "fan_curve_system"):
-            self.assertIn(key + ":true", self.src)
-            self.assertIn(key + ":false", self.src)
+        self.assertIn("fan_curve_system:true", self.src)
+        self.assertIn("fan_curve_system:false", self.src)
+        put = self.src[self.src.index("function settingsOf"):self.src.index("function cpuCard")]
+        self.assertIn("out[sw]=sys;if(!sys)out[k]=v;", put)
+        for key in ("cpu_power_system", "gpu_power_system", "cpu_freq_system"):
+            self.assertIn(f"'{key}'", put)
 
     def test_the_cpu_is_one_card_with_frequencies_and_power(self):
         """Each section has its own switch, on to override the system,
@@ -245,10 +303,9 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertNotIn("systemSwitch", self.src)
 
     def test_a_presets_range_is_saved_with_it(self):
-        i = self.src.index("const viewBody")
-        body = self.src[i:i + 900]
-        self.assertIn("cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz", body)   # shown
-        self.assertIn("cpu_freq_mhz:s.cpu_freq_mhz??null", body)                 # the others
+        save = self.src[self.src.index("async function saveShown"):self.src.index("function presetMenu")]
+        self.assertIn("cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz", save)
+        self.assertIn("freq_system:s.cpu_freq_mhz==null", self.src)       # read back
 
     def test_the_g1s_cards_need_their_capabilities(self):
         for cap in ("custom_profile", "tcc_offset"):
