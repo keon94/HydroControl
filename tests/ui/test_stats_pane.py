@@ -18,7 +18,7 @@ class StatsPane(unittest.TestCase):
 
     def setUp(self):
         self.src = ui()
-        self.block = self.src[self.src.index("const STATS=["):self.src.index("const STAT_BY_ID")]
+        self.block = self.src[self.src.index("const STATS=["):self.src.index("const STAT_COLORS")]
 
     def test_every_figure_asked_for(self):
         ids = set(re.findall(r"\{id:'(\w+)'", self.block))
@@ -51,9 +51,26 @@ class StatsPane(unittest.TestCase):
     def test_the_gpu_is_asked_for_while_the_pane_shows_its_clocks(self):
         self.assertIn("const wantGpu=()=>statsWantGpu()||", self.src)
 
-    def test_time_to_empty_only_while_discharging(self):
+    def test_to_empty_while_draining_to_full_while_charging(self):
         i = self.src.index("function batteryLeft")
-        self.assertIn("t.status!=='Discharging'", self.src[i:i + 200])
+        body = self.src[i:self.src.index("function hoursMinutes")]
+        self.assertIn("if(t.status==='Discharging')return hoursMinutes(now/ma)", body)
+        self.assertIn("t.charge_full_mah*chargeStop()/100-now", body)
+        self.assertIn("head:t=>t.status==='Charging'?'To full':'To empty'", self.block)
+
+    def test_charging_stops_where_the_charge_mode_does(self):
+        self.assertIn("S.state.charge_threshold||chargeLimit(S.state.charge_profile)||100", self.src)
+
+    def test_the_battery_in_percent_and_wh(self):
+        self.assertIn("`${t.capacity_pct} % (${wh(t.charge_now_mah)} Wh/${wh(t.charge_full_mah)} Wh)`",
+                      self.src)
+
+    def test_each_section_a_box_in_a_colour_kept_per_window(self):
+        block = self.src[self.src.index("const STAT_COLORS=["):self.src.index("const STAT_COLOR_BY_ID")]
+        self.assertEqual(re.findall(r"\{id:'(\w+)'", block)[0], "plain")
+        self.assertTrue(all(re.fullmatch(r"#[0-9a-f]{6}", h) for h in re.findall(r"hex:'([^']+)'", block)))
+        self.assertIn("STAT_GROUPS.includes(g)&&STAT_COLOR_BY_ID[c]", self.src)
+        self.assertIn('<div class="sgrp tinted" style="--tint:${c.hex}">', self.src)
 
 
 class MonitoringIntervals(unittest.TestCase):

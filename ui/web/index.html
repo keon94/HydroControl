@@ -106,11 +106,19 @@ em{font-style:normal;color:var(--fg)}
 .chip.bad .dot{background:var(--danger)}
 .layout{flex:1;display:flex;min-height:0;order:2}
 /* The statistics pane: under the title bar, or (.bottom) under everything. */
-.stats{flex:none;order:1;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 24px;
+.stats{flex:none;order:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;
   padding:6px 16px;font-size:12px;background:var(--surface);border-bottom:1px solid var(--border-soft)}
 .stats[hidden]{display:none}
 .stats.bottom{order:3;border-bottom:0;border-top:1px solid var(--border-soft)}
-.sgrp{display:flex;align-items:baseline;gap:12px}
+.sgrp{display:flex;align-items:baseline;gap:12px;padding:3px 10px;border-radius:var(--radius-sm);
+  background:var(--surface-2);border:1px solid var(--border-soft)}
+.sgrp.tinted{background:color-mix(in oklab,var(--tint) 22%,var(--surface));
+  border-color:color-mix(in oklab,var(--tint) 40%,transparent)}
+.tints{display:flex;flex-wrap:wrap;gap:6px}
+.tint{width:20px;height:20px;padding:0;border-radius:50%;cursor:pointer;
+  border:1px solid var(--border);background:color-mix(in oklab,var(--tint,var(--surface-2)) 55%,var(--surface))}
+.tint[aria-pressed="true"]{outline:2px solid var(--fg);outline-offset:2px}
+.tint:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .sgrp .sg{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.04em}
 .si{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
 .si .sl{color:var(--muted)}
@@ -1228,16 +1236,28 @@ const STATS=[
  {id:'power_source',group:'Power',label:'On',text:t=>POWER_SOURCES[t.power_source]||'—'},
  {id:'battery_rate',group:'Power',label:'Rate',text:t=>batteryRate(t),
   why:'into the battery (+) or out of it (−)'},
- {id:'battery_pct',group:'Power',label:'Battery',text:t=>fig(t.capacity_pct,'%')},
- {id:'battery_left',group:'Power',label:'To empty',text:t=>batteryLeft(t),
-  why:'while discharging: the charge the battery reports over the current drawn'}];
+ {id:'battery_pct',group:'Power',label:'Battery',text:t=>batteryCharge(t),
+  why:'the charge now and when full, in Wh at the pack\'s design voltage'},
+ {id:'battery_left',group:'Power',label:'Time left',text:t=>batteryLeft(t),
+  head:t=>t.status==='Charging'?'To full':'To empty',
+  why:'at the current flowing now: to empty while it drains; while it charges, to where the charge mode stops'}];
+// The colours a section's box can take; Plain is the pane's own.
+const STAT_COLORS=[{id:'plain',name:'Plain'},
+ {id:'grey',name:'Grey',hex:'#8b9099'},{id:'red',name:'Red',hex:'#e5484d'},
+ {id:'orange',name:'Orange',hex:'#f76b15'},{id:'yellow',name:'Yellow',hex:'#ffc53d'},
+ {id:'green',name:'Green',hex:'#46a758'},{id:'teal',name:'Teal',hex:'#12a594'},
+ {id:'blue',name:'Blue',hex:'#0090ff'},{id:'purple',name:'Purple',hex:'#8e4ec6'},
+ {id:'pink',name:'Pink',hex:'#d6409f'}];
+const STAT_COLOR_BY_ID=Object.fromEntries(STAT_COLORS.map(c=>[c.id,c]));
 const STAT_BY_ID=Object.fromEntries(STATS.map(s=>[s.id,s]));
 const STAT_GROUPS=[...new Set(STATS.map(s=>s.group))];
 const ST=loadStats();
 function loadStats(){
-  const all={on:false,pos:'top',items:STATS.map(s=>s.id)};
+  const all={on:false,pos:'top',items:STATS.map(s=>s.id),colors:{}};
   try{const v=JSON.parse(localStorage.getItem(STATS_KEY))||{};
-    return {on:!!v.on,pos:v.pos==='bottom'?'bottom':'top',
+    const colors=Object.fromEntries(Object.entries(v.colors||{}).filter(([g,c])=>
+      STAT_GROUPS.includes(g)&&STAT_COLOR_BY_ID[c]));
+    return {on:!!v.on,pos:v.pos==='bottom'?'bottom':'top',colors,
       items:Array.isArray(v.items)?v.items.filter(id=>STAT_BY_ID[id]):all.items};}
   catch(_){return all;}
 }
@@ -1253,25 +1273,45 @@ function batteryRate(t){
   const w=t.current_ma*t.voltage_mv/1e6;
   return t.status==='Discharging'?`−${w.toFixed(1)} W`:t.status==='Charging'?`+${w.toFixed(1)} W`:'0 W';
 }
-// Hours:minutes until empty at the current drawn now; only while discharging.
-function batteryLeft(t){
-  if(t.status!=='Discharging'||!t.current_ma||t.charge_now_mah==null)return '—';
-  const m=Math.round(t.charge_now_mah/t.current_ma*60);
-  return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;
+// The charge as a percentage, and in Wh now and when full: mAh at the
+// pack's design voltage, as the battery reports no energy of its own.
+function batteryCharge(t){
+  if(t.capacity_pct==null)return '—';
+  const v=t.voltage_design_mv,wh=mah=>(mah*v/1e6).toFixed(1);
+  return v&&t.charge_now_mah!=null&&t.charge_full_mah
+    ?`${t.capacity_pct} % (${wh(t.charge_now_mah)} Wh/${wh(t.charge_full_mah)} Wh)`:`${t.capacity_pct} %`;
 }
+// Hours:minutes at the current flowing now: to empty while discharging, to
+// where charging stops while charging. Neither while it does neither.
+function batteryLeft(t){
+  const ma=t.current_ma,now=t.charge_now_mah;
+  if(!ma||now==null)return '—';
+  if(t.status==='Discharging')return hoursMinutes(now/ma);
+  if(t.status!=='Charging'||!t.charge_full_mah)return '—';
+  const to=t.charge_full_mah*chargeStop()/100-now;
+  return to>0?hoursMinutes(to/ma):'—';
+}
+// Where charging stops, in percent: the limit set, else the charge mode's, else full.
+function chargeStop(){return S.state.charge_threshold||chargeLimit(S.state.charge_profile)||100;}
+function hoursMinutes(h){const m=Math.round(h*60);return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`;}
+// A section's box, in its colour.
+function statBox(g){const c=STAT_COLOR_BY_ID[ST.colors[g]];
+  return c&&c.hex?`<div class="sgrp tinted" style="--tint:${c.hex}">`:'<div class="sgrp">';}
 // The pane's frame, drawn again when what it shows changes.
 function renderStats(){
   const el=$('#stats'),shown=statsShown();
   el.hidden=!shown.length;el.classList.toggle('bottom',ST.pos==='bottom');
   el.innerHTML=STAT_GROUPS.map(g=>{const its=shown.filter(s=>s.group===g);
-    return its.length?`<div class="sgrp"><span class="sg">${g}</span>${its.map(s=>
+    return its.length?`${statBox(g)}<span class="sg">${g}</span>${its.map(s=>
       `<span class="si"${s.why?` title="${esc(s.why)}"`:''}><span class="sl">${s.label}</span><b data-stat="${s.id}">—</b></span>`
     ).join('')}</div>`:'';}).join('');
   paintStats();
 }
 // Its figures, each poll.
 function paintStats(){
-  document.querySelectorAll('[data-stat]').forEach(b=>{b.textContent=STAT_BY_ID[b.dataset.stat].text(S.tel||{});});
+  const t=S.tel||{};
+  document.querySelectorAll('[data-stat]').forEach(b=>{const s=STAT_BY_ID[b.dataset.stat];
+    b.textContent=s.text(t);if(s.head)b.previousElementSibling.textContent=s.head(t);});
 }
 async function pollDock(){const l=await api('/api/lpp');if(l){S.lpp={...S.lpp,...l};paintStats();}}
 
@@ -3094,12 +3134,20 @@ function statsCard(){
       <button class="sw" id="statson" aria-pressed="${ST.on}"><i></i></button></div>
     ${ST.on?`<div class="seg" id="statspos" style="margin-top:var(--space-3)">${['top','bottom'].map(p=>
       `<button data-v="${p}" aria-pressed="${ST.pos===p}">${cap1(p)}</button>`).join('')}</div>
-    ${STAT_GROUPS.map(g=>`<div class="lbl" style="margin-top:var(--space-3)">${g}</div>
+    ${STAT_GROUPS.map(g=>`<div class="row" style="margin-top:var(--space-3)"><div class="lbl">${g}</div>
+      ${tintPicker(g)}</div>
       <div class="seg wrap" data-statgroup style="margin-top:var(--space-2)">${STATS.filter(s=>s.group===g).map(s=>
         `<button data-v="${s.id}" aria-pressed="${ST.items.includes(s.id)}">${s.label}</button>`).join('')}</div>`).join('')}
     ${statsWantGpu()?`<div class="lbl" style="margin-top:var(--space-2)">The GPU's clocks and load are
       read only while it's awake; reading them often can keep it from going back to sleep.</div>`:''}`:''}
   </div>`;
+}
+// A section's colour: a swatch each, Plain first.
+function tintPicker(g){
+  const cur=ST.colors[g]||'plain';
+  return `<div class="tints" role="group" aria-label="${g} colour" data-tintgroup="${g}">${STAT_COLORS.map(c=>
+    `<button class="tint" data-v="${c.id}" title="${c.name}" aria-label="${c.name}" aria-pressed="${cur===c.id}"${
+      c.hex?` style="--tint:${c.hex}"`:''}></button>`).join('')}</div>`;
 }
 // The time between reads of each source, the service's, for every window.
 const MONITOR_SOURCES=[
@@ -3126,6 +3174,10 @@ function bindStats(){
   const pos=$('#statspos');
   if(pos)pos.onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;
     ST.pos=b.dataset.v;saveStats();renderStats();render();};
+  document.querySelectorAll('[data-tintgroup]').forEach(g=>g.onclick=e=>{
+    const b=e.target.closest('[data-v]');if(!b)return;
+    if(b.dataset.v==='plain')delete ST.colors[g.dataset.tintgroup];else ST.colors[g.dataset.tintgroup]=b.dataset.v;
+    saveStats();renderStats();render();});
   document.querySelectorAll('[data-statgroup]').forEach(g=>g.onclick=e=>{
     const b=e.target.closest('[data-v]');if(!b)return;const id=b.dataset.v;
     ST.items=ST.items.includes(id)?ST.items.filter(x=>x!==id):[...ST.items,id];

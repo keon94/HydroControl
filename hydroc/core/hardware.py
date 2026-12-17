@@ -409,9 +409,11 @@ class Hardware:
         bat = power_supply("Battery")
         for key, f, scale in (("capacity_pct", "capacity", 1),
                               ("charge_now_mah", "charge_now", 1000),
+                              ("charge_full_mah", "charge_full", 1000),
                               ("charge_full_design_mah", "charge_full_design", 1000),
                               ("current_ma", "current_now", 1000),
-                              ("voltage_mv", "voltage_now", 1000)):
+                              ("voltage_mv", "voltage_now", 1000),
+                              ("voltage_design_mv", "voltage_min_design", 1000)):
             v = _read(os.path.join(bat, f))
             out[key] = int(v) // scale if v else None
         out["status"] = _read(os.path.join(bat, "status"))
