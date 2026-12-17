@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The presets on AC and battery are on the System page
+
+- The menus naming a preset for AC and one for battery moved from the
+  Battery page to System, beside the other things the machine does on its
+  own.
+
 ### Fan profiles have curves for air and for the dock
 
 - Each of your fan profiles has its own CPU and GPU curves for each

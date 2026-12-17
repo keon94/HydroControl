@@ -493,7 +493,7 @@ const NAV=[
  {id:'fans',name:'Fans',sub:'curve control · verified'},
  {id:'light',name:'Lighting',sub:'keyboard · chin bar'},
  {id:'lpp',name:'Cooling dock',sub:'LPP · Bluetooth LE',optional:true},
- {id:'sys',name:'System',sub:'platform toggles'},
+ {id:'sys',name:'System',sub:'platform toggles · on AC and battery'},
  {id:'settings',name:'Settings',sub:'this app'}];
 
 // Nav icons: the GUI polish design's set, plus Fans (its unused i-fan symbol)
@@ -2250,7 +2250,6 @@ function vBatt(){
   const cp=S.state.charge_profile;
   return `<div class="drift" id="fabricating" style="display:none"></div>
   ${saverCard()}
-  ${onPowerCard()}
   ${battLightCard()}
   <div class="card"><div class="kick">Charging mode</div>
     <div class="seg" id="charge">${CHARGE.map(c=>
@@ -2402,6 +2401,7 @@ function vSys(){
       <div class="lbl kv" style="font-size:11px">${t.path}</div></div>
       <button class="sw" data-toggle="${t.id}" aria-pressed="${!!S.state[t.id]}"><i></i></button></div>`).join('')}
   </div>
+  ${onPowerCard()}
   ${locksCard()}
   ${iccCard()}
   ${displayCard()}

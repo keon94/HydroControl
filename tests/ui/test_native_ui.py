@@ -99,6 +99,12 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("${onPowerCard()}", self.src)
         self.assertIn("data-ddsub", self.src)                 # a submenu per mode
 
+    def test_the_presets_on_power_are_on_the_system_page(self):
+        sys_ = self.src[self.src.index("function vSys(){"):]
+        batt = self.src[self.src.index("function vBatt(){"):]
+        self.assertIn("${onPowerCard()}", sys_[:sys_.index("\n}\n")])
+        self.assertNotIn("${onPowerCard()}", batt[:batt.index("\n}\n")])
+
     def test_air_and_water_settings_can_be_viewed(self):
         self.assertIn('id="coolseg"', self.src)
         self.assertIn("variants", self.src)
