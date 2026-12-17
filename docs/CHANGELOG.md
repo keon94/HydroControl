@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The window starts from a shell with a Python venv active
+
+- The `hydrocontrol` launcher ran whichever `python3` came first on the
+  PATH. With a venv ahead of the system's, that Python has no GTK, and the
+  window failed with "No module named 'gi'". It now runs `/usr/bin/python3`,
+  the one the installer checks and the services run on.
+  Run `sudo make install` again to rewrite the launcher.
+
 ### Nothing runs on unmeasured firmware until you say so
 
 - When the EC's or the BIOS's version is outside what the machine's data

@@ -54,6 +54,10 @@ DMI = "/sys/class/dmi/id"
 DKMS_NAME = "uniwill-laptop"
 SYSTEMD = "/etc/systemd/system"
 MODULES_LOAD = "/etc/modules-load.d"
+# The distribution's Python, the one its packages (GTK, PyYAML, ...) are
+# installed for. The units name it too. Never "python3" from PATH: in the
+# owner's session that can be any venv, without them.
+SYSTEM_PYTHON = "/usr/bin/python3"
 
 
 # ── which distribution ───────────────────────────────────────────────────────
@@ -601,7 +605,7 @@ def lpp_daemon_unit() -> str | None:
 LAUNCHER = """#!/bin/sh
 # HydroControl desktop app. The UI is served by the daemon; this is the window.
 export PYTHONPATH="{dir}${{PYTHONPATH:+:$PYTHONPATH}}"
-exec python3 -m ui.app "$@"
+exec {python} -m ui.app "$@"
 """
 
 
@@ -609,9 +613,9 @@ def install_desktop(plat: Platform) -> None:
     step("Installing the desktop application")
     probe = ('import gi; gi.require_version("Gtk","4.0"); '
              'gi.require_version("WebKit","6.0")')
-    if run(["python3", "-c", probe]).returncode == 0:
+    if run([SYSTEM_PYTHON, "-c", probe]).returncode == 0:
         with open("/usr/local/bin/hydrocontrol", "w") as fh:
-            fh.write(LAUNCHER.format(dir=TREE))
+            fh.write(LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON))
         os.chmod("/usr/local/bin/hydrocontrol", 0o755)
         os.makedirs("/usr/share/applications", exist_ok=True)
         shutil.copy(os.path.join(TREE, "ui", "app", "hydrocontrol.desktop"),

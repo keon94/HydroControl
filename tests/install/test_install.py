@@ -497,10 +497,20 @@ class DeployedCopyTest(unittest.TestCase):
 
     def test_the_launcher_doctor_and_menu_entry_use_the_copy(self):
         src = open(os.path.join(_ROOT, "install", "install.py")).read()
-        self.assertIn("LAUNCHER.format(dir=TREE)", src)
+        self.assertIn("LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON)", src)
         self.assertIn('os.path.join(TREE, "ui", "app", "hydrocontrol.desktop")', src)
         self.assertIn("cwd=TREE", src)
         self.assertNotIn("format(dir=DIR)", src)
+
+    def test_the_launcher_names_the_system_python(self):
+        """Not python3 from PATH: the owner's session can put a venv first,
+        one without GTK, and the window fails to start."""
+        launcher = install.LAUNCHER.format(dir="/opt/x", python=install.SYSTEM_PYTHON)
+        self.assertIn(f"exec {install.SYSTEM_PYTHON} -m ui.app", launcher)
+        self.assertNotRegex(launcher, r"(?m)^exec python3 ")
+        for name in ("hydroc-server", "hydroc-display"):
+            with open(os.path.join(_ROOT, "install", "systemd", f"{name}.service")) as fh:
+                self.assertIn(f"ExecStart={install.SYSTEM_PYTHON} -m ", fh.read(), name)
 
     def test_only_a_full_install_deploys(self):
         """module and repair run from wherever they are -- Repair runs from
