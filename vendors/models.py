@@ -188,6 +188,7 @@ class Identity:
     """Which variant this machine is, or why none."""
     variant: Variant | None
     why: str                                     # how it was decided, for people
+    checked: bool = True                         # False: something kept it from deciding
 
 
 @dataclass(frozen=True)
@@ -196,12 +197,16 @@ class Detected:
 
     `machine` is None whenever nothing may be written: the config is broken,
     no variant matches, or the variant is refused (its `refused`). The
-    daemon still starts and reads what it can; `why` says which.
+    daemon still starts and reads what it can; `why` says which. `checked`
+    is False when that's a fault rather than an answer: config/ or a class
+    is broken, or the chassis couldn't be read to confirm a DMI match.
     """
     machine: MachineProtocol | None
     variant: Variant | None
     why: str
     error: str | None = None                     # a broken config or class, verbatim
+    checked: bool = True                         # False: it couldn't be decided whether
+                                                 # this machine is supported
 
     @property
     def name(self) -> str:

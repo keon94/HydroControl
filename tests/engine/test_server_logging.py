@@ -19,6 +19,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from tests.engine.test_gate import open_gate
 from unittest import mock
 
 from hydroc import server
@@ -109,6 +110,7 @@ class BindTest(unittest.TestCase):
 class RequestLogTest(unittest.TestCase):
 
     def setUp(self):
+        open_gate(self)
         self.srv = server.Server(("127.0.0.1", 0), server.Handler)
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()

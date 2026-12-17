@@ -53,6 +53,17 @@ class ServicesTest(unittest.TestCase):
         s.stop()
         self.assertNotIn(("stop", "a"), log)     # never started, never stopped
 
+    def test_some_first_then_the_rest(self):
+        """The server starts the tokens at once and the rest when the gate opens."""
+        log = []
+        s = Services()
+        s.add(Recorder("a", log), Recorder("tokens", log), Recorder("b", log))
+        s.start(names={"tokens"})
+        self.assertEqual(log, [("start", "tokens")])
+        s.start()
+        s.start()
+        self.assertEqual(log, [("start", "tokens"), ("start", "a"), ("start", "b")])
+
     def test_names_are_unique(self):
         s = Services()
         s.add(Simple("a", lambda: None))

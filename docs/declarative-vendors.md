@@ -459,9 +459,9 @@ top level: it doesn't change with firmware.
    - in the section's `versions`: the section as written;
    - in a patch's `versions`: the section with that patch on top;
    - neither, or unreadable: the section as written, flagged unverified.
-     The UI names which firmware and what it was measured on. The runtime
-     checks in the class (for example the G2 waiting for `mode_record` to
-     follow) still catch firmware that doesn't respond.
+     The service holds until the owner answers (see "The startup gate"
+     below). The runtime checks in the class (for example the G2 waiting
+     for `mode_record` to follow) still catch firmware that doesn't respond.
    So a BIOS update leaves the EC data verified, and the other way round.
 5. **Merging:** nested maps merge one key at a time. Lists (`mode_cycle`,
    `reads`) are replaced as a whole. Each patch applies to its section only.
@@ -478,6 +478,30 @@ There is no per-register `verified:` field. Anything in a section counts as
 measured on its versions or its patch's, and git history records when.
 Adding a firmware version means measuring it, then either widening the
 section's range (nothing changed) or adding a patch.
+
+### The startup gate
+
+`hydroc/core/gate.py` decides at start, before the services run:
+
+| The machine | The app shows | The service |
+| --- | --- | --- |
+| matched, every part on a measured range or a patch | nothing | runs |
+| matched, a part unverified | Ignore, Ignore Once, Exit | held until answered |
+| no variant matches, or refused | "This device is not supported", then closes | held |
+| couldn't decide: config/ or a class broken, the chassis unreadable | what went wrong, Try again | held |
+
+- **Ignore** keeps the answer in `/var/lib/hydroc/accepted-firmware.json`,
+  for this variant and the unverified versions only. A later firmware asks
+  again. The owner takes responsibility for what is written.
+- **Ignore Once** runs it until the service restarts.
+- **Exit** closes the app and leaves the service held.
+
+While held, the server still answers the app: reads work, and every POST
+except `/api/gate` gets 423. `hydroc apply` from the command line asks the
+same question and refuses while it's held; Ignore Once doesn't carry over
+to it. The last two rows are decided again each time the app asks, since
+the machine can be unreadable for a moment at boot. `Detected.checked` tells
+them apart: False when a fault, not the machine, kept it from deciding.
 
 ### A refused variant
 
@@ -668,7 +692,8 @@ if m is not None and m.supports("modes"):
   `FEATURE_KEYS` stays only as the map from capability to the keys in a
   saved profile.
 - `/api/status` reports the machine's name, capabilities and firmware
-  status. The UI shows the unverified-firmware notice from that.
+  status. `/api/gate` reports whether the service is held and why, and
+  takes the owner's answer (see "The startup gate").
 - Generic concepts stay in the engine: presets and the button cycle, the
   fan-curve editor and its validation. They get their numbers from the
   variant's `defaults`, and are hidden on a machine without the capability.

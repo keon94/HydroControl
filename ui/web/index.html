@@ -445,9 +445,18 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   .hd,.content{padding-left:16px;padding-right:16px}
   .chart{height:200px}
 }
+/* The gate (hydroc.core.gate): asked before anything runs. Static, no
+   animation, like every other surface here. */
+dialog.gate{max-width:560px;padding:20px 22px;border-radius:var(--radius);
+  background:var(--surface);color:inherit;border:1px solid var(--border)}
+dialog.gate::backdrop{background:color-mix(in oklab,var(--bg) 80%,transparent)}
+dialog.gate h2{margin:0 0 10px;font-size:1.05rem}
+dialog.gate p{margin:0 0 10px;line-height:1.45}
+dialog.gate .gate-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 </style>
 </head>
 <body>
+<dialog class="gate" id="gate" aria-labelledby="gateTitle"></dialog>
 <div class="app">
   <header class="titlebar">
     <div class="tb-brand"><svg class="tb-logo" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c3.8 4.6 7.5 8.3 7.5 12.5a7.5 7.5 0 0 1-15 0C4.5 10.3 8.2 6.6 12 2z"/></svg>
@@ -726,10 +735,79 @@ async function applyFans(settings){
   try{await applySettings(settings);}finally{S.fanWriting=false;}
   render();
 }
+// The gate (hydroc.core.gate). Until the machine is one config/ supports,
+// on firmware measured or accepted, the service runs nothing and writes
+// nothing; this asks the owner, or says the machine isn't supported.
+async function checkGate(){
+  const g=await api('/api/gate');if(!g)return;
+  S.gate=g;S.held=g.state!=='open';
+  const dlg=document.getElementById('gate');
+  if(g.state==='open'){if(dlg.open)dlg.close();return;}
+  dlg.innerHTML=g.state==='unsupported'?gateUnsupported(g)
+    :g.state==='unchecked'?gateUnchecked(g):gateAsk(g.ask||{});
+  dlg.querySelectorAll('[data-gate]').forEach(b=>
+    b.addEventListener('click',()=>answerGate(b.dataset.gate)));
+  if(!dlg.open)dlg.showModal();
+}
+function gateAsk(a){
+  const list=(m,f)=>Object.entries(m||{}).map(([p,v])=>`${p.toUpperCase()} ${esc(f(v))}`)
+    .join(' and ');
+  return `<h2 id="gateTitle">Unverified firmware on this ${esc(a.name||'machine')}</h2>
+    <p>This machine is running ${list(a.running,v=>v||'unreadable')}, but
+    HydroControl's data for it was measured on ${list(a.measured,v=>v)}.</p>
+    <p>Writing to it may not do what it does on measured firmware. Nothing
+    runs until you choose.</p>
+    <p><b>Ignore</b> runs HydroControl on this firmware from now on, and you
+    take responsibility for what it writes. <b>Ignore Once</b> runs it until
+    the service restarts. <b>Exit</b> closes the app and keeps the service held.</p>
+    <p class="gate-err" id="gateErr"></p>
+    <div class="gate-acts">
+      <button class="btn btn-secondary" data-gate="exit">Exit</button>
+      <button class="btn btn-secondary" data-gate="ignore-once">Ignore Once</button>
+      <button class="btn btn-primary" data-gate="ignore">Ignore</button></div>`;
+}
+function gateUnsupported(g){
+  return `<h2 id="gateTitle">This device is not supported</h2>
+    <p>${esc(g.why||'No machine in HydroControl\'s data matches this one.')}</p>
+    <p>HydroControl won't run on it.</p>
+    <div class="gate-acts"><button class="btn btn-primary" data-gate="close">Close</button></div>`;
+}
+// Something kept the service from deciding (a broken config, a chassis it
+// couldn't read yet): not a verdict on the device, so it can be asked again.
+function gateUnchecked(g){
+  return `<h2 id="gateTitle">HydroControl couldn't check this device</h2>
+    <p>${esc(g.why||'The service could not identify this machine.')}</p>
+    <p>Nothing runs until it can. If the platform driver is still loading,
+    try again in a moment.</p>
+    <div class="gate-acts">
+      <button class="btn btn-secondary" data-gate="close">Close</button>
+      <button class="btn btn-primary" data-gate="retry">Try again</button></div>`;
+}
+async function answerGate(choice){
+  if(choice==='close'){closeApp();return;}
+  if(choice==='retry'){await checkGate();return;}
+  const r=await api('/api/gate',{method:'POST',body:JSON.stringify({choice})});
+  if(choice==='exit'){closeApp();return;}
+  if(r&&r.ok){await checkGate();refreshState();return;}
+  const err=document.getElementById('gateErr');
+  if(err)err.textContent=r&&r.token===false
+    ?'Only the HydroControl app can answer this.':(r&&r.error)||'The service did not answer.';
+}
+// The native window closes through its message handler (ui/app/desktop.py);
+// a browser tab the page didn't open can't close itself, so it says so.
+function closeApp(){
+  const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.hydroc;
+  if(h){h.postMessage('close');return;}
+  window.close();
+  document.getElementById('gate').innerHTML=
+    '<p>HydroControl isn\'t running. You can close this tab.</p>';
+}
 async function poll(){
   const t=await api('/api/telemetry');
   if(t){
     S.tel=t;S.status.offline=false;
+    // The gate shut (the service restarted on unverified firmware) or opened.
+    if(t.held!==undefined&&t.held!==S.held)checkGate();
     // A preset was put in force elsewhere (the button, another window).
     if(t.preset_seq!==undefined){
       if(S.presetSeq!==undefined&&t.preset_seq!==S.presetSeq)refreshState();
@@ -2973,7 +3051,9 @@ window.addEventListener('keydown',e=>{
   if(S.ddOpen&&e.key==='Escape'){S.ddOpen=null;S.ddSub=null;render();}});
 window.addEventListener('resize',sizeCurves);
 // The nav needs no live data, so it does not wait for the first EC read.
-renderNav();refreshState();poll();setInterval(poll,1000);setInterval(refreshState,10000);
+// Escape would dismiss the gate's question without an answer.
+document.getElementById('gate').addEventListener('cancel',e=>e.preventDefault());
+renderNav();checkGate();refreshState();poll();setInterval(poll,1000);setInterval(refreshState,10000);
 logBind();if(loadShowLogs())setShowLogs(true);
 </script>
 </body>

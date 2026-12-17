@@ -609,6 +609,12 @@ changes (`hydroc/security/apitoken.py`). A client that cannot read the token get
 read-only app. `acpi_call` is root-only by nature, which is another reason EC
 access stays in the daemon.
 
+Before any of that writes, the firmware gate (`hydroc/core/gate.py`) must be
+open: the machine supported, and its firmware measured or accepted by the
+owner. Until then the services don't start and POSTs get 423. The states and
+the owner's three answers are in docs/declarative-vendors.md, "The startup
+gate".
+
 What root runs is root's too. The installer deploys the checkout to
 `/opt/hydrocontrol` (`install/deploy.py`): git's tracked files, copied as root
 0644/0755, no symlinks, staged beside the old copy and swapped in by a rename,

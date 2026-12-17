@@ -21,6 +21,7 @@ from unittest import mock
 from hydroc.core import hardware, machine
 from hydroc.core.hardware import GROUPS, Hardware
 from hydroc.performance import fans, power
+from tests.engine.test_gate import open_gate
 from tests.engine.stub_machine import CURVE, NoModes, StubPower, detected
 from vendors.models import FanCurves, FanPoint
 from vendors.protocols import CAPABILITY_METHODS, check_class
@@ -349,6 +350,7 @@ class Server(Base):
 
     def setUp(self):
         super().setUp()
+        open_gate(self)
         self.saved = dict(MINE, fan_boost=True)
         from hydroc import server
         self.server = server

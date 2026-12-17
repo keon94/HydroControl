@@ -15,6 +15,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from tests.engine.test_gate import open_gate
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
@@ -25,6 +26,7 @@ from hydroc import server
 class TokenRouteTest(unittest.TestCase):
 
     def setUp(self):
+        open_gate(self)
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)

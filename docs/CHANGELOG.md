@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Nothing runs on unmeasured firmware until you say so
+
+- When the EC's or the BIOS's version is outside what the machine's data
+  was measured on, the service holds and the app asks: **Ignore** (runs on
+  this firmware from now on, and you take responsibility for what it
+  writes), **Ignore Once** (until the service restarts) or **Exit**.
+  Nothing is put back at boot and nothing is written until you answer.
+- On a machine no config matches, the app says the device isn't supported
+  and closes. When it couldn't tell (a broken config, or the chassis not
+  readable yet), it says what went wrong and offers Try again instead.
+- `hydroc apply` refuses while the service is held.
+
 ### Firmware versions by range, the EC and BIOS apart
 
 - A machine's data is now split by the firmware that owns it: the EC's

@@ -18,6 +18,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from tests.engine.test_gate import open_gate
 from http.server import ThreadingHTTPServer
 from unittest import mock
 
@@ -29,6 +30,7 @@ TIMEOUT = 5          # generous; the bug hung forever, it does not hang briefly
 class PostRoutesAnswerTest(unittest.TestCase):
 
     def setUp(self):
+        open_gate(self)
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         self.srv.daemon_threads = True
         self.port = self.srv.server_address[1]

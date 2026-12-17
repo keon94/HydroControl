@@ -333,6 +333,7 @@ class Detect(unittest.TestCase):
             d = loader.detect()
         self.assertIsNone(d.machine)
         self.assertIn("couldn't be read", d.why)
+        self.assertFalse(d.checked)
 
     def test_a_broken_config_is_read_only_with_the_reason(self):
         self.machine()
@@ -340,6 +341,7 @@ class Detect(unittest.TestCase):
         self.assertIsNone(d.machine)
         self.assertIn("config/ is broken", d.why)
         self.assertTrue(d.error)
+        self.assertFalse(d.checked)
 
     def test_a_broken_class_is_read_only_with_the_reason(self):
         self.machine()

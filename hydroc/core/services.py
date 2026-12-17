@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from hydroc.core.models import ServiceState
 
@@ -86,9 +86,12 @@ class Services:
     def get(self, name: str) -> Service | None:
         return next((s for s in self._all if s.name == name), None)
 
-    def start(self) -> None:
+    def start(self, names: Collection[str] | None = None) -> None:
+        """Start those not running yet, in order: all, or only `names`."""
         for s in self._all:
             st = self._state[s.name]
+            if st.running or (names is not None and s.name not in names):
+                continue
             try:
                 s.start()
             except Exception as e:                       # noqa: BLE001

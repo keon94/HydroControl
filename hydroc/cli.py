@@ -428,6 +428,17 @@ def fmt(d: dict) -> str:
     return "\n".join(f"  {k:<{width}}  {v}" for k, v in d.items())
 
 
+def check_gate() -> None:
+    """The service's gate, asked here too: a write from the command line
+    waits for the same answer the app asks for."""
+    from hydroc.core.gate import FirmwareGate
+    gate = FirmwareGate(machine.current)
+    gate.start(lambda: None)
+    if gate.held:
+        raise SystemExit(f"apply is held: {gate.status()['why']}\n"
+                         "Answer it in the app (Ignore or Ignore Once) first.")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="hydroc")
     ap.add_argument("command",
@@ -505,6 +516,8 @@ def main(argv=None) -> int:
     # apply
     if os.geteuid() != 0 and not args.dry_run:
         raise SystemExit("apply needs root (or use --dry-run)")
+    if not args.dry_run:
+        check_gate()
 
     from hydroc.apply import apply_saved
     r = apply_saved(hw, profile, src, args.reason, dry_run=args.dry_run)

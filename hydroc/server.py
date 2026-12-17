@@ -63,6 +63,7 @@ from hydroc.security import apitoken
 from hydroc.battery import dimming as batterylight, powersaver
 from hydroc.battery import events as battery_events
 from hydroc.core import events
+from hydroc.core.gate import FirmwareGate
 from hydroc.core.services import Services, Simple
 from hydroc.apply import ApplyService, apply_saved
 from hydroc.lpp import events as lpp_events
@@ -916,7 +917,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({**(_telemetry.get() or {}),
                                "preset_seq": _preset_seq[0],
                                "fan_seq": _hw.fan_state.seq,
-                               "cooling": cooling_now()})
+                               "cooling": cooling_now(),
+                               "held": _gate.held})
+        if route == "/api/gate":
+            return self._json(_gate.status())
         if route == "/api/rgb/status":
             kb_ok, kb_why = rgb.keyboard_available()
             cb_ok, cb_why = rgb.chinbar_available()
@@ -1072,6 +1076,16 @@ class Handler(BaseHTTPRequestHandler):
                                         f"(no valid {apitoken.HEADER})"}, 403)
         payload = self._body()
         log.debug("POST %s %.500s", route, json.dumps(payload))
+
+        if route == "/api/gate":
+            return self._json(_gate.answer(str(payload.get("choice", ""))))
+        if _gate.held:
+            # Nothing is written until the owner has answered for this
+            # machine and its firmware (hydroc.core.gate).
+            return self._json({"ok": False, "held": True, "error":
+                               "held: HydroControl hasn't been cleared to run "
+                               "on this machine's firmware; answer the app's "
+                               "question first"}, 423)
 
         if route == "/api/gpu/set":
             # Not folded into /api/apply on purpose. Everything that route
@@ -1414,6 +1428,7 @@ def _thread_died(args) -> None:
 
 
 _services = Services()
+_gate = FirmwareGate(machine.current)
 
 
 def _apply_saved(reason: str):
@@ -1478,7 +1493,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _terminate)      # systemctl stop
 
     add_services(_services)
-    _services.start()
+    # The app's token first, so the window can answer the gate; the rest
+    # once the gate opens (at once, on measured firmware).
+    _services.start(names={"tokens"})
+    _gate.start(_services.start)
     log.info("listening on http://%s:%d (loopback only)", *srv.server_address[:2])
     try:
         srv.serve_forever()

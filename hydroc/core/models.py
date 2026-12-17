@@ -104,3 +104,19 @@ class Applied:
     lines: list[str] = field(default_factory=list)      # what it did
     warnings: list[str] = field(default_factory=list)   # what didn't take
     ok: bool = True
+
+
+@dataclass(frozen=True)
+class FirmwareAsk:
+    """Firmware the machine's data wasn't measured on, put to the owner
+    before anything runs (hydroc.core.gate)."""
+    variant: str                     # the variant's key
+    name: str                        # the machine, for people
+    running: dict[str, str | None]   # the unverified parts: {"ec": "1.51"}
+    measured: dict[str, str]         # what their data was measured on: {"ec": "1.50"}
+    note: str                        # the two in a sentence, for the log
+
+    def to_dict(self) -> dict:
+        return {"variant": self.variant, "name": self.name, "running": dict(self.running),
+                "measured": dict(self.measured), "note": self.note}
+

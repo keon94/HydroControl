@@ -395,6 +395,11 @@ class Window(Gtk.ApplicationWindow):
         # Optional matugen palette. Absent, the built-in Nocturne tokens stand
         # and nothing degrades -- most testers will never have this file.
         self.content = WebKit.UserContentManager()
+        # The page closes the window: the owner chose Exit at the firmware
+        # question, or the machine isn't supported (hydroc.core.gate).
+        # Connected before registering, as WebKit advises.
+        self.content.connect("script-message-received::hydroc", self._on_page_message)
+        self.content.register_script_message_handler("hydroc", None)
         self._palette_sheet = None
         self._load_palette()
         self._watch_palette()
@@ -412,6 +417,11 @@ class Window(Gtk.ApplicationWindow):
         self._action: str | None = "start"
         self._poll = GLib.timeout_add(POLL_MS, self._tick)
         self._tick()
+
+    def _on_page_message(self, _content: WebKit.UserContentManager, value) -> None:
+        """window.webkit.messageHandlers.hydroc.postMessage("close")."""
+        if value.to_string() == "close":
+            self.close()
 
     # -- matugen palette --------------------------------------------------
 

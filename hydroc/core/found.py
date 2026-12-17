@@ -31,8 +31,7 @@ import os
 import tempfile
 from datetime import datetime
 
-STATE_DIR = "/var/lib/hydroc"
-FOUND_PATH = os.path.join(STATE_DIR, "found-at-boot.json")
+from hydroc.core.consts_paths import FOUND_PATH
 
 # Keys that are live readings rather than settings. Comparing them against
 # stored intent would report a difference on every boot and teach everyone to

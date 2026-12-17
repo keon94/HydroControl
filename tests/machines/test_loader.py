@@ -513,6 +513,7 @@ class Identify(Fixture):
         found = loader.identify(self.config(), dmi, lambda c: {"project_id": 0x30})
         self.assertIsNone(found.variant)
         self.assertIn("no variant's DMI", found.why)
+        self.assertTrue(found.checked)              # an answer: not supported
 
     def test_a_missing_dmi_field_matches_nothing(self):
         dmi = {"sys_vendor": "Acme"}
@@ -523,12 +524,14 @@ class Identify(Fixture):
         found = loader.identify(self.config(), self.DMI, lambda c: {"project_id": 0x31})
         self.assertIsNone(found.variant)
         self.assertIn("readings don't match", found.why)
+        self.assertTrue(found.checked)
 
     def test_an_unreadable_chassis_matches_nothing(self):
         for read in (lambda c: None, mock.Mock(side_effect=OSError("no acpi_call"))):
             found = loader.identify(self.config(), self.DMI, read)
             self.assertIsNone(found.variant)
             self.assertIn("couldn't be read", found.why)
+            self.assertFalse(found.checked)         # a fault: try again
 
     def test_the_chassis_tells_twins_apart(self):
         twin = copy.deepcopy(VARIANT)
@@ -545,6 +548,7 @@ class Identify(Fixture):
         found = loader.identify(self.config(twin), self.DMI, lambda c: {"project_id": 0x30})
         self.assertIsNone(found.variant)
         self.assertIn("more than one variant", found.why)
+        self.assertFalse(found.checked)
 
     def test_a_refused_variant_is_still_identified(self):
         doc = family(refused())

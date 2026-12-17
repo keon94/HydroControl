@@ -651,10 +651,10 @@ def identify(config: Config, dmi: Mapping[str, str],
         unread = sorted(c for c, r in readings.items() if r is None)
         if unread:
             return Identity(None, f"DMI says {names}, but the {', '.join(unread)} "
-                                  f"chassis couldn't be read to confirm it")
+                                  f"chassis couldn't be read to confirm it", checked=False)
         return Identity(None, f"DMI says {names}, but the chassis readings don't match")
     return Identity(None, f"more than one variant matches: "
-                          f"{', '.join(v.key for v in matched)}")
+                          f"{', '.join(v.key for v in matched)}", checked=False)
 
 
 # -- the classes ---------------------------------------------------------------
@@ -764,7 +764,8 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
     try:
         config = load(config_dir)
     except ConfigError as e:
-        return Detected(None, None, "the machine data in config/ is broken", str(e))
+        return Detected(None, None, "the machine data in config/ is broken", str(e),
+                        checked=False)
 
     problems = []
     if classes is None:
@@ -773,13 +774,13 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
     problems += class_problems(config, classes)
     if problems:
         return Detected(None, None, "the machine classes in vendors/ are broken",
-                        "\n".join(problems))
+                        "\n".join(problems), checked=False)
 
     dmi = read_dmi(dmi_fields(config), dmi_dir)
     ident = identify(config, dmi, read_chassis or _read_chassis(config))
     v = ident.variant
     if v is None:
-        return Detected(None, None, ident.why)
+        return Detected(None, None, ident.why, checked=ident.checked)
     if v.refused:
         return Detected(None, v, v.refused)
 
@@ -794,5 +795,5 @@ def detect(config_dir: str = CONFIG_DIR, dmi_dir: str = DMI,
         machine = cls(data)
     except Exception as e:                       # noqa: BLE001 -- read-only, with the reason
         return Detected(None, v, f"{cls.__qualname__} could not be built",
-                        f"{type(e).__name__}: {e}")
+                        f"{type(e).__name__}: {e}", checked=False)
     return Detected(machine, v, ident.why)
