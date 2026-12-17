@@ -99,6 +99,9 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("if(!names.length&&!on)return '';", sec)
         self.assertNotIn("<textarea", self.src)
         self.assertIn("S.tools=pz.tools", self.src)
+        # The list the toolkit draws for the choice is dark, its text light.
+        self.assertIn(".toolrow select{color-scheme:dark;color:var(--fg)}", self.src)
+        self.assertIn(".toolrow option{background:var(--surface-2);color:var(--fg)}", self.src)
         save = self.src[self.src.index("async function saveShown"):][:700]
         self.assertIn("cpu_tool:toolOf(vs,'cpu_tool')", save)
         self.assertIn("out[k+'_system']=t==null", self.src[self.src.index("function settingsOf"):][:900])

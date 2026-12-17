@@ -316,6 +316,10 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .toolrow select,.toolrow input{background:var(--surface-2);color:inherit;border:1px solid var(--border);
   border-radius:var(--radius-sm);padding:4px 8px;font:400 12px var(--font-mono)}
 .toolrow input{flex:1;min-width:0}
+/* The list a select opens is drawn by the toolkit, in its own (light) theme
+   unless told otherwise: dark, with its colours set, so it's never white on white. */
+.toolrow select{color-scheme:dark;color:var(--fg)}
+.toolrow option{background:var(--surface-2);color:var(--fg)}
 .toolrow select:focus,.toolrow input:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
 .tempin[aria-invalid="true"]{border-color:var(--danger)}
 .tccset{display:inline-flex;align-items:center;gap:8px}
