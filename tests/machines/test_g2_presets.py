@@ -67,15 +67,15 @@ class G2Presets(unittest.TestCase):
     def test_each_built_in_has_its_cpu_limits(self):
         got = {p["id"]: p["cpu_power_w"] for p in presets.describe(self.m, {})}
         self.assertEqual(got, {"beast": {"sustained": 145, "short": 160},
-                               "balanced": {"sustained": 65, "short": 90},
-                               "office": {"sustained": 45, "short": 65}})
+                               "balanced": {"sustained": 85, "short": 85},
+                               "office": {"sustained": 45, "short": 45}})
 
     def test_a_built_in_sends_its_limits_to_the_smu(self):
         out = self.d.presets.apply("office")
         self.assertTrue(out["ok"], out["changes"])
         self.assertEqual(out["applied"], "office")
         self.assertEqual([arg for _box, _op, arg in self.fake.smu_sends[-2:]],
-                         [45_000, 65_000])
+                         [45_000, 45_000])
 
 
 if __name__ == "__main__":

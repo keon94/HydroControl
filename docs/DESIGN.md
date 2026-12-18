@@ -676,7 +676,8 @@ name. The engine's own `EC` object writes nothing. See
      `config/` may give its built-in CPU limits of its own (core.yaml's
      mode `cpu_power`, checked against the variant's `cpu_power` by the
      loader), and then those are written with the mode. On the G2, Office
-     holds 45/65 W, Balanced 65/90 W and Beast 145/160 W (sustained/short).
+     holds 45/45 W, Balanced 85/85 W and Beast 145/160 W (sustained/short),
+     what each mode's firmware does on its own (measured 2026-12-15).
      A built-in can't be changed, so the page shows its switches read-only.
      The user's presets live in the profile under `presets`.
    - Each mode is a category: its built-in preset, which can't be changed,

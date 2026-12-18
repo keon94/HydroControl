@@ -30,8 +30,8 @@ Measured on the machine:
   is set. The modes were measured with it clear: if one won't switch,
   hand the GPU's power back to the system.
 - **CPU power.** Sustained 25–145 W and Short 25–160 W, through the AMD
-  SMU. Each mode's own preset holds limits of its own: Office 45/65 W,
-  Balanced 65/90 W, Beast 145/160 W. This
+  SMU. Each mode's own preset holds what its firmware does by itself:
+  Office 45/45 W, Balanced 85/85 W, Beast 145/160 W. This
   needs the ryzen_smu kernel module
   (a DKMS package; it loads on its own once installed). The SMU's limits
   can't be read back, so they're sent again with every apply. Handing them

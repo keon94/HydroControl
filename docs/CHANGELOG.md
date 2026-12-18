@@ -7,9 +7,10 @@
 - A mode in `config/` can give its built-in preset CPU limits
   (`cpu_power` under the mode in core.yaml); the loader checks they name
   every limit, sit in its range and never fall below an earlier one.
-- On the G2: Office holds 45 W sustained and 65 W short, Balanced 65 W
-  and 90 W, and Beast 145 W and 160 W. Until now the built-ins left the
-  CPU to the firmware, and the page drew their sliders at the top of the
+- On the G2 they're what each mode's firmware does on its own (measured
+  2026-12-15): Office 45 W sustained and short, Balanced 85 W, and Beast
+  145 W sustained and 160 W short. Until now the built-ins left the CPU
+  to the firmware, and the page drew their sliders at the top of the
   range.
 - The G2's short limit goes to 160 W. It stopped at 145 W because only
   lowering had been measured, but Beast's own firmware already bursts to

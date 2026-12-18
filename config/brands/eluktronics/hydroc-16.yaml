@@ -498,25 +498,21 @@ variants:
           icon: "🚀"
           description: The machine's own top mode. 145 W sustained, 160 W short, purple LED.
           refused_on: [battery]
-          cpu_power: { sustained: 145, short: 160 }   # the firmware's own, written again
+          cpu_power: { sustained: 145, short: 160 }   # each mode's: the firmware's own
         balanced:
           value: 0x20
           reads: [0x00]
           label: Balanced
           icon: "⚖️"
-          description: >-
-            The machine's own middle mode, held to 65 W sustained and 90 W
-            short (its firmware's own is 85 W for both). Blue LED.
+          description: The machine's own middle mode. 85 W sustained and short, blue LED.
           refused_on: [battery]
-          cpu_power: { sustained: 65, short: 90 }
+          cpu_power: { sustained: 85, short: 85 }
         office:
           value: 0xA0
           label: Office
           icon: "🍃"
-          description: >-
-            The machine's own quiet mode: 45 W sustained, and 65 W short (its
-            firmware's own is 45 W for both). Green LED.
-          cpu_power: { sustained: 45, short: 65 }
+          description: The machine's own quiet mode. 45 W sustained and short, green LED.
+          cpu_power: { sustained: 45, short: 45 }
       mode_cycle: [beast, balanced, office]   # the firmware's own order
 
       # The driver offers the charging modes (charge_types), and 0x07A6 bits
@@ -583,9 +579,10 @@ variants:
         # selecting a mode put the firmware's limit back. Only lowering was
         # measured, so neither goes past what Beast itself does: 144 W held,
         # and 158 W for the first 11 s of a load (2026-12-15,
-        # tmp/g2-perfmode-power.json). Each mode's own limits are its
-        # built-in preset's (modes above): the firmware's own were 85 W in
-        # Balanced and 45 W in Office, without a burst above either.
+        # tmp/g2-perfmode-power.json). Each mode's built-in preset holds
+        # what its firmware does on its own (modes above), from the same
+        # measurement: Beast 144/158 W, Balanced 84/85 W and Office 44/45 W,
+        # each held flat at its cap.
         via: smu
         limits:
           sustained:
