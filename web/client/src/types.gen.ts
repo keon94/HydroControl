@@ -2886,7 +2886,8 @@ export type Risk = {
  * Rtx
  *
  * The discrete GPU: its runtime PM state, how long awake and, while
- * it is, the processes holding it open.
+ * it is, why: whether the driver lets it sleep (runtime_d3), the displays
+ * lit on it, and the processes holding it open.
  */
 export type Rtx = {
     /**
@@ -2901,6 +2902,14 @@ export type Rtx = {
      * Awake S
      */
     awake_s?: number | null;
+    /**
+     * Runtime D3
+     */
+    runtime_d3?: boolean | null;
+    /**
+     * Displays
+     */
+    displays?: Array<string> | null;
     /**
      * Holders
      */

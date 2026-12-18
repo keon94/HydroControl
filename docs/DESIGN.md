@@ -397,7 +397,10 @@ decoder holding it open and `nvidia-persistenced` running. Fine-grained RTD3 wor
 so taking the RTX out of the session (Hyprland on the iGPU only, a logout) buys
 nothing for browsing and video. It is *watched* instead: its `runtime_status` is
 read whenever the Battery page asks — which, unlike `nvidia-smi`, never wakes it — and the UI says when
-it is awake on battery and which processes hold it. ~29 W was seen with it at P0.
+it is awake on battery, and why, the first cause that applies: the driver has runtime D3 off
+(`/proc/driver/nvidia/gpus/<bdf>/power` says "Disabled by default", as on the G2 with
+driver 620, so nothing else matters), a display is lit on one of its own outputs (an HDMI
+port wired to it), or the processes holding it open. ~29 W was seen with it at P0.
 HyDE's `uwsm/env.d/01-gpu.sh` sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` and
 `VK_LAYER_NV_optimus=1` on hybrid setups, steering GL and Vulkan apps to it — the
 first place to look when it wakes.

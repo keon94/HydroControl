@@ -2851,6 +2851,19 @@ function onPowerCard(){
       change of source.</div>
     <div class="lbl" id="onpowermsg" style="margin-top:var(--space-2)"></div></div>`;
 }
+// How long the RTX has been awake, in the unit that reads best.
+function awakeFor(s){return s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h';}
+// Why the RTX is awake, the cause that wins first: a driver that never lets
+// it sleep, then a display lit on it, then what holds it open.
+function rtxWhy(r){
+  if(r.runtime_d3===false)return `It can't sleep at all: the NVIDIA driver has runtime D3 off
+    (/proc/driver/nvidia/gpus/*/power says "Disabled by default"), so closing what holds it
+    changes nothing. NVIDIA's option for it is NVreg_DynamicPowerManagement=0x02, set in
+    /etc/modprobe.d, then a reboot.`;
+  const shown=(r.displays||[]).length?`${esc(r.displays.join(', '))} ${r.displays.length>1?'are':'is'}
+    wired to the RTX: it stays awake while a display is lit there. `:'';
+  return shown+`Open on it: ${esc((r.holders||[]).join(', ')||'nothing found')}.`;
+}
 function saverCard(){
   const p=S.saver;
   if(!p)return '';
@@ -2870,8 +2883,8 @@ function saverCard(){
       at ${p.brightness_cap_pct}% — never raised. Everything is given back on release,
       except brightness or a profile you changed yourself.</div>
     ${awake?`<div class="lbl" style="color:var(--color-warn)">The RTX is awake${
-      r.awake_s!=null?' ('+Math.round(r.awake_s/60)+' min)':''} — on battery that costs
-      more than everything above together. Open on it: ${esc((r.holders||[]).join(', ')||'nothing found')}.</div>`:''}
+      r.awake_s!=null?' ('+awakeFor(r.awake_s)+')':''} — on battery that costs
+      more than everything above together. ${rtxWhy(r)}</div>`:''}
     ${hzHigh?`<div class="lbl" style="color:var(--color-warn)">The panel is at ${hz} Hz. Power Saver
       leaves refresh rate to hyprmoncfg — switching to ${p.panel_hz_target} Hz there saves more.</div>`:''}
     ${errs.length?`<div class="lbl" style="color:var(--color-danger)">${esc(errs.join(' · '))}</div>`:''}

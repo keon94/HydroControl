@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Power Saver says why the RTX is awake
+
+- The warning named every process holding the RTX open, even when none of
+  them was the reason. It now gives the first cause that applies: the
+  NVIDIA driver has runtime D3 off, so the RTX can't sleep at all (the
+  case on the G2 with driver 620, which reports "Disabled by default"); a
+  display is lit on one of the RTX's own outputs; or, failing both, what
+  holds it open.
+- How long it has been awake counts from boot when it has never slept,
+  rather than from the first time the page looked (it said 112 min after
+  34 h), and long spells read in hours.
+
 ### The interfaces split by language: web/, desktop/, api/
 
 - `ui/` is gone. `web/` holds the page the daemon serves and its

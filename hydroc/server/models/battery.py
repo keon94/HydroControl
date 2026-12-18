@@ -59,11 +59,14 @@ class SaverRun(ApiModel):
 
 class Rtx(ApiModel):
     """The discrete GPU: its runtime PM state, how long awake and, while
-    it is, the processes holding it open."""
+    it is, why: whether the driver lets it sleep (runtime_d3), the displays
+    lit on it, and the processes holding it open."""
 
     present: bool
     state: str | None = None
     awake_s: int | None = None
+    runtime_d3: bool | None = None
+    displays: list[str] | None = None
     holders: list[str] | None = None
 
 

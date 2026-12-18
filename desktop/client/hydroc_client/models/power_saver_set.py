@@ -30,7 +30,8 @@ class PowerSaverSet:
         brightness_cap_pct (int):
         watcher (Watcher): What follows the power source, with the events hub under it.
         rtx (Rtx): The discrete GPU: its runtime PM state, how long awake and, while
-            it is, the processes holding it open.
+            it is, why: whether the driver lets it sleep (runtime_d3), the displays
+            lit on it, and the processes holding it open.
         ok (bool):
         on_battery (bool | None | Unset):
         ppd_changed (None | str | Unset):

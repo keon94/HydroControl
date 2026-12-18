@@ -8280,6 +8280,31 @@
             ],
             "title": "Awake S"
           },
+          "runtime_d3": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime D3"
+          },
+          "displays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displays"
+          },
           "holders": {
             "anyOf": [
               {
@@ -8301,7 +8326,7 @@
           "present"
         ],
         "title": "Rtx",
-        "description": "The discrete GPU: its runtime PM state, how long awake and, while\nit is, the processes holding it open."
+        "description": "The discrete GPU: its runtime PM state, how long awake and, while\nit is, why: whether the driver lets it sleep (runtime_d3), the displays\nlit on it, and the processes holding it open."
       },
       "Running": {
         "properties": {
