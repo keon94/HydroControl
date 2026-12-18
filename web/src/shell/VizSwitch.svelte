@@ -3,7 +3,7 @@
 <script lang="ts">
   import { VIZ } from "../lib/consts";
   import type { Prefs } from "../lib/prefs.svelte";
-  import Icon from "./Icon.svelte";
+  import Icon from "../lib/controls/Icon.svelte";
 
   let { prefs }: { prefs: Prefs } = $props();
 </script>

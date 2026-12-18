@@ -15,6 +15,8 @@
   import Battery from "./battery/Battery.svelte";
   import Lighting from "./lighting/Lighting.svelte";
   import { LightingPage } from "./lighting/lighting.svelte";
+  import Fans from "./fans/Fans.svelte";
+  import { FansPage } from "./fans/fans.svelte";
   import Overview from "./overview/Overview.svelte";
   import Settings from "./settings/Settings.svelte";
   import Banners from "./shell/Banners.svelte";
@@ -41,6 +43,8 @@
   // The server's log, kept while its pane is hidden: shown again, it picks up after the last line.
   const logs = new LogFeed(daemon.client);
   let sideWidth = $state(0);
+  // A page that edits keeps its draft while another section is shown.
+  const fans = new FansPage(daemon);
   // The GPU's figures are asked for only while one of its graphs is in view:
   // reading them can wake it. The statistics pane's figures, while it shows
   // them. The stream is opened again when either changes, and closed with the page.
@@ -73,6 +77,8 @@
           <Battery {daemon} />
         {:else if section === "light"}
           <Lighting {daemon} page={lighting} />
+        {:else if section === "fans"}
+          <Fans {daemon} page={fans} />
         {:else if section === "sys"}
           <System {daemon} />
         {:else if section === "settings"}

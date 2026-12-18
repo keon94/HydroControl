@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- An outline icon from consts.ts: stroked in the text colour, 24×24. -->
 <script lang="ts">
-  import type { Icon } from "../lib/models";
+  import type { Icon } from "../models";
 
   let { icon }: { icon: Icon } = $props();
 </script>

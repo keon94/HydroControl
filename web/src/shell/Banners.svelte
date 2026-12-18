@@ -18,6 +18,11 @@
   const readOnlyModel = $derived(status?.model.ec_writes === "none" ? status.model : null);
   const untested = $derived(status?.machine.untested ?? null);
 
+  // Reloads over a newer build as soon as nothing is half-edited.
+  $effect(() => {
+    if (daemon.stale && !daemon.unsaved) location.reload();
+  });
+
   /** A drifted value as text: settings can be numbers, flags or whole tables. */
   function formatValue(value: Drift["desired"]): string {
     if (value === null) return "—";
@@ -25,6 +30,13 @@
   }
 </script>
 
+{#if daemon.stale}
+  <div class="banner warn">
+    <div><b>HydroControl was updated.</b> This window is still running the old version. It reloads on its own
+      once nothing here is being edited.</div>
+    <button class="btn btn-primary" onclick={() => { location.reload(); }}>Reload now</button>
+  </div>
+{/if}
 {#if daemon.readOnly}
   <div class="banner warn"><div><b>Read-only.</b> Changes need the HydroControl app.</div></div>
 {/if}

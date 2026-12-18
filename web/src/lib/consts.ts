@@ -3,7 +3,7 @@
  * The page's fixed tables: its sections, reading styles, graphs and
  * thresholds. Data, not code -- the components are drawn from these.
  */
-import type { Graph, Reading, Section, StatColor, Viz } from "./models";
+import type { Graph, Icon, Reading, Section, StatColor, Viz } from "./models";
 
 export const SECTIONS: readonly Section[] = [
   { id: "overview", name: "Overview", sub: "live telemetry · 1 Hz",
@@ -120,3 +120,25 @@ export const LOG_RETRY_MS = 2000;
 export const LOG_W_MIN = 260;
 export const LOG_MAIN_MIN = 360;
 export const LOG_W_STEP = 16;
+
+/**
+ * The curve chart's frame (lib/edit/curve.ts): a fixed viewBox, so a drag
+ * maps to temperature and value however wide the card is; and its span of
+ * temperatures, whole degrees.
+ */
+export const CHART = { width: 520, height: 210, pad: { l: 52, r: 10, t: 12, b: 24 } } as const;
+export const CURVE_T_MIN = 30;
+export const CURVE_T_MAX = 100;
+/** The temperatures marked across a curve chart, and the values up its side. */
+export const CURVE_T_TICKS: readonly number[] = [30, 40, 50, 60, 70, 80, 90, 100];
+export const CURVE_Y_TICKS: readonly number[] = [0, 25, 50, 75, 100];
+
+/** The tooltip on a profile of the machine's or the dock's own. */
+export const BUILTIN_TIP = "The machine's own: read-only. Right-click to add a profile of your own from it.";
+
+/** The action bar's icons. */
+export const ACTION_ICONS: Readonly<Record<"undo" | "save" | "apply", Icon>> = {
+  undo: { paths: ["M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11"] },
+  save: { paths: ["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"] },
+  apply: { paths: ["M20 6 9 17l-5-5"] },
+};

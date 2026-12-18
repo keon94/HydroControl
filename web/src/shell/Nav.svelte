@@ -3,7 +3,7 @@
 <script lang="ts">
   import { SECTIONS } from "../lib/consts";
   import type { SectionId } from "../lib/models";
-  import Icon from "./Icon.svelte";
+  import Icon from "../lib/controls/Icon.svelte";
 
   let { current = $bindable(), dockRunning }: { current: SectionId; dockRunning: boolean } = $props();
 

@@ -16,6 +16,7 @@ import {
   type Health, type PresetListing, type StateReply, type StatRow, type StatsCatalog, type Telemetry,
 } from "$client";
 import type { Client } from "$client/client";
+import { SvelteSet } from "svelte/reactivity";
 import { connectApi } from "./api";
 import { Applier } from "./applier.svelte";
 import { GRAPHS, HISTORY_LENGTH, SAMPLE_MS_DEFAULT } from "./consts";
@@ -34,6 +35,8 @@ export class Daemon {
   statsCatalog = $state.raw<StatsCatalog | null>(null);
   /** The shown figures as the stream last told them, by id. */
   statRows = $state.raw<Readonly<Record<string, StatRow>>>({});
+  /** The daemon serves a newer page; this one reloads once nothing here is half-edited. */
+  stale = $state(false);
 
   /** Whether the page was opened with the window's token (the log needs it). */
   readonly hasToken: boolean;
@@ -44,6 +47,7 @@ export class Daemon {
   /** Writes settings, and keeps how the last write went. */
   readonly applier: Applier;
   #ui: string | undefined;
+  readonly #holds = new SvelteSet<() => boolean>();
 
   constructor(session: Session) {
     this.hasToken = !!session.token;
@@ -62,6 +66,17 @@ export class Daemon {
   /** Whether the daemon can't be reached. */
   get offline(): boolean {
     return this.events.offline;
+  }
+
+  /** Whether anything on the page is half-edited, by what each editing page says. */
+  get unsaved(): boolean {
+    return [...this.#holds].some((unsaved) => unsaved());
+  }
+
+  /** Keeps the page from reloading while `unsaved()` says so; returns the undo. */
+  holdReload(unsaved: () => boolean): () => void {
+    this.#holds.add(unsaved);
+    return () => { this.#holds.delete(unsaved); };
   }
 
   /** How often the daemon samples: the faster of its two sources. */
@@ -102,11 +117,15 @@ export class Daemon {
 
   /**
    * The daemon serves a different page than this one: an update landed while
-   * the window was open. Nothing here can be half-edited yet, so it reloads.
+   * the window was open. It reloads, unless something here is half-edited;
+   * then it's `stale`, the banner offers it, and it happens once the edit is done.
    */
   #followBuild(ui: string): void {
     if (this.#ui === undefined) this.#ui = ui;
-    else if (this.#ui !== ui) location.reload();
+    else if (this.#ui !== ui) {
+      if (this.unsaved) this.stale = true;
+      else location.reload();
+    }
   }
 }
 

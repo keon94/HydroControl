@@ -182,3 +182,75 @@ export interface StatColor {
 export type LogLine =
   | (LogEvent & { readonly k: number; readonly marker?: false })
   | { readonly k: number; readonly marker: true; readonly msg: string };
+
+// ── the editing kit (lib/edit/) ─────────────────────────────────────────────
+
+/** A point of a curve, as the chart draws it: °C across, 0-100 up. */
+export interface CurvePoint {
+  readonly t: number;
+  readonly y: number;
+}
+
+/** A point as the chart shows it: where it is, its tooltip, and whether it moves up and down only. */
+export interface ChartPoint extends CurvePoint {
+  readonly tip: string;
+  readonly fixed?: boolean;
+}
+
+/**
+ * What a curve chart draws. `path`: straight between points, or held at each
+ * point's value until the next (`step`). `steps`: named levels up the side in
+ * place of 0-100 %. `floor`: the band below it is shaded as out of bounds.
+ * `live`: where the machine is now, drawn as a ring. `readonly`: nothing drags.
+ */
+export interface CurveSpec {
+  readonly points: readonly ChartPoint[];
+  readonly path: "line" | "step";
+  readonly steps?: readonly string[] | null;
+  readonly floor?: number;
+  readonly live?: CurvePoint | null;
+  readonly readonly?: boolean;
+}
+
+/** An item of a right-click menu. `confirm`: it takes a second click, which turns it to this text first. */
+export interface MenuItem {
+  readonly label: string;
+  readonly run: () => void;
+  readonly danger?: boolean;
+  readonly confirm?: string;
+}
+
+/** Where a menu opens, and with what. */
+export interface MenuOpen {
+  readonly x: number;
+  readonly y: number;
+  readonly items: readonly MenuItem[];
+}
+
+/**
+ * The name Add or Rename asks for: what's asked, what the field starts with,
+ * and what it's for (`subject`: the profile it starts from or renames, or
+ * the mode a preset is added to).
+ */
+export interface Naming {
+  readonly op: "add" | "rename";
+  readonly ask: string;
+  readonly value: string;
+  readonly subject: string;
+}
+
+/**
+ * Undo, Save or Apply in the action bar. `why`: the reason it can't be used
+ * now, '' when it can. `label` renames it; `tip` says what it does.
+ */
+export interface BarAction {
+  readonly why: string;
+  readonly run: () => void;
+  readonly label?: string;
+  readonly tip?: string;
+}
+
+/** A profile to pick. `builtin`: the machine's or the dock's own, read-only and drawn apart. */
+export interface ProfileChoice extends Choice {
+  readonly builtin?: boolean;
+}
