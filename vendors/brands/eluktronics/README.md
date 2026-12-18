@@ -8,7 +8,7 @@ in this package.
 | Machine | Status |
 |---|---|
 | **HYDROC-16 G2** (Ryzen 9 9955HX3D / RTX 5090) | Developed on. Partly supported: each EC control is unlocked only after it has been measured on this machine. Needs kernel 7.3 or later. |
-| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target. Nobody working on the project has one any more, so its support is retired: its data stays in `config/`, marked `refused`, and the daemon never writes to it. Its research record is in [`tools/diagnostics/hydroc16_g1/`](../../../tools/diagnostics/hydroc16_g1/README.md). |
+| **HYDROC-16 G1** (i9-14900HX / RTX 4090) | The original target. Supported, but **untested**: nobody working on the project has one any more. Its data in `config/` was measured on one; its class (`hydroc16/g1.py`) does what the old G1 code did, on today's parts, and hasn't been run on a G1. `config/` marks it `untested`, and the app shows a banner. Its research record is in [`tools/diagnostics/hydroc16_g1/`](../../../tools/diagnostics/hydroc16_g1/README.md). |
 
 ## What works
 
@@ -43,9 +43,29 @@ table, but the GPU fan stopped, so they stay off until that's understood.
 HydroControl refuses every EC write it hasn't measured. The keyboard and chin bar
 use the same controllers as on the G1 (`048d:600b`, `048d:7001`).
 
-### On the HYDROC-16 G1 (retired)
+### On the HYDROC-16 G1 (untested)
 
-What the code did on the G1 before its support was retired:
+> **Warning.** Nothing below has been run on a G1 since the code was
+> rewritten. It writes the same registers, in the same order, as the code
+> that was measured there, but a G1 owner is the first to run it. If a
+> control doesn't take, hand it back to the system (its switch on the
+> Performance page), and report it.
+
+What the class does on the G1, as the old code did:
+
+- **Performance modes.** Office · Balanced · Beast. Each mode's own fan
+  tables go in first, as Control Center does (Office stops the fans over
+  empty ones), then the CPU's limits are handed back and the mode written.
+- **CPU power.** PL1 / PL2 / PL4 in the EC, behind the custom latch
+  (`0x0727` bit 6), which is armed afresh on each write. PL4 is at half
+  scale where the EC says so, and set in 2 W steps there.
+- **CPU temperature limit.** The TCC offset (`0x0786`), labelled
+  "Throttle offset", 1–63 °C below TjMax, read back from the CPU.
+- **GPU power.** 0–25 W on top of the base, through uniwill-laptop's
+  `ctgp_offset` (the G1's driver file claims it).
+- **Fan curves, fan boost, graphics mode** and everything the driver offers.
+
+What the old code did on the G1, all measured there:
 
 | | |
 |---|---|
@@ -113,10 +133,11 @@ established (read-only, by diffing every EFI variable across the three modes).
 Below about 25 W the machine is usable but sluggish; the UI warns you.
 
 **CPU power sliders greyed out.** On a G2, the card says why: usually the
-ryzen_smu module isn't installed. On a G1, custom profile mode isn't armed. Toggle it at the top of **Performance** — EC
-register `0x0727` bit 6. Without it, power-limit writes are accepted and
-silently ignored by the firmware. The profile LED beside the power button turns
-white when it's on.
+ryzen_smu module isn't installed. On a G1, setting the limits arms the
+custom latch (EC register `0x0727` bit 6) itself: without it, power-limit
+writes are accepted and silently ignored by the firmware. The profile LED
+beside the power button turns white while it's armed; handing the CPU back
+to the system clears it.
 
 ## Keyboard white balance
 

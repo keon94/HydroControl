@@ -58,8 +58,21 @@ VARIANT = {
     "bios": {"versions": ["B1"]},
 }
 # Which section a variant() keyword goes to; the rest are the variant's own.
-EC_FIELDS = ("registers", "modes", "mode_cycle", "fan_curve", "gpu_power", "defaults")
+EC_FIELDS = ("registers", "modes", "mode_cycle", "fan_curve", "gpu_power", "cpu_temp_limit")
 BIOS_FIELDS = ("cpu_power", "gpu_mode")
+
+
+TABLE = [[55, 0, 0]] + [[255, 255, 50]] * 15
+FAN_CURVE = {"fans": ["cpu", "gpu"], "switch": "plain", "duty_full": 200, "settle_ms": 50,
+             "min_points": 3, "max_points": 15, "min_duty": 25, "max_temp_c": 105}
+LIMIT = {"label": "PL1", "min_w": 15, "max_w": 125}
+
+
+def ec_cpu_power(**route):
+    """A cpu_power block on the ec route, for the fixture's registers."""
+    return {"via": "ec", "limits": {"sustained": dict(LIMIT)},
+            "ec": {"latch": {"register": "record", "field": "fast"},
+                   "registers": {"sustained": {"register": "mode"}}, **route}}
 
 
 def family(variant=None, **top):
@@ -169,9 +182,9 @@ class Schema(Fixture):
         self.rejected(family(v), says="product_nmae")
 
     def test_wrong_chassis_shape(self):
-        curve = [[55, 0, 0]] * 15 + [[255, 255]]
-        v = variant(defaults={"fan_curves": {"fast": {"cpu": curve, "gpu": curve}}})
-        self.rejected(family(v), says="defaults/fan_curves/fast")
+        bad = TABLE[:15] + [[255, 255]]
+        v = variant(fan_curve={**FAN_CURVE, "mode_tables": {"fast": {"cpu": bad, "gpu": TABLE}}})
+        self.rejected(family(v), says="fan_curve/mode_tables/fast/cpu")
 
     def test_wrong_brand_shape(self):
         self.rejected(family(variant(ble_name=5)), says="ble_name: 5 is not of type 'string'")
@@ -184,11 +197,15 @@ class Schema(Fixture):
         del v["name"]
         self.rejected(family(v), says="'name' is a required property")
 
-    def test_odd_pl4(self):
-        preset = {"label": "P", "description": "d", "pl1": 1, "pl2": 1, "pl4": 91,
-                  "gpu_ctgp_offset": 0}
-        self.rejected(family(variant(defaults={"presets": {"p": preset}})),
-                      says="multiple of 2")
+    def test_a_route_for_another_capability_is_refused(self):
+        cp = {"via": "smu", "limits": {"sustained": LIMIT},
+              "smu": {"codename": 23, "commands": {"sustained": [{"mailbox": "mp1", "op": 1}]}},
+              "ec": ec_cpu_power()["ec"]}
+        self.rejected(family(variant(cpu_power=cp)), says="cpu_power")
+
+    def test_the_route_it_names_is_required(self):
+        self.rejected(family(variant(gpu_power={"via": "ec", "min_w": 0, "max_w": 5})),
+                      says="'ec' is a required property")
 
     def test_access_is_ro_or_rw(self):
         v = variant()
@@ -898,3 +915,42 @@ class DockConfig(Fixture):
         """Acme's schema doesn't define a dock, so this is the schema's
         answer; the loader's own check covers a schema that does."""
         self.rejected(family(dock=copy.deepcopy(self.DOCK)), says="dock")
+
+
+class Routes(Fixture):
+    """The power and temperature blocks' rules past the schema."""
+
+    def with_ec(self, **blocks):
+        v = variant()
+        v["ec"].update(blocks)
+        return family(v)
+
+    def test_an_ec_route_loads(self):
+        self.load(self.with_ec(cpu_power=ec_cpu_power()))
+
+    def test_the_route_names_every_limit(self):
+        cp = ec_cpu_power()
+        cp["limits"]["short"] = dict(LIMIT)
+        self.rejected(self.with_ec(cpu_power=cp), says="names limits ['sustained']")
+
+    def test_a_latch_field_the_register_lacks(self):
+        cp = ec_cpu_power(latch={"register": "record", "field": "slow"})
+        self.rejected(self.with_ec(cpu_power=cp), says="record has no field 'slow'")
+
+    def test_a_register_the_variant_lacks(self):
+        cp = ec_cpu_power(registers={"sustained": {"register": "pl1"}})
+        self.rejected(self.with_ec(cpu_power=cp), says="no register 'pl1'")
+
+    def test_a_range_the_wrong_way_round(self):
+        cp = ec_cpu_power()
+        cp["limits"]["sustained"]["min_w"] = 200
+        self.rejected(self.with_ec(cpu_power=cp), says="min_w 200 is above max_w 125")
+
+    def test_temp_limit_fields_are_the_registers(self):
+        tl = {"via": "ec", "label": "Offset", "description": "d", "min_c": 1, "max_c": 63,
+              "ec": {"register": "record", "offset": "fast", "enable": "on"}}
+        self.rejected(self.with_ec(cpu_temp_limit=tl), says="record has no field 'on'")
+
+    def test_mode_tables_name_every_fan(self):
+        fc = {**FAN_CURVE, "mode_tables": {"fast": {"cpu": TABLE}}}
+        self.rejected(self.with_ec(fan_curve=fc), says="the fans are ['cpu', 'gpu']")

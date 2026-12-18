@@ -495,6 +495,54 @@ export type CpuPowerSpec = {
 };
 
 /**
+ * CpuTempLimit
+ */
+export type CpuTempLimit = {
+    /**
+     * Supported
+     */
+    supported: boolean;
+    /**
+     * Why
+     */
+    why?: string | null;
+    /**
+     * System
+     */
+    system: boolean;
+    spec?: CpuTempLimitSpec | null;
+};
+
+/**
+ * CpuTempLimitSpec
+ *
+ * How far below its maximum (TjMax) the CPU may be made to slow
+ * itself, in °C; the label and description are the machine's.
+ */
+export type CpuTempLimitSpec = {
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Min C
+     */
+    min_c: number;
+    /**
+     * Max C
+     */
+    max_c: number;
+    /**
+     * Note
+     */
+    note?: string;
+};
+
+/**
  * Current
  *
  * What's in force, as a preset: the base a new one starts from.
@@ -506,6 +554,10 @@ export type Current = {
     cpu_power_w?: {
         [key: string]: number;
     } | null;
+    /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
     /**
      * Gpu Ctgp Offset
      */
@@ -1648,7 +1700,7 @@ export type GpuPower = {
 /**
  * GpuPowerSpec
  *
- * How far the GPU's power can be taken down from its base.
+ * The GPU's power offset on its base; the base where it was read.
  */
 export type GpuPowerSpec = {
     /**
@@ -1662,7 +1714,7 @@ export type GpuPowerSpec = {
     /**
      * Base W
      */
-    base_w: number;
+    base_w?: number | null;
     /**
      * Note
      */
@@ -1978,6 +2030,10 @@ export type MachineSummary = {
      */
     error?: string | null;
     /**
+     * Untested
+     */
+    untested?: string | null;
+    /**
      * Capabilities
      */
     capabilities: {
@@ -2264,6 +2320,7 @@ export type PerKeyApplied = {
  */
 export type Power = {
     cpu_power: CpuPower;
+    cpu_temp_limit: CpuTempLimit;
     gpu_power: GpuPower;
     cpu_freq: CpuFreqGroup;
 };
@@ -2294,6 +2351,10 @@ export type PowerLimit = {
      * Description
      */
     description: string;
+    /**
+     * Step W
+     */
+    step_w?: number;
 };
 
 /**
@@ -2498,6 +2559,10 @@ export type PresetInfo = {
         [key: string]: number;
     } | null;
     /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
+    /**
      * Gpu Ctgp Offset
      */
     gpu_ctgp_offset?: number | null;
@@ -2647,6 +2712,10 @@ export type PresetSave = {
         [key: string]: number;
     } | null;
     /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
+    /**
      * Gpu Ctgp Offset
      */
     gpu_ctgp_offset?: number | null;
@@ -2705,6 +2774,10 @@ export type PresetSettings = {
         [key: string]: number;
     } | null;
     /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
+    /**
      * Gpu Ctgp Offset
      */
     gpu_ctgp_offset?: number | null;
@@ -2739,6 +2812,10 @@ export type PresetVariant = {
     cpu_power_w?: {
         [key: string]: number;
     } | null;
+    /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
     /**
      * Gpu Ctgp Offset
      */
@@ -3055,6 +3132,10 @@ export type Settings = {
      */
     cpu_power_system?: boolean | null;
     /**
+     * Cpu Temp Limit System
+     */
+    cpu_temp_limit_system?: boolean | null;
+    /**
      * Gpu Power System
      */
     gpu_power_system?: boolean | null;
@@ -3080,6 +3161,10 @@ export type Settings = {
     cpu_power_w?: {
         [key: string]: number;
     } | null;
+    /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
     /**
      * Gpu Ctgp Offset
      */
@@ -3296,6 +3381,10 @@ export type State = {
     cpu_power_w?: {
         [key: string]: number;
     } | null;
+    /**
+     * Cpu Temp Offset C
+     */
+    cpu_temp_offset_c?: number | null;
     /**
      * Gpu Ctgp Offset
      */

@@ -494,7 +494,7 @@ def _peripheral_problems(v: dict, where: str) -> list[str]:
 def _variant_problems(v: dict, where: str, chassis: str) -> list[str]:
     """The rules past the schema, on the variant flattened (flatten())."""
     return _register_problems(v.get("registers", {}), f"{where}/ec") + \
-        _mode_problems(v, f"{where}/ec") + _power_problems(v, f"{where}/bios") + \
+        _mode_problems(v, f"{where}/ec") + _power_problems(v, where) + \
         _chassis_problems(chassis, v, where) + \
         _peripheral_problems(v, where)
 
@@ -568,11 +568,62 @@ def _mode_problems(v: dict, where: str) -> list[str]:
     return problems
 
 
+def field_problems(registers: Mapping, ref: Mapping, where: str) -> list[str]:
+    """A {register, field} that names a register and field the variant has."""
+    reg = registers.get(ref["register"])
+    if reg is None:
+        return [f"{where}: no register {ref['register']!r}"]
+    if "field" in ref and ref["field"] not in reg.get("fields", {}):
+        return [f"{where}: {ref['register']} has no field {ref['field']!r}"]
+    return []
+
+
+def _range_problem(block: Mapping, lo: str, hi: str, where: str) -> list[str]:
+    return [f"{where}: {lo} {block[lo]} is above {hi} {block[hi]}"] \
+        if block[lo] > block[hi] else []
+
+
+def _cpu_power_problems(cp: Mapping, regs: Mapping, where: str) -> list[str]:
+    """Each limit's range, and its route naming exactly the limits."""
+    out = []
+    for lid, lim in cp["limits"].items():
+        out += _range_problem(lim, "min_w", "max_w", f"{where}/limits/{lid}")
+    route = cp[cp["via"]]
+    per = route["commands"] if cp["via"] == "smu" else route["registers"]
+    if set(per) != set(cp["limits"]):
+        out.append(f"{where}/{cp['via']}: names limits {sorted(per)}, but "
+                   f"limits has {sorted(cp['limits'])}")
+    if cp["via"] == "ec":
+        out += field_problems(regs, route["latch"], f"{where}/ec/latch")
+        for lid, r in route["registers"].items():
+            at = f"{where}/ec/registers/{lid}"
+            out += field_problems(regs, r, at)
+            if "half_scale" in r:
+                out += field_problems(regs, r["half_scale"], f"{at}/half_scale")
+    return out
+
+
 def _power_problems(v: dict, where: str) -> list[str]:
-    return [f"{where}/cpu_power/limits/{lid}: min_w {lim['min_w']} is above "
-            f"max_w {lim['max_w']}"
-            for lid, lim in v.get("cpu_power", {}).get("limits", {}).items()
-            if lim["min_w"] > lim["max_w"]]
+    """The power and temperature blocks (core.yaml's cpu_power, gpu_power
+    and cpu_temp_limit): ranges the right way round, and every register
+    and field a route names, the variant's."""
+    regs = v.get("registers", {})
+    out = []
+    if (cp := v.get("cpu_power")) is not None:
+        out += _cpu_power_problems(cp, regs, f"{where}/cpu_power")
+    if (gp := v.get("gpu_power")) is not None:
+        out += _range_problem(gp, "min_w", "max_w", f"{where}/gpu_power")
+        if gp["via"] == "ec":
+            out += field_problems(regs, gp["ec"]["latch"], f"{where}/gpu_power/ec/latch")
+    if (tl := v.get("cpu_temp_limit")) is not None:
+        at = f"{where}/cpu_temp_limit"
+        out += _range_problem(tl, "min_c", "max_c", at)
+        if tl["via"] == "ec":
+            e = tl["ec"]
+            for f in ("offset", "enable"):
+                out += field_problems(regs, {"register": e["register"], "field": e[f]},
+                                      f"{at}/ec/{f}")
+    return out
 
 
 # What a section has besides the data it holds; never flattened in.
@@ -635,7 +686,7 @@ def flatten(data: Mapping, **sections: Mapping) -> dict:
     sections' data side by side. `sections` replaces the variant's own
     (a section with a patch applied)."""
     out = {k: copy.deepcopy(val) for k, val in data.items()
-           if k not in (*PARTS, "patches", "refused")}
+           if k not in (*PARTS, "patches", "refused", "untested")}
     for part in PARTS:
         section = sections.get(part, data[part])
         out.update({k: copy.deepcopy(val) for k, val in section.items()

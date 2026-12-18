@@ -3703,6 +3703,81 @@
         ],
         "title": "CpuPowerSpec"
       },
+      "CpuTempLimit": {
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "title": "Supported"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          },
+          "system": {
+            "type": "boolean",
+            "title": "System"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CpuTempLimitSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "supported",
+          "system"
+        ],
+        "title": "CpuTempLimit"
+      },
+      "CpuTempLimitSpec": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "min_c": {
+            "type": "integer",
+            "title": "Min C"
+          },
+          "max_c": {
+            "type": "integer",
+            "title": "Max C"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "description",
+          "min_c",
+          "max_c"
+        ],
+        "title": "CpuTempLimitSpec",
+        "description": "How far below its maximum (TjMax) the CPU may be made to slow\nitself, in °C; the label and description are the machine's."
+      },
       "Current": {
         "properties": {
           "cpu_power_w": {
@@ -3718,6 +3793,17 @@
               }
             ],
             "title": "Cpu Power W"
+          },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
           },
           "gpu_ctgp_offset": {
             "anyOf": [
@@ -6118,7 +6204,14 @@
             "title": "Max W"
           },
           "base_w": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Base W"
           },
           "note": {
@@ -6131,11 +6224,10 @@
         "type": "object",
         "required": [
           "min_w",
-          "max_w",
-          "base_w"
+          "max_w"
         ],
         "title": "GpuPowerSpec",
-        "description": "How far the GPU's power can be taken down from its base."
+        "description": "The GPU's power offset on its base; the base where it was read."
       },
       "Health": {
         "properties": {
@@ -6686,6 +6778,17 @@
             ],
             "title": "Error"
           },
+          "untested": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Untested"
+          },
           "capabilities": {
             "additionalProperties": {
               "type": "string"
@@ -7184,6 +7287,9 @@
           "cpu_power": {
             "$ref": "#/components/schemas/CpuPower"
           },
+          "cpu_temp_limit": {
+            "$ref": "#/components/schemas/CpuTempLimit"
+          },
           "gpu_power": {
             "$ref": "#/components/schemas/GpuPower"
           },
@@ -7195,6 +7301,7 @@
         "type": "object",
         "required": [
           "cpu_power",
+          "cpu_temp_limit",
           "gpu_power",
           "cpu_freq"
         ],
@@ -7221,6 +7328,11 @@
           "description": {
             "type": "string",
             "title": "Description"
+          },
+          "step_w": {
+            "type": "integer",
+            "title": "Step W",
+            "default": 1
           }
         },
         "additionalProperties": false,
@@ -7598,6 +7710,17 @@
             ],
             "title": "Cpu Power W"
           },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
+          },
           "gpu_ctgp_offset": {
             "anyOf": [
               {
@@ -7883,6 +8006,17 @@
             ],
             "title": "Cpu Power W"
           },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
+          },
           "gpu_ctgp_offset": {
             "anyOf": [
               {
@@ -8034,6 +8168,17 @@
             ],
             "title": "Cpu Power W"
           },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
+          },
           "gpu_ctgp_offset": {
             "anyOf": [
               {
@@ -8126,6 +8271,17 @@
               }
             ],
             "title": "Cpu Power W"
+          },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
           },
           "gpu_ctgp_offset": {
             "anyOf": [
@@ -8711,6 +8867,17 @@
             ],
             "title": "Cpu Power System"
           },
+          "cpu_temp_limit_system": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Limit System"
+          },
           "gpu_power_system": {
             "anyOf": [
               {
@@ -8779,6 +8946,17 @@
               }
             ],
             "title": "Cpu Power W"
+          },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
           },
           "gpu_ctgp_offset": {
             "anyOf": [
@@ -9307,6 +9485,17 @@
               }
             ],
             "title": "Cpu Power W"
+          },
+          "cpu_temp_offset_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Temp Offset C"
           },
           "gpu_ctgp_offset": {
             "anyOf": [

@@ -336,8 +336,7 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .hexin{width:88px;background:var(--surface-2);
   color:inherit;border:1px solid var(--border);border-radius:var(--radius-sm);
   padding:4px 8px;font:400 12px var(--font-mono);text-transform:uppercase}
-/* Throttle temperature, typed: a figure, so mono and right-aligned like the
-   readings it sits beside. */
+/* A short typed field (a name): mono, like the readings it sits beside. */
 .tempin{width:72px;background:var(--surface-2);color:inherit;border:1px solid var(--border);
   border-radius:var(--radius-sm);padding:4px 8px;font:400 13px var(--font-mono);text-align:right;
   font-variant-numeric:tabular-nums}
@@ -355,7 +354,6 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
   border-radius:50%;background:var(--danger);color:#fff;font:700 12px/1 var(--font-sans,sans-serif);cursor:help}
 .toolrow select:focus,.toolrow input:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
 .tempin[aria-invalid="true"]{border-color:var(--danger)}
-.tccset{display:inline-flex;align-items:center;gap:8px}
 .hexin:focus{outline:1px solid var(--accent-ring);background:var(--surface-3)}
 /* R/G/B slider tracks tinted so the axis being dragged is obvious */
 .ch[data-ch=r]{background:linear-gradient(90deg,#000,#FF3B30)}
@@ -788,7 +786,7 @@ async function api(path,opts){
   }catch(e){return null;}
 }
 function unsaved(){
-  return !!(S.fanDraft||S.dockDraft||S.naming||S.presetDraft||S.tccDraft!=null||S.chinTouched||S.dockLight);
+  return !!(S.fanDraft||S.dockDraft||S.naming||S.presetDraft||S.chinTouched||S.dockLight);
 }
 async function refreshState(){
   const d=await api('/api/state');
@@ -1134,13 +1132,9 @@ function renderTitlebar(){
   document.title=run?`HydroControl (${run} running)`:'HydroControl';
   $('#tbDevice').textContent=[d.model,d.ec_firmware&&('EC '+d.ec_firmware),d.kernel]
     .filter(Boolean).join(' · ');
-  const off=!!s.offline,latch=st.custom_profile,pl1=st.cpu_pl1;
+  const off=!!s.offline;
   $('#tbStatus').innerHTML=
-    `<span class="chip ${off?'bad':'live'}"><span class="dot"></span>${off?'daemon offline':'daemon running'}</span>`+
-    (latch===undefined||latch===null?'':
-      `<span class="chip${latch?'':' warn'}" title="${latch?'Power-limit writes take effect':
-        'Power-limit writes are ignored until the custom profile is armed'}">${latch?'custom profile armed':'custom profile off'}</span>`)+
-    (typeof pl1==='number'?`<span class="chip">PL1 ${pl1} W</span>`:'');
+    `<span class="chip ${off?'bad':'live'}"><span class="dot"></span>${off?'daemon offline':'daemon running'}</span>`;
 }
 function renderHealth(){
   const s=S.status,off=s.offline;
@@ -1220,6 +1214,13 @@ function renderBanners(){
     h+=`<div class="banner warn"><div style="flex:1"><b>${esc(md.name)}: EC controls are read-only.</b>
       Power limits, fan curves and performance modes are shown but not written until each is
       verified on this model.${md.why?`<div class="drift">${esc(md.why)}</div>`:''}</div></div>`;
+  }
+  // A machine whose class hasn't been run on one (config/'s `untested`).
+  const um=S.status.machine;
+  if(um&&um.untested&&!S.status.offline){
+    h+=`<div class="banner warn"><div style="flex:1"><b>${esc(um.name||'')}: not tested on this model.</b>
+      Its controls write the machine as measured on one, but this version of the code hasn't been run
+      on it. Check each change takes.<div class="drift">${esc(um.untested)}</div></div></div>`;
   }
   // Partly unlocked needs no banner: a control the machine doesn't write
   // says so where it is (the fan page: "the fans follow the machine's own
@@ -1461,8 +1462,6 @@ function vOverview(){
       <div class="bar"><i data-bar="pwm2"></i></div>
     </div>
     <div class="card"><div class="kick">Mode summary</div>
-      <div class="row"><span class="lbl">CPU limits</span><span class="kv">${num(S.state.cpu_pl1)} / ${num(S.state.cpu_pl2)} / ${num(S.state.cpu_pl4)} W</span></div>
-      <div class="row"><span class="lbl">Custom profile</span><span class="kv">${S.state.custom_profile?'armed':'off'}</span></div>
       ${hasCap('charge_modes')?`<div class="row"><span class="lbl">Charging</span><span class="kv">${esc(chargeName(S.state.charge_profile))}</span></div>`:''}
       <div class="row"><span class="lbl">AC connected</span><span class="kv" data-t="ac_online">—</span></div>
     </div>
@@ -1482,8 +1481,8 @@ function graphsCard(){
   </div>
   <div class="graphwrap"><div class="graphs">${on.map(g=>`<div class="card">
     <div class="row"><div class="kick">${esc(g.name)}</div>
-      <span class="kv"><span data-gv="${g.id}">—</span>${g.id==='pkg'&&S.state.cpu_pl1!=null?`<span class="lbl" style="margin-left:12px">PL1
-        ${num(S.state.cpu_pl1)} · PL2 ${num(S.state.cpu_pl2)} W</span>`:''}</span></div>
+      <span class="kv"><span data-gv="${g.id}">—</span>${g.id==='pkg'?graphLimits(g).map(l=>
+        `<span class="lbl" style="margin-left:12px">${esc(l.label)}</span>`).join(''):''}</span></div>
     <svg class="chart" data-graph="${g.id}"></svg></div>`).join('')}</div></div>`;
 }
 
@@ -2018,16 +2017,6 @@ function chargeName(id){const c=CHARGE.find(c=>c.id===id);return c?c.name:(id||'
 function chargeLimit(id){
   const c=(S.status.charge_modes||[]).find(c=>c.id===id);return c?c.limit_pct:null;}
 
-function plSlider(key,label,max,armed,step){
-  const v=S.state[key], live=S.state[key+'_live'];
-  const warn=v&&v<25;
-  return `<div style="margin-top:var(--space-3)">
-    <div class="row"><span class="lbl">${label}</span>
-      <span class="kv">${v===0?'firmware default':num(v)+' W'}
-        ${live!==undefined&&live!==null?`<span class="lbl" style="margin-left:6px">live ${live} W</span>`:''}</span></div>
-    <input type="range" data-pl="${key}" min="0" max="${max}" step="${step||5}" value="${v||0}" ${armed?'':'disabled'}>
-    ${warn?'<span class="tag tag-warn">below 25 W is sluggish</span>':''}</div>`;
-}
 // What the machine can do, from /api/status. A control for anything else
 // would be a switch the daemon drops.
 function hasCap(c){return !!((S.status.machine||{}).capabilities||{})[c];}
@@ -2147,6 +2136,7 @@ function viewLabel(p){
 function savedSettings(p,c){
   const s=(p.cooling||{})[c]||p;
   return {id:p.id,base:p.base,cooling:c,cpu_system:s.cpu_power_w==null,cpu_power_w:s.cpu_power_w||{},
+    temp_system:s.cpu_temp_offset_c==null,cpu_temp_offset_c:s.cpu_temp_offset_c??null,
     gpu_system:s.gpu_ctgp_offset==null,gpu_ctgp_offset:s.gpu_ctgp_offset??0,
     freq_system:s.cpu_freq_mhz==null,cpu_freq_mhz:s.cpu_freq_mhz||null,
     cpu_tools:s.cpu_tools||[],gpu_tools:s.gpu_tools||[],
@@ -2163,6 +2153,7 @@ function inForceSettings(){
   const pw=S.power||{},sys=g=>!pw[g]||pw[g].system!==false;
   return {id:'custom',base:(S.presetCurrent||{}).base,cooling:S.cooling,
     cpu_system:sys('cpu_power'),cpu_power_w:S.profile.cpu_power_w||{},
+    temp_system:sys('cpu_temp_limit'),cpu_temp_offset_c:S.profile.cpu_temp_offset_c??null,
     gpu_system:sys('gpu_power'),gpu_ctgp_offset:S.profile.gpu_ctgp_offset??0,
     freq_system:sys('cpu_freq'),cpu_freq_mhz:S.profile.cpu_freq_mhz||null,
     ...toolsInForce(),...choicesInForce()};
@@ -2186,6 +2177,7 @@ function isInForce(vs){
     return k.length===Object.keys(b).length&&k.every(x=>a[x]===b[x]);};
   return vs.base===f.base&&vs.cpu_system===f.cpu_system&&vs.gpu_system===f.gpu_system
     &&vs.freq_system===f.freq_system&&(vs.cpu_system||same(vs.cpu_power_w,f.cpu_power_w))
+    &&vs.temp_system===f.temp_system&&(vs.temp_system||vs.cpu_temp_offset_c===f.cpu_temp_offset_c)
     &&(vs.gpu_system||vs.gpu_ctgp_offset===f.gpu_ctgp_offset)
     &&(vs.freq_system||same(vs.cpu_freq_mhz,f.cpu_freq_mhz))
     &&TOOLS.every(k=>JSON.stringify(toolsOf(vs,k))===JSON.stringify(toolsOf(f,k)))
@@ -2204,22 +2196,25 @@ function settingsOf(vs){
   if(vs.base)out.native_mode=vs.base;
   const put=(g,sw,sys,k,v)=>{if(!(pw[g]&&pw[g].supported))return;out[sw]=sys;if(!sys)out[k]=v;};
   put('cpu_power','cpu_power_system',vs.cpu_system,'cpu_power_w',vs.cpu_power_w);
+  put('cpu_temp_limit','cpu_temp_limit_system',vs.temp_system,'cpu_temp_offset_c',vs.cpu_temp_offset_c);
   put('gpu_power','gpu_power_system',vs.gpu_system,'gpu_ctgp_offset',vs.gpu_ctgp_offset);
   put('cpu_freq','cpu_freq_system',vs.freq_system,'cpu_freq_mhz',vs.cpu_freq_mhz);
   for(const k of TOOLS){const t=toolsOf(vs,k);out[k+'_system']=t==null;if(t!=null)out[k]=t;}
   return out;
 }
-// The CPU: its frequency range and its power limits, each a section with
-// its own override, either one shown only where the machine has it. What's
-// in force shows beside a value that differs, in the cooling in force.
+// The CPU: its frequency range, power limits and temperature limit, each a
+// section with its own override, shown only where the machine has it. What's
+// in force shows beside a value that differs, in the cooling in force. The
+// labels, ranges and notes are the machine's, from /api/power.
 function cpuCard(){
-  const p=S.power||{},f=p.cpu_freq,w=p.cpu_power;
-  const hasF=f&&f.supported,hasW=w&&w.supported;
+  const p=S.power||{},f=p.cpu_freq,w=p.cpu_power,t=p.cpu_temp_limit;
+  const has=g=>g&&g.supported;
   const vs=shown(),now=coolView()===S.cooling?S.state:null;
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU</div><span class="kv">${esc(viewLabel(selected()))}</span></div>
     ${toolSection('cpu_tools',vs)}
-    ${hasF?cpuFreqSection(f.spec,vs,now):''}${hasW?cpuPowerSection(w.spec,vs,now):''}</div>`;
+    ${has(f)?cpuFreqSection(f.spec,vs,now):''}${has(w)?cpuPowerSection(w.spec,vs,now):''}${
+      has(t)?cpuTempSection(t.spec,vs,now):''}</div>`;
 }
 // The tools a preset may run, CPU's then GPU's (hydroc/performance/tools.py).
 const TOOLS=['cpu_tools','gpu_tools'];
@@ -2303,11 +2298,27 @@ function cpuPowerSection(spec,vs,now){
         <div class="row"><span class="lbl">${esc(l.label)}</span>
           <span class="kv"><span id="cpuw-${esc(l.id)}">${v}</span> W${h!==undefined&&h!==null&&!sys&&h!==v
             ?`<span class="lbl" style="margin-left:6px">in force ${h} W</span>`:''}</span></div>
-        <input type="range" data-cpuw="${esc(l.id)}" min="${l.min_w}" max="${l.max_w}" step="1"
+        <input type="range" data-cpuw="${esc(l.id)}" min="${l.min_w}" max="${l.max_w}" step="${l.step_w||1}"
           value="${v}" ${sys?'disabled':''}>
         ${l.description?`<div class="lbl">${esc(l.description)}</div>`:''}</div>`;}).join('')}
     ${spec.readable?'':'<div class="lbl">The CPU can\'t report these back, so they\'re set again at every apply and after every mode change.</div>'}
     </div>`;
+}
+// How far below its maximum the CPU slows itself: an offset in °C, labelled
+// as the machine labels it. Off, the firmware's own.
+function cpuTempSection(spec,vs,now){
+  const sys=vs.temp_system,v=vs.cpu_temp_offset_c??spec.min_c;
+  const held=sys||!now?null:now.cpu_temp_offset_c;
+  return `<div class="card-title" style="font-size:14px;margin-top:var(--space-4)">${esc(spec.label)}</div>
+    ${overrideSwitch('cputempsys',!sys,'Override')}
+    ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
+    <div style="${sys?'opacity:.5':''}"><div style="margin-top:var(--space-3)">
+      <div class="row"><span class="lbl">Below the maximum</span>
+        <span class="kv">−<span id="cputemp">${v}</span> °C${held!=null&&held!==v
+          ?`<span class="lbl" style="margin-left:6px">in force −${held} °C</span>`:''}</span></div>
+      <input type="range" id="cputempoff" min="${spec.min_c}" max="${spec.max_c}" step="1"
+        value="${v}" ${sys?'disabled':''}>
+      <div class="lbl">${esc(spec.description)}</div></div></div>`;
 }
 // The fans and the dock: the profile each of them follows in the cooling
 // shown, the preset's to choose. The machine's own presets leave them to
@@ -2436,73 +2447,10 @@ function overriddenBy(){
     :`${head} Nothing is set to replace them: they stay until another preset is put in force.`;
 }
 function vPerf(){
-  const armed=!!S.state.custom_profile, pl=S.state.cpu_power_limit;
-  const warn=pl&&pl<25;
-  if(!S.presets.length&&!hasCap('custom_profile'))return `<div class="card"><div class="kick">Presets</div>
+  if(!S.presets.length)return `<div class="card"><div class="kick">Presets</div>
     <div class="lbl">This machine has no performance modes to pick from.</div></div>
     ${cpuCard()}${gpuPresetCard()}${perfBar()}`;
-  return `${presetsCard()}${cpuCard()}${gpuPresetCard()}${coolingCard()}
-  ${hasCap('custom_profile')?`<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div><div class="card-title" style="font-size:14px">Custom profile mode</div>
-      <div class="lbl">Required before any power-limit write takes effect.
-      The profile LED beside the power button turns white.</div></div>
-      <button class="sw" id="armed" aria-pressed="${armed}"><i></i></button></div>
-  </div>
-  <div class="card" style="margin-top:var(--space-4);opacity:${armed?1:.5}">
-    <div class="kick">CPU power limits</div>
-    <div class="lbl">PL1 is the sustained ceiling; PL2 and PL4 are boost and peak.
-      ${S.state.double_pl4?
-      '<span class="tag">PL4 stored at half scale on this machine</span>':''}</div>
-    ${plSlider('cpu_pl1','PL1 sustained',125,armed)}
-    ${plSlider('cpu_pl2','PL2 boost',125,armed)}
-    ${plSlider('cpu_pl4','PL4 peak',250,armed,S.state.double_pl4?2:5)}
-    ${armed?'':'<div class="lbl">Arm custom profile mode to enable.</div>'}
-  </div>`:''}
-  ${hasCap('tcc_offset')?tccCard():''}
-  ${perfBar()}`;
-}
-// CPU temperature limit -- the TCC offset, entered as the temperature it
-// produces. The CPU throttles at TjMax minus the offset, so on a 100 °C part
-// typing 95 sets -5 and 85 sets -15. Stored and written as the offset (EC
-// 0x0786, the way the Windows app sets it); only this card speaks in degrees.
-// The "in force" line is what the CPU itself reports through the kernel, which
-// only the EC puts there, and the card says so when it differs from the set one.
-const TCC_RANGE=40;                 // offsets 0..40: a limit from TjMax-40 to TjMax
-// Nothing is written until Set (or Enter). The field used to apply on blur
-// and after the spinner settled, and the 10 s state refresh rebuilt it under
-// the user's cursor -- three ways to fight someone mid-entry. Plain text, so
-// no spinner; what is typed lives in S.tccDraft, so a refresh keeps it; and
-// data-keep has render() put focus and the caret back.
-function tccField(tj,off){
-  const lo=tj-TCC_RANGE, cur=String(tj-off);
-  // A draft the hardware now matches is done; until then it stays, so the
-  // field does not flick back to the old value while Set is in flight.
-  if(S.tccDraft!=null&&S.tccDraft.trim()===cur)S.tccDraft=null;
-  const draft=S.tccDraft;
-  const pending=draft!=null&&draft.trim()!==cur;
-  const msg=S.tccError?`<span style="color:var(--color-danger)">${esc(S.tccError)}</span>`
-    :pending?`Set to apply ${esc(draft.trim())} °C.`
-    :`${lo}–${tj} °C. TjMax is ${tj} °C, so this is an offset of −${off}.`;
-  return `<div class="row"><label class="lbl" for="tcc">Throttle at</label>
-      <span class="tccset"><input type="text" class="tempin" id="tcc" data-keep inputmode="numeric"
-        maxlength="3" autocomplete="off" spellcheck="false" value="${esc(draft??cur)}"
-        aria-invalid="${S.tccError?'true':'false'}"> <span class="lbl">°C</span>
-        <button class="btn btn-secondary" id="tccset">Set</button></span></div>
-    <div class="lbl" id="tccmsg">${msg}</div>`;
-}
-function tccCard(){
-  const st=S.state, tj=st.cpu_tjmax||100, on=!!st.cpu_tcc_enable, ap=st.cpu_tcc_applied;
-  if(st.cpu_tcc_enable===undefined&&ap==null)return '';
-  const off=on?(st.cpu_tcc_offset||0):0;
-  return `<div class="card" style="margin-top:var(--space-4)">
-    <div class="row"><div><div class="card-title" style="font-size:14px">CPU temperature limit</div>
-      <div class="lbl">${on?'The CPU slows itself down at this temperature'
-        :'Firmware default for the current mode'}</div></div>
-      <button class="sw" id="tccon" aria-pressed="${on}"${st.cpu_tcc_enable===undefined?' disabled':''}><i></i></button></div>
-    ${on?tccField(tj,off):''}
-    <div class="lbl">In force now: <span class="kv">${ap==null?'—':`throttles at ${tj-ap} °C`}</span>${ap==null?'':` (−${ap})`}.${
-      on&&ap!=null&&ap!==off?' <b>That is not what is set</b> — the EC has not applied it, or has put its own value back.':''}</div>
-  </div>`;
+  return `${presetsCard()}${cpuCard()}${gpuPresetCard()}${coolingCard()}${perfBar()}`;
 }
 // The dock's fan and pump go by dock profile (hydroc.lpp.profiles): a fan
 // curve and a pump curve under one name, each a curve of the hotter of CPU
@@ -3419,15 +3367,18 @@ function logBind(){
 function tempColorC(c){
   return c>88?'var(--danger)':c>78?'var(--warn)':'var(--meter)';
 }
-// The CPU's power limits, as lines on its package power. PL2 only when it
-// differs from PL1 (the default is equal, and a second line is noise). PL4
-// governs sub-second peaks and every sample is a one-second average, so the
-// trace can never reach it: it isn't drawn.
+// The CPU's power limits in force, as lines on its package power, where the
+// machine reads them back: sustained, and short only when it differs (a
+// second line at the same height is noise). A peak limit governs sub-second
+// bursts and every sample is a one-second average, so the trace can never
+// reach it: it isn't drawn. Labelled as the machine labels them.
 function graphLimits(g){
-  if(g.id!=='pkg')return [];
-  const lim=S.state.cpu_pl1||0,lim2=(S.state.cpu_pl2&&S.state.cpu_pl2!==lim)?S.state.cpu_pl2:0;
-  return [lim2&&{v:lim2,cls:'limit2',col:'--color-info',label:`PL2 ${lim2} W`,head:1.15},
-          lim&&{v:lim,cls:'limit',col:'--color-warn',label:`PL1 ${lim} W`,head:1.25}].filter(Boolean);
+  const w=S.state.cpu_power_w,spec=((S.power||{}).cpu_power||{}).spec;
+  if(g.id!=='pkg'||!w||!spec)return [];
+  const label=id=>(spec.limits.find(l=>l.id===id)||{label:id}).label;
+  const lim=w.sustained||0,lim2=w.short&&w.short!==lim?w.short:0;
+  return [lim2&&{v:lim2,cls:'limit2',col:'--color-info',label:`${label('short')} ${lim2} W`,head:1.15},
+          lim&&{v:lim,cls:'limit',col:'--color-warn',label:`${label('sustained')} ${lim} W`,head:1.25}].filter(Boolean);
 }
 const graphText=(g,v)=>v===null||v===undefined?'—':`${Math.round(v*10)/10} ${g.unit}`;
 // Every graph's tile, each tick. The viewBox follows the element's real
@@ -3574,6 +3525,10 @@ function bindPowerCards(){
   const on=(id,f)=>{const el=$(id);if(el)el.onclick=f;};
   on('#cpusys',()=>redraft({cpu_system:!shown().cpu_system,cpu_power_w:cpuw()}));
   on('#cpufreqsys',()=>redraft({freq_system:!shown().freq_system,cpu_freq_mhz:freqv()}));
+  const tempoff=$('#cputempoff');
+  on('#cputempsys',()=>redraft({temp_system:!shown().temp_system,cpu_temp_offset_c:+tempoff.value}));
+  if(tempoff){tempoff.oninput=()=>{const t=$('#cputemp');if(t)t.textContent=tempoff.value;};
+    tempoff.onchange=()=>redraft({temp_system:false,cpu_temp_offset_c:+tempoff.value});}
   const gpuoff=$('#gpuoff');
   on('#gpusys',()=>redraft({gpu_system:!shown().gpu_system,gpu_ctgp_offset:+gpuoff.value}));
   // Short is never below Sustained: the one moved pushes the other.
@@ -3658,7 +3613,8 @@ async function applyShown(){
 async function saveShown(){
   const p=selected(),vs=S.presetDraft;if(!p||p.builtin||!hasDraft())return;
   const d=await postJSON('/api/presets/save',{id:p.id,name:p.label,base:p.base,cooling:coolView(),
-    cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset,
+    cpu_power_w:vs.cpu_system?null:vs.cpu_power_w,cpu_temp_offset_c:vs.temp_system?null:vs.cpu_temp_offset_c,
+    gpu_ctgp_offset:vs.gpu_system?null:vs.gpu_ctgp_offset,
     cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz,
     cpu_tools:toolsOf(vs,'cpu_tools'),gpu_tools:toolsOf(vs,'gpu_tools'),
     fan_profile:vs.fan_profile,dock_profile:vs.dock_profile});
@@ -3742,35 +3698,7 @@ function bind(){
   const re=$('#reapply');if(re)re.onclick=()=>applySettings(S.profile,false);
   const dm=$('#dismiss');if(dm)dm.onclick=()=>{S.applyResult=null;render();};
 
-  const armed=$('#armed');
-  if(armed)armed.onclick=()=>applySettings({custom_profile:!S.state.custom_profile});
-  document.querySelectorAll('[data-pl]').forEach(r=>
-    r.onchange=()=>applySettings({[r.dataset.pl]:+r.value}));
   bindPresets();
-  // Turning the limit on starts from the offset already in force, so the
-  // switch alone changes nothing the CPU does.
-  const tccon=$('#tccon'),tccr=$('#tcc');
-  if(tccon)tccon.onclick=()=>{S.tccDraft=null;S.tccError=null;applySettings(S.state.cpu_tcc_enable
-    ?{cpu_tcc_enable:false}
-    :{cpu_tcc_enable:true,cpu_tcc_offset:Math.min(40,S.state.cpu_tcc_applied??5)});};
-  // Typed as a temperature, written as the offset. Enter, leaving the field,
-  // or a pause after the spinner arrows applies it -- never one EC write per
-  // arrow click.
-  if(tccr){
-    const tj=S.state.cpu_tjmax||100, lo=tj-TCC_RANGE;
-    tccr.oninput=()=>{S.tccDraft=tccr.value;S.tccError=null;
-      tccr.setAttribute('aria-invalid','false');};
-    const set=()=>{
-      const raw=tccr.value.trim(), t=Number(raw);
-      if(!/^\d+$/.test(raw)||t<lo||t>tj){
-        S.tccDraft=tccr.value;S.tccError=`Enter a whole number from ${lo} to ${tj} °C.`;render();return;}
-      S.tccError=null;
-      if(tj-t===S.state.cpu_tcc_offset){S.tccDraft=null;render();return;}
-      applySettings({cpu_tcc_enable:true,cpu_tcc_offset:tj-t});
-    };
-    tccr.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();set();}};
-    $('#tccset').onclick=set;
-  }
   const ch=$('#charge');
   if(ch)ch.onclick=e=>{const b=e.target.closest('[data-v]');if(b)applySettings({charge_profile:b.dataset.v});};
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from typing_extensions import Self
@@ -13,18 +13,18 @@ T = TypeVar("T", bound="GpuPowerSpec")
 
 @_attrs_define
 class GpuPowerSpec:
-    """How far the GPU's power can be taken down from its base.
+    """The GPU's power offset on its base; the base where it was read.
 
     Attributes:
         min_w (int):
         max_w (int):
-        base_w (int):
+        base_w (int | None | Unset):
         note (str | Unset):  Default: ''.
     """
 
     min_w: int
     max_w: int
-    base_w: int
+    base_w: int | None | Unset = UNSET
     note: str | Unset = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -32,7 +32,11 @@ class GpuPowerSpec:
 
         max_w = self.max_w
 
-        base_w = self.base_w
+        base_w: int | None | Unset
+        if isinstance(self.base_w, Unset):
+            base_w = UNSET
+        else:
+            base_w = self.base_w
 
         note = self.note
 
@@ -42,9 +46,10 @@ class GpuPowerSpec:
             {
                 "min_w": min_w,
                 "max_w": max_w,
-                "base_w": base_w,
             }
         )
+        if base_w is not UNSET:
+            field_dict["base_w"] = base_w
         if note is not UNSET:
             field_dict["note"] = note
 
@@ -57,7 +62,14 @@ class GpuPowerSpec:
 
         max_w = d.pop("max_w")
 
-        base_w = d.pop("base_w")
+        def _parse_base_w(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        base_w = _parse_base_w(d.pop("base_w", UNSET))
 
         note = d.pop("note", UNSET)
 

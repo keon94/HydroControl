@@ -33,7 +33,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_a_column_per_mode_with_the_presets_made_from_it(self):
         """The machine's modes head the columns; under each, its default
         and the user's presets made from it, the active one marked."""
-        body = self.src[self.src.index("function presetsCard"):self.src.index("function tccField")]
+        body = self.src[self.src.index("function presetsCard"):self.src.index("// The dock's fan and pump go by dock profile")]
         self.assertIn("S.presets.filter(m=>m.builtin)", body)
         self.assertIn("p.base===m.id", body)
         self.assertIn('aria-pressed="${!!p.active}"', body)
@@ -43,7 +43,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
     def test_a_users_preset_is_named_with_its_modes_icon(self):
         """The name the server gives ("🍃 Quiet gaming"), not the bare
         label, wherever one is shown; the label only to edit."""
-        body = self.src[self.src.index("function presetsCard"):self.src.index("function tccField")]
+        body = self.src[self.src.index("function presetsCard"):self.src.index("// The dock's fan and pump go by dock profile")]
         self.assertIn("p.builtin?'Default':p.name", body)
         menu = self.src[self.src.index("function presetMenu"):self.src.index("async function namedPreset")]
         self.assertIn("Rename “${p.name}”", menu)
@@ -62,7 +62,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("activatePreset(dot.dataset.activate)", body)   # the dot
 
     def test_each_row_says_running_and_has_no_apply_of_its_own(self):
-        body = self.src[self.src.index("function presetsCard"):self.src.index("function tccField")]
+        body = self.src[self.src.index("function presetsCard"):self.src.index("// The dock's fan and pump go by dock profile")]
         self.assertIn('<span class="run">running</span>', body)
         self.assertNotIn("data-apply", self.src)
 
@@ -75,9 +75,9 @@ class UIExposesNativeModesTest(unittest.TestCase):
             i = self.src.index(card)
             self.assertIn("shown()", self.src[i:i + 500])
         cards = self.src[self.src.index("function bindPowerCards"):self.src.index("function presetReply")]
-        # three switches, three sliders, a choice, and a tool's +, −,
+        # four switches, four sliders, a choice, and a tool's +, −,
         # name and first key
-        self.assertEqual(cards.count("redraft({"), 11)
+        self.assertEqual(cards.count("redraft({"), 13)
         self.assertNotIn("applySettings(", cards)
         self.assertIn("S.presetDraft", self.src[self.src.index("function unsaved"):][:200])
 
@@ -131,7 +131,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
                     "ACT_ICON[act]"):
             self.assertIn(act, bar)
         self.assertIn(".actbar{position:sticky;bottom:", self.src)
-        perf = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        perf = self.src[self.src.index("function vPerf"):self.src.index("// The dock's fan and pump go by dock profile")]
         self.assertEqual(perf.count("${perfBar()}"), 2)         # with modes, and without
 
     def test_apply_now_says_what_replaces_it(self):
@@ -443,7 +443,7 @@ class UIExposesNativeModesTest(unittest.TestCase):
         fans = self.src[self.src.index("function vFans"):self.src.index("function setDuty")]
         self.assertGreaterEqual(fans.count("fanBoostCard()"), 3,
                                 "fan boost missing from a branch of the Fans page")
-        perf = self.src[self.src.index("function vPerf"):self.src.index("function tccField")]
+        perf = self.src[self.src.index("function vPerf"):self.src.index("// The dock's fan and pump go by dock profile")]
         self.assertNotIn("fanboost", perf)
 
     def test_capabilities_come_from_the_machine(self):
@@ -458,18 +458,20 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("{v:'',l:'System'}", self.src)
         put = self.src[self.src.index("function settingsOf"):self.src.index("function cpuCard")]
         self.assertIn("out[sw]=sys;if(!sys)out[k]=v;", put)
-        for key in ("cpu_power_system", "gpu_power_system", "cpu_freq_system"):
+        for key in ("cpu_power_system", "gpu_power_system", "cpu_freq_system",
+                    "cpu_temp_limit_system"):
             self.assertIn(f"'{key}'", put)
 
-    def test_the_cpu_is_one_card_with_frequencies_and_power(self):
+    def test_the_cpu_is_one_card_with_frequencies_power_and_temperature(self):
         """Each section has its own switch, on to override the system,
         and is there only where the machine has it."""
         i = self.src.index("function cpuCard")
-        card = self.src[i:i + 600]
-        for part in ("cpuFreqSection(", "cpuPowerSection(", "f.supported", "w.supported"):
+        card = self.src[i:i + 800]
+        for part in ("has(f)?cpuFreqSection(", "has(w)?cpuPowerSection(",
+                     "has(t)?cpuTempSection(", "g&&g.supported"):
             self.assertIn(part, card)
         for sw in ("overrideSwitch('cpufreqsys',!sys", "overrideSwitch('cpusys',!sys",
-                   "overrideSwitch('gpusys',!sys"):
+                   "overrideSwitch('cputempsys',!sys", "overrideSwitch('gpusys',!sys"):
             self.assertIn(sw, self.src)
         self.assertNotIn("systemSwitch", self.src)
 
@@ -489,9 +491,13 @@ class UIExposesNativeModesTest(unittest.TestCase):
                                 f"{m.group(1)}.oninput writes its own value")
         self.assertIn("snapFreq(r)", self.src)
 
-    def test_the_g1s_cards_need_their_capabilities(self):
-        for cap in ("custom_profile", "tcc_offset"):
-            self.assertIn(f"hasCap('{cap}')", self.src)
+    def test_no_machine_is_named_in_the_cpu_card(self):
+        """The CPU's limits and temperature limit come from /api/power: the
+        machine's labels and ranges, never one machine's registers."""
+        for g1 in ("cpu_pl1", "custom_profile", "cpu_tcc_offset", "cpu_tjmax"):
+            self.assertNotIn(g1, self.src)
+        self.assertIn("cpuTempSection(t.spec", self.src)
+        self.assertIn("esc(spec.label)", self.src)
 
     def test_a_partly_writable_model_gets_no_blanket_banner(self):
         """A banner once said only the G2's modes were written, after its

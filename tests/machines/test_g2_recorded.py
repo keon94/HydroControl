@@ -147,11 +147,11 @@ class Modes(Recorded):
         self.assertEqual(m.ec_writes, [(MODE, 0xA0), (MODE, 0xE0)])
 
     def test_unverified_controls_write_nothing(self):
-        """Settings a G1 profile carries, none measured on the G2."""
+        """Settings the G2 hasn't measured: the temperature limit (0x0786
+        stays locked), and an old profile's G1 keys."""
         m = self.machine()
-        apply(engine(), {"custom_profile": True, "cpu_pl1": 50,
-                         "cpu_pl2": 60, "cpu_pl4": 100,
-                         "cpu_tcc_enable": True, "cpu_tcc_offset": 5,
+        apply(engine(), {"cpu_temp_limit_system": False, "cpu_temp_offset_c": 5,
+                         "custom_profile": True, "cpu_pl1": 50,
                          "fan_mode": "manual"})
         self.assertEqual(m.ec_writes, [])
 

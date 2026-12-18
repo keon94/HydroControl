@@ -2,10 +2,10 @@
 """What Hardware does with the machine's capabilities: only those, quietly.
 
 A setting belongs to a capability (hardware.FEATURE_KEYS). On a machine
-without it -- and today that's every capability but "modes", on every
-machine -- the setting is dropped, not attempted, and not reported as drift
-a write could never clear. A saved profile still carries the G1's keys (the
-built-in default has PL1 75 W), so this is the common case, not an edge.
+without it the setting is dropped, not attempted, and not reported as drift
+a write could never clear. A profile saved by an older version can still
+carry the old G1 keys (PL1 75 W, a TCC offset): they're nobody's now, and
+write nothing.
 """
 
 import unittest
@@ -36,8 +36,8 @@ class _Stub:
 G1_PROFILE = {"custom_profile": True, "cpu_pl1": 75, "cpu_pl2": 75,
               "cpu_pl4": 124, "cpu_tcc_enable": True, "cpu_tcc_offset": 10,
               "fan_mode": "auto", "native_mode": None, "fan_boost": False}
-ACTUAL = {"custom_profile": True, "cpu_pl1": 0, "cpu_pl2": 0, "cpu_pl4": 0,
-          "fan_mode": "auto", "native_mode": "even", "fan_boost": False}
+# What a machine with only modes reads back: no key of the old G1's.
+ACTUAL = {"fan_mode": "auto", "native_mode": "even", "fan_boost": False}
 
 
 class Pinned(unittest.TestCase):

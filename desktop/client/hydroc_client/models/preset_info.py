@@ -34,6 +34,7 @@ class PresetInfo:
             base (str):
             cooling (PresetInfoCooling):
             cpu_power_w (None | PresetInfoCpuPowerWType0 | Unset):
+            cpu_temp_offset_c (int | None | Unset):
             gpu_ctgp_offset (int | None | Unset):
             cpu_freq_mhz (CpuFreq | None | Unset):
             cpu_tools (list[ToolUse] | None | Unset):
@@ -53,6 +54,7 @@ class PresetInfo:
     base: str
     cooling: PresetInfoCooling
     cpu_power_w: None | PresetInfoCpuPowerWType0 | Unset = UNSET
+    cpu_temp_offset_c: int | None | Unset = UNSET
     gpu_ctgp_offset: int | None | Unset = UNSET
     cpu_freq_mhz: CpuFreq | None | Unset = UNSET
     cpu_tools: list[ToolUse] | None | Unset = UNSET
@@ -90,6 +92,12 @@ class PresetInfo:
             cpu_power_w = self.cpu_power_w.to_dict()
         else:
             cpu_power_w = self.cpu_power_w
+
+        cpu_temp_offset_c: int | None | Unset
+        if isinstance(self.cpu_temp_offset_c, Unset):
+            cpu_temp_offset_c = UNSET
+        else:
+            cpu_temp_offset_c = self.cpu_temp_offset_c
 
         gpu_ctgp_offset: int | None | Unset
         if isinstance(self.gpu_ctgp_offset, Unset):
@@ -164,6 +172,8 @@ class PresetInfo:
         )
         if cpu_power_w is not UNSET:
             field_dict["cpu_power_w"] = cpu_power_w
+        if cpu_temp_offset_c is not UNSET:
+            field_dict["cpu_temp_offset_c"] = cpu_temp_offset_c
         if gpu_ctgp_offset is not UNSET:
             field_dict["gpu_ctgp_offset"] = gpu_ctgp_offset
         if cpu_freq_mhz is not UNSET:
@@ -223,6 +233,15 @@ class PresetInfo:
             return cast(None | PresetInfoCpuPowerWType0 | Unset, data)
 
         cpu_power_w = _parse_cpu_power_w(d.pop("cpu_power_w", UNSET))
+
+        def _parse_cpu_temp_offset_c(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        cpu_temp_offset_c = _parse_cpu_temp_offset_c(d.pop("cpu_temp_offset_c", UNSET))
 
         def _parse_gpu_ctgp_offset(data: object) -> int | None | Unset:
             if data is None:
@@ -336,6 +355,7 @@ class PresetInfo:
             base=base,
             cooling=cooling,
             cpu_power_w=cpu_power_w,
+            cpu_temp_offset_c=cpu_temp_offset_c,
             gpu_ctgp_offset=gpu_ctgp_offset,
             cpu_freq_mhz=cpu_freq_mhz,
             cpu_tools=cpu_tools,

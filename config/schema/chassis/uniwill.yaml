@@ -257,8 +257,8 @@ $defs:
           fan_universal and fan_enable switch them in.
         type: object
         additionalProperties: false
-        required: [fans, latch, duty_full, settle_ms, min_points, max_points,
-                   min_duty, max_temp_c, presets]
+        required: [fans, switch, duty_full, settle_ms, min_points, max_points,
+                   min_duty, max_temp_c]
         properties:
           fans:
             description: The fans, each with its own table.
@@ -266,14 +266,22 @@ $defs:
             minItems: 1
             uniqueItems: true
             items: { description: "A fan: cpu or gpu.", enum: [cpu, gpu] }
+          switch:
+            description: >
+              How the tables are switched in and out, as measured on the
+              machine (vendors/chassis/uniwill/fantables.py). edge: the split
+              bit with the whisper bits (fan_universal split, whisper_hi,
+              whisper_lo), then fan_enable's select and custom cleared and
+              custom set, the edge the EC reads the tables on; released,
+              the tables are zeroed. plain: fan_universal's split bit, then
+              fan_enable's custom bit; released, both cleared and the
+              tables left as they are, since a mode may need them.
+            enum: [edge, plain]
           latch:
-            description: The register bit the EC takes the tables only with.
-            type: object
-            additionalProperties: false
-            required: [register, field]
-            properties:
-              register: { description: "Its register's name.", type: string }
-              field: { description: "The field in it.", type: string }
+            description: >
+              The bit the EC takes the tables only with, set before them.
+              Left out, the EC takes them without one.
+            $ref: "urn:hydrocontrol:schema:core#/$defs/register_field"
           duty_full:
             description: What 100 % is in a duty table.
             $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
@@ -297,8 +305,26 @@ $defs:
           note:
             description: What people should know about it, shown in the UI.
             type: string
+          mode_tables:
+            description: >
+              The firmware modes' own tables, by mode name, as the vendor's
+              software writes them before it selects the mode. Given, the
+              class writes a mode's tables before the mode, unless the
+              user's curves are in force.
+            type: object
+            minProperties: 1
+            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+            additionalProperties:
+              description: One mode's tables, by fan.
+              type: object
+              minProperties: 1
+              additionalProperties:
+                description: One fan's table.
+                $ref: "#/$defs/fan_curve"
           presets:
-            description: Named curves to start from, by fan; each [up °C, down °C, duty %].
+            description: >
+              Named curves to start from, by fan; each [up °C, down °C,
+              duty %]. Left out, there are none.
             type: object
             minProperties: 1
             propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
@@ -316,98 +342,6 @@ $defs:
                   minItems: 3
                   maxItems: 3
                   items: { description: "A byte.", type: integer, minimum: 0, maximum: 255 }
-
-      gpu_power:
-        description: >
-          The discrete GPU's configurable power (cTGP), set through the EC
-          as an offset on the GPU's base.
-        type: object
-        additionalProperties: false
-        required: [control, base_w, min_w, max_w]
-        properties:
-          control:
-            description: What the control register holds while the offset is taken.
-            $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
-          base_w:
-            description: The GPU's base power, watts, that the offset adds to.
-            type: integer
-            minimum: 1
-          min_w:
-            description: The smallest offset, watts.
-            type: integer
-            minimum: 0
-          max_w:
-            description: >
-              The largest offset, watts. Never one that would take the GPU
-              past what the firmware's own allows.
-            $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
-          note:
-            description: What people should know about it, shown in the UI.
-            type: string
-
-      defaults:
-        description: >
-          Starting values for settings the app offers, measured or read off
-          the vendor's own software on this variant.
-        type: object
-        additionalProperties: false
-        properties:
-          presets:
-            description: >
-              Named power settings the app offers as Custom with chosen
-              numbers, unlike the firmware's own modes.
-            type: object
-            minProperties: 1
-            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
-            additionalProperties:
-              description: One preset.
-              type: object
-              additionalProperties: false
-              required: [label, description, pl1, pl2, pl4, gpu_ctgp_offset]
-              properties:
-                label:
-                  description: The preset's name in the UI.
-                  type: string
-                  minLength: 1
-                description:
-                  description: What the preset is for, shown in the UI.
-                  type: string
-                  minLength: 1
-                pl1:
-                  description: CPU sustained power limit, watts.
-                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
-                pl2:
-                  description: CPU short-term power limit, watts.
-                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
-                pl4:
-                  description: >
-                    CPU peak power limit, watts. Even: the EC stores it at
-                    half scale, so an odd number reads back one lower.
-                  type: integer
-                  minimum: 0
-                  maximum: 510
-                  multipleOf: 2
-                gpu_ctgp_offset:
-                  description: Watts added to the discrete GPU's base TGP.
-                  type: integer
-                  minimum: 0
-          fan_curves:
-            description: The firmware modes' own fan tables, by mode name.
-            type: object
-            minProperties: 1
-            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
-            additionalProperties:
-              description: One mode's tables.
-              type: object
-              additionalProperties: false
-              required: [cpu, gpu]
-              properties:
-                cpu:
-                  description: The CPU fan's table.
-                  $ref: "#/$defs/fan_curve"
-                gpu:
-                  description: The GPU fan's table.
-                  $ref: "#/$defs/fan_curve"
 
   bios:
     description: The Uniwill sections of a variant's BIOS section.

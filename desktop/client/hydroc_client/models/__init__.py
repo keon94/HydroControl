@@ -25,6 +25,8 @@ from .cpu_freq_group import CpuFreqGroup
 from .cpu_freq_spec import CpuFreqSpec
 from .cpu_power import CpuPower
 from .cpu_power_spec import CpuPowerSpec
+from .cpu_temp_limit import CpuTempLimit
+from .cpu_temp_limit_spec import CpuTempLimitSpec
 from .current import Current
 from .current_cpu_power_w_type_0 import CurrentCpuPowerWType0
 from .curve_limits import CurveLimits
@@ -210,6 +212,8 @@ __all__ = (
     "CpuFreqSpec",
     "CpuPower",
     "CpuPowerSpec",
+    "CpuTempLimit",
+    "CpuTempLimitSpec",
     "Current",
     "CurrentCpuPowerWType0",
     "CurveLimits",

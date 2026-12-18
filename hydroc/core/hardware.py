@@ -37,26 +37,14 @@ from hydroc.performance.cpuload import CpuLoad
 from hydroc.fans.state import FanState
 from vendors.protocols import MachineError, MachineProtocol, Unsupported
 
-# What a native mode takes over where a machine's custom profile is the
-# opposite of its modes (the G1's latch; no class has it now), listed once
-# because apply() and drift() have to agree about it.
-#
-# apply() strips these from the desired settings -- leaving them in would put
-# the machine back into custom control on the next reconcile. drift() did not
-# strip them once, so a profile holding both native_mode and cpu_pl1: 75
-# reported drift on every poll, forever, against a value no write would ever
-# change. That is the banner that would not go away.
-#
-# The GROUPS below are not among them: they sit on top of whichever mode is
-# in force, each with its own switch back to the system's.
-NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4")
-
 # What the user can take over from the firmware, a group at a time, in the
 # order apply() writes them: after the mode (which may reset them), CPU
 # before GPU before fans; the CPU's frequency range, which no mode touches,
 # last. By name: GROUP.
 GROUPS = (
     Group("cpu_power", "cpu_power_system", ("cpu_power_w",), "release_cpu_power"),
+    Group("cpu_temp_limit", "cpu_temp_limit_system", ("cpu_temp_offset_c",),
+          "release_cpu_temp_limit"),
     Group("gpu_power", "gpu_power_system", ("gpu_ctgp_offset",), "release_gpu_power"),
     Group("fan_curve", "fan_curve_system", ("fan_curve_cpu", "fan_curve_gpu"),
           "release_fan_curves"),
@@ -72,10 +60,6 @@ GROUP = {g.capability: g for g in GROUPS}
 FEATURE_KEYS = {
     "modes": ("native_mode",),
     "fan_boost": ("fan_boost",),
-    # The G1's, which no class has: kept so a saved profile's are dropped.
-    "custom_profile": ("custom_profile",),
-    "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4"),
-    "tcc_offset": ("cpu_tcc_enable", "cpu_tcc_offset"),
     **{g.capability: (g.switch, *g.keys) for g in GROUPS},
 }
 
@@ -258,6 +242,10 @@ def _apply_groups(m: MachineProtocol, desired: dict, actual: dict,
                                       ok=False, error=f"not written: {e}"))
                     continue
                 write("cpu_power_w", m.set_cpu_power, watts)
+        elif g.capability == "cpu_temp_limit":
+            if wanted("cpu_temp_offset_c"):
+                write("cpu_temp_offset_c",
+                      lambda: m.set_cpu_temp_limit(int(desired["cpu_temp_offset_c"])))
         elif g.capability == "gpu_power":
             if wanted("gpu_ctgp_offset"):
                 write("gpu_ctgp_offset",
@@ -560,6 +548,11 @@ class Hardware:
                     out["cpu_power_w"] = m.current_cpu_power()
             except _READ_ERRORS:
                 pass
+        if m.supports("cpu_temp_limit"):
+            try:
+                out["cpu_temp_offset_c"] = m.current_cpu_temp_limit()
+            except _READ_ERRORS:
+                pass
         if m.supports("gpu_power"):
             try:
                 out["gpu_ctgp_offset"] = m.current_gpu_power()
@@ -640,18 +633,10 @@ class Hardware:
         if unbound is not None:
             changes.append(unbound)
 
-        # 0. Native performance mode, before anything it owns.
-        #
-        #    A native mode owns the power limits and the fan tables. Keys for
-        #    those are not merely redundant beside one, they contradict it:
-        #    left in `desired`, the next reconcile would take the machine
-        #    back into custom control with nothing in the UI explaining why
-        #    the mode did not stick.
+        # 0. Native performance mode, before what sits on top of it.
         want_native = desired.get("native_mode")
         mode_written = False
         if want_native:
-            for k in NATIVE_OWNED:
-                desired.pop(k, None)
             if want_native != actual.get("native_mode"):
                 write("native_mode", m.apply_mode, want_native)
                 mode_written = changes[-1].ok
@@ -705,12 +690,6 @@ class Hardware:
             actual = self.read_state()
         desired = {k: v for k, v in self.normalize(desired).items()
                    if k not in unsupported_keys(machine.get())}
-        # The same keys apply() refuses to act on. Reporting drift that no
-        # write will ever clear is how a banner becomes furniture, and then
-        # stops being read when it matters.
-        if desired.get("native_mode"):
-            desired = {k: v for k, v in desired.items()
-                       if k not in NATIVE_OWNED}
         # A group that's the system's is whatever the system (or other
         # software) makes it: not drift.
         for g in GROUPS:

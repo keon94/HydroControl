@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """
 hydroc.server.models.performance — presets, the machine's own modes, CPU
-and GPU power, and the GPU's mode (the MUX).
+and GPU power, the CPU's temperature limit, and the GPU's mode (the MUX).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ class PresetSettings(Request):
     where it leaves it to the system. CPU power by the machine's limit ids."""
 
     cpu_power_w: dict[str, int] | None = None
+    cpu_temp_offset_c: int | None = None
     gpu_ctgp_offset: int | None = None
     cpu_freq_mhz: CpuFreq | None = None
     cpu_tools: list[ToolUse] | None = None
@@ -205,6 +206,7 @@ class PowerLimit(ApiModel):
     min_w: int
     max_w: int
     description: str
+    step_w: int = 1
 
 
 class CpuPowerSpec(ApiModel):
@@ -213,12 +215,23 @@ class CpuPowerSpec(ApiModel):
     note: str = ""
 
 
+class CpuTempLimitSpec(ApiModel):
+    """How far below its maximum (TjMax) the CPU may be made to slow
+    itself, in °C; the label and description are the machine's."""
+
+    label: str
+    description: str
+    min_c: int
+    max_c: int
+    note: str = ""
+
+
 class GpuPowerSpec(ApiModel):
-    """How far the GPU's power can be taken down from its base."""
+    """The GPU's power offset on its base; the base where it was read."""
 
     min_w: int
     max_w: int
-    base_w: int
+    base_w: int | None = None
     note: str = ""
 
 
@@ -240,6 +253,10 @@ class CpuPower(PowerGroup):
     spec: CpuPowerSpec | None = None
 
 
+class CpuTempLimit(PowerGroup):
+    spec: CpuTempLimitSpec | None = None
+
+
 class GpuPower(PowerGroup):
     spec: GpuPowerSpec | None = None
 
@@ -250,6 +267,7 @@ class CpuFreqGroup(PowerGroup):
 
 class Power(ApiModel):
     cpu_power: CpuPower
+    cpu_temp_limit: CpuTempLimit
     gpu_power: GpuPower
     cpu_freq: CpuFreqGroup
 

@@ -9,8 +9,8 @@ write there.
 
 What the stop is for hasn't changed: EC register layouts differ between
 chassis, and writing HYDROC-16 addresses elsewhere could set anything at
-all. A machine config/ refuses (the G1, marked refused) is
-stopped too, with the reason.
+all. A machine config/ refuses is stopped too, with the reason; one it
+marks untested (the G1) passes, and says so.
 """
 
 import os
@@ -22,7 +22,7 @@ from hydroc.core import machine
 from hydroc.support.health import diagnose
 from tests.machines.fake_machine import G2_KEY
 from vendors import loader
-from vendors.models import Silicon
+from vendors.models import Silicon, Variant
 
 G2 = dict(sys_vendor="Eluktronics Inc.", board_name="HYDROC-16",
           product_name="HYDROC-16 G2", product_sku="HYDROC-16 G2")
@@ -39,6 +39,12 @@ def dmi_dir(test, fields) -> str:
         with open(os.path.join(d.name, k), "w") as fh:
             fh.write(v + "\n")
     return d.name
+
+
+def refused():
+    """config/ refuses no variant now: one made so, for the stop's sake."""
+    return mock.patch.object(Variant, "refused", new_callable=mock.PropertyMock,
+                             return_value="kept as a record")
 
 
 def row(test, **fields):
@@ -87,11 +93,17 @@ class VerdictTest(Clean):
         self.assertTrue(v.supported)
         self.assertEqual(v.variant.key, G2_KEY)
 
-    def test_the_g1_is_found_and_refused(self):
+    def test_the_g1_is_found_and_untested(self):
         v = self.verdict(**G1)
-        self.assertFalse(v.supported)
+        self.assertTrue(v.supported)
         self.assertEqual(v.variant.name, "HYDROC-16 G1")
-        self.assertIn("is refused", v.why)
+        self.assertIn("no G1 left", v.variant.untested)
+
+    def test_a_refused_variant_is_found_and_refused(self):
+        with refused():
+            v = self.verdict(**G1)
+            self.assertFalse(v.supported)
+        self.assertEqual(v.why, "kept as a record")
 
     def test_another_vendor_is_nothing(self):
         """The hard stop. Same chassis family, different brand stamping."""
@@ -125,11 +137,17 @@ class DoctorTest(Clean):
         self.assertTrue(r["ok"])
         self.assertEqual(r["detail"], "Eluktronics Inc. / HYDROC-16 G2")
 
-    def test_the_g1_fails_with_the_reason(self):
+    def test_the_g1_passes_and_says_its_untested(self):
         r = row(self, **G1)
-        self.assertFalse(r["ok"])
+        self.assertTrue(r["ok"])
         self.assertIn("HYDROC-16 G1", r["detail"])
-        self.assertIn("is refused", r["detail"])
+        self.assertIn("untested on this model", r["detail"])
+
+    def test_a_refused_variant_fails_with_the_reason(self):
+        with refused():
+            r = row(self, **G1)
+        self.assertFalse(r["ok"])
+        self.assertIn("kept as a record", r["detail"])
 
     def test_a_refusal_mentions_re_stamping(self):
         """Otherwise the failure after a firmware flash reads as 'wrong
@@ -199,8 +217,9 @@ class OverrideTest(Clean):
 
     def test_it_does_not_unrefuse_a_refused_machine(self):
         with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
-            self.assertFalse(row(self, **G1)["ok"])
-            self.assertFalse(installer_accepts(self, **G1))
+            with refused():
+                self.assertFalse(row(self, **G1)["ok"])
+                self.assertFalse(installer_accepts(self, **G1))
 
     def test_only_an_exact_1_enables_it(self):
         for v in ("0", "", "yes", "true"):

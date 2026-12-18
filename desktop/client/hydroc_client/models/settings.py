@@ -30,12 +30,14 @@ class Settings:
         Attributes:
             native_mode (None | str | Unset):
             cpu_power_system (bool | None | Unset):
+            cpu_temp_limit_system (bool | None | Unset):
             gpu_power_system (bool | None | Unset):
             fan_curve_system (bool | None | Unset):
             cpu_freq_system (bool | None | Unset):
             cpu_tools_system (bool | None | Unset):
             gpu_tools_system (bool | None | Unset):
             cpu_power_w (None | SettingsCpuPowerWType0 | Unset):
+            cpu_temp_offset_c (int | None | Unset):
             gpu_ctgp_offset (int | None | Unset):
             cpu_freq_mhz (CpuFreq | None | Unset):
             fan_curve_cpu (list[FanPoint] | None | Unset):
@@ -68,12 +70,14 @@ class Settings:
 
     native_mode: None | str | Unset = UNSET
     cpu_power_system: bool | None | Unset = UNSET
+    cpu_temp_limit_system: bool | None | Unset = UNSET
     gpu_power_system: bool | None | Unset = UNSET
     fan_curve_system: bool | None | Unset = UNSET
     cpu_freq_system: bool | None | Unset = UNSET
     cpu_tools_system: bool | None | Unset = UNSET
     gpu_tools_system: bool | None | Unset = UNSET
     cpu_power_w: None | SettingsCpuPowerWType0 | Unset = UNSET
+    cpu_temp_offset_c: int | None | Unset = UNSET
     gpu_ctgp_offset: int | None | Unset = UNSET
     cpu_freq_mhz: CpuFreq | None | Unset = UNSET
     fan_curve_cpu: list[FanPoint] | None | Unset = UNSET
@@ -122,6 +126,12 @@ class Settings:
         else:
             cpu_power_system = self.cpu_power_system
 
+        cpu_temp_limit_system: bool | None | Unset
+        if isinstance(self.cpu_temp_limit_system, Unset):
+            cpu_temp_limit_system = UNSET
+        else:
+            cpu_temp_limit_system = self.cpu_temp_limit_system
+
         gpu_power_system: bool | None | Unset
         if isinstance(self.gpu_power_system, Unset):
             gpu_power_system = UNSET
@@ -159,6 +169,12 @@ class Settings:
             cpu_power_w = self.cpu_power_w.to_dict()
         else:
             cpu_power_w = self.cpu_power_w
+
+        cpu_temp_offset_c: int | None | Unset
+        if isinstance(self.cpu_temp_offset_c, Unset):
+            cpu_temp_offset_c = UNSET
+        else:
+            cpu_temp_offset_c = self.cpu_temp_offset_c
 
         gpu_ctgp_offset: int | None | Unset
         if isinstance(self.gpu_ctgp_offset, Unset):
@@ -367,6 +383,8 @@ class Settings:
             field_dict["native_mode"] = native_mode
         if cpu_power_system is not UNSET:
             field_dict["cpu_power_system"] = cpu_power_system
+        if cpu_temp_limit_system is not UNSET:
+            field_dict["cpu_temp_limit_system"] = cpu_temp_limit_system
         if gpu_power_system is not UNSET:
             field_dict["gpu_power_system"] = gpu_power_system
         if fan_curve_system is not UNSET:
@@ -379,6 +397,8 @@ class Settings:
             field_dict["gpu_tools_system"] = gpu_tools_system
         if cpu_power_w is not UNSET:
             field_dict["cpu_power_w"] = cpu_power_w
+        if cpu_temp_offset_c is not UNSET:
+            field_dict["cpu_temp_offset_c"] = cpu_temp_offset_c
         if gpu_ctgp_offset is not UNSET:
             field_dict["gpu_ctgp_offset"] = gpu_ctgp_offset
         if cpu_freq_mhz is not UNSET:
@@ -468,6 +488,17 @@ class Settings:
 
         cpu_power_system = _parse_cpu_power_system(d.pop("cpu_power_system", UNSET))
 
+        def _parse_cpu_temp_limit_system(data: object) -> bool | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(bool | None | Unset, data)
+
+        cpu_temp_limit_system = _parse_cpu_temp_limit_system(
+            d.pop("cpu_temp_limit_system", UNSET)
+        )
+
         def _parse_gpu_power_system(data: object) -> bool | None | Unset:
             if data is None:
                 return data
@@ -529,6 +560,15 @@ class Settings:
             return cast(None | SettingsCpuPowerWType0 | Unset, data)
 
         cpu_power_w = _parse_cpu_power_w(d.pop("cpu_power_w", UNSET))
+
+        def _parse_cpu_temp_offset_c(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        cpu_temp_offset_c = _parse_cpu_temp_offset_c(d.pop("cpu_temp_offset_c", UNSET))
 
         def _parse_gpu_ctgp_offset(data: object) -> int | None | Unset:
             if data is None:
@@ -881,12 +921,14 @@ class Settings:
         settings = cls(
             native_mode=native_mode,
             cpu_power_system=cpu_power_system,
+            cpu_temp_limit_system=cpu_temp_limit_system,
             gpu_power_system=gpu_power_system,
             fan_curve_system=fan_curve_system,
             cpu_freq_system=cpu_freq_system,
             cpu_tools_system=cpu_tools_system,
             gpu_tools_system=gpu_tools_system,
             cpu_power_w=cpu_power_w,
+            cpu_temp_offset_c=cpu_temp_offset_c,
             gpu_ctgp_offset=gpu_ctgp_offset,
             cpu_freq_mhz=cpu_freq_mhz,
             fan_curve_cpu=fan_curve_cpu,

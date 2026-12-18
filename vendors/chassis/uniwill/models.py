@@ -53,12 +53,18 @@ class FanTable:
         return {"up": self.up, "down": self.down, "duty": self.duty}
 
 
+def _curves(named: Mapping) -> dict[str, dict[str, tuple[FanPoint, ...]]]:
+    return {name: {fan: tuple(FanPoint(*p) for p in pts) for fan, pts in by_fan.items()}
+            for name, by_fan in named.items()}
+
+
 @dataclass(frozen=True)
 class FanTableConfig:
     """A variant's `fan_curve:` block (config/schema/chassis/uniwill.yaml)."""
     fans: tuple[str, ...]
-    latch_register: str
-    latch_field: str
+    switch: str                      # "edge" or "plain"
+    latch_register: str | None       # None where the tables need no latch
+    latch_field: str | None
     duty_full: int
     settle_s: float
     min_points: int
@@ -67,16 +73,17 @@ class FanTableConfig:
     max_temp_c: int
     note: str
     presets: Mapping[str, Mapping[str, tuple[FanPoint, ...]]]
+    mode_tables: Mapping[str, Mapping[str, tuple[FanPoint, ...]]]
 
     @classmethod
     def from_data(cls, d: Mapping) -> FanTableConfig:
+        latch = d.get("latch", {})
         return cls(
-            fans=tuple(d["fans"]),
-            latch_register=d["latch"]["register"], latch_field=d["latch"]["field"],
+            fans=tuple(d["fans"]), switch=d["switch"],
+            latch_register=latch.get("register"), latch_field=latch.get("field"),
             duty_full=d["duty_full"], settle_s=d["settle_ms"] / 1000,
             min_points=d["min_points"], max_points=d["max_points"],
             min_duty=d["min_duty"], max_temp_c=d["max_temp_c"],
             note=d.get("note", "").strip(),
-            presets={name: {fan: tuple(FanPoint(*p) for p in pts)
-                            for fan, pts in by_fan.items()}
-                     for name, by_fan in d["presets"].items()})
+            presets=_curves(d.get("presets", {})),
+            mode_tables=_curves(d.get("mode_tables", {})))

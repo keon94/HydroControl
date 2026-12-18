@@ -129,6 +129,236 @@ $defs:
         description: What the field means, as measured.
         type: string
 
+  register_field:
+    description: >
+      A field of one of the variant's registers, by name: where a capability
+      reads or writes one bit (a latch) or a run of them.
+    type: object
+    additionalProperties: false
+    required: [register, field]
+    properties:
+      register: { description: "The register's name, in the EC section's registers.", $ref: "#/$defs/name" }
+      field: { description: "The field's name, in that register's fields.", $ref: "#/$defs/name" }
+
+  watts_range:
+    description: The part of a power setting the UI shows, watts.
+    type: object
+    required: [min_w, max_w]
+    properties:
+      min_w:
+        description: The lowest it may be set to, watts.
+        type: integer
+        minimum: 0
+      max_w:
+        description: The highest it may be set to, watts.
+        type: integer
+        minimum: 1
+
+  cpu_power:
+    description: >
+      The CPU's power limits, the user's in place of the firmware's. Every
+      machine describes them the same way (limits, note), and names in `via`
+      how its class sets them; that route's own block says the rest. Put it
+      in the section of the firmware that takes them: the EC's for `ec`,
+      the BIOS's for `smu`.
+    type: object
+    additionalProperties: false
+    required: [via, limits]
+    properties:
+      via:
+        description: >
+          How they're set. smu: commands to the AMD SMU's mailboxes, through
+          the ryzen_smu module (vendors/generic/ryzen_smu.py); they can't be
+          read back. ec: EC registers, taken only while a latch bit is set;
+          they read back.
+        enum: [smu, ec]
+      limits:
+        description: Each limit, by id, in the order they're set.
+        type: object
+        minProperties: 1
+        propertyNames:
+          description: >
+            sustained (what the CPU holds; Intel's PL1), short (what it may
+            burst to; PL2) or peak (the ceiling it never passes; PL4).
+          enum: [sustained, short, peak]
+        additionalProperties:
+          description: One limit, as the UI shows it.
+          $ref: "#/$defs/watts_range"
+          unevaluatedProperties: false
+          required: [label]
+          properties:
+            label:
+              description: The limit's name in the UI.
+              type: string
+              minLength: 1
+            description:
+              description: What the limit does, shown in the UI.
+              type: string
+      note:
+        description: What people should know about the limits, shown in the UI.
+        type: string
+      smu:
+        description: The smu route.
+        type: object
+        additionalProperties: false
+        required: [codename, commands]
+        properties:
+          codename:
+            description: >
+              The CPU family as ryzen_smu numbers it, that the commands were
+              measured on. Command numbers differ between families, so on
+              any other nothing is sent.
+            type: integer
+            minimum: 0
+          commands:
+            description: >
+              Each limit's commands, by its id, in milliwatts, tried in
+              order: one the SMU doesn't know moves on to the next.
+            type: object
+            minProperties: 1
+            additionalProperties:
+              description: One limit's commands.
+              type: array
+              minItems: 1
+              items:
+                description: One mailbox command.
+                type: object
+                additionalProperties: false
+                required: [mailbox, op]
+                properties:
+                  mailbox:
+                    description: The mailbox it goes to.
+                    enum: [mp1, rsmu]
+                  op:
+                    description: The command number.
+                    $ref: "#/$defs/byte"
+      ec:
+        description: The ec route.
+        type: object
+        additionalProperties: false
+        required: [latch, registers]
+        properties:
+          latch:
+            description: >
+              The bit the EC takes the limits only with: writes while it's
+              clear are accepted and ignored.
+            $ref: "#/$defs/register_field"
+          registers:
+            description: Each limit's register, by its id. 0 in one is the firmware's own.
+            type: object
+            minProperties: 1
+            additionalProperties:
+              description: One limit's register.
+              type: object
+              additionalProperties: false
+              required: [register]
+              properties:
+                register: { description: "The register, in watts.", $ref: "#/$defs/name" }
+                half_scale:
+                  description: >
+                    A bit that, while set, makes the register hold half the
+                    watts: then only even watts can be set.
+                  $ref: "#/$defs/register_field"
+    allOf:
+      - if: { properties: { via: { const: smu } } }
+        then: { required: [smu], not: { required: [ec] } }
+      - if: { properties: { via: { const: ec } } }
+        then: { required: [ec], not: { required: [smu] } }
+
+  gpu_power:
+    description: >
+      The discrete GPU's configurable power (cTGP): an offset, watts, on the
+      GPU's base. Described the same way on every machine; `via` names how
+      it's set.
+    $ref: "#/$defs/watts_range"
+    unevaluatedProperties: false
+    required: [via]
+    properties:
+      via:
+        description: >
+          How it's set. ec: the EC's cTGP registers, written by the class.
+          driver: the chassis driver's own file for it, which exists only
+          where the driver's machine file claims it.
+        enum: [ec, driver]
+      base_w:
+        description: >
+          The GPU's base power, watts, that the offset adds to. Left out
+          where it hasn't been read.
+        type: integer
+        minimum: 1
+      max_w:
+        description: >
+          The largest offset, watts. Never one that would take the GPU past
+          what the firmware's own allows.
+        type: integer
+        minimum: 1
+        maximum: 255
+      note:
+        description: What people should know about it, shown in the UI.
+        type: string
+      ec:
+        description: The ec route.
+        type: object
+        additionalProperties: false
+        required: [latch, control]
+        properties:
+          latch:
+            description: The bit the EC takes the offset only with.
+            $ref: "#/$defs/register_field"
+          control:
+            description: What the control register holds while the offset is taken.
+            $ref: "#/$defs/byte"
+    allOf:
+      - if: { properties: { via: { const: ec } } }
+        then: { required: [ec] }
+        else: { not: { required: [ec] } }
+
+  cpu_temp_limit:
+    description: >
+      How far below its own maximum (TjMax) the CPU throttles itself:
+      the user's offset in place of the firmware's. `via` names how it's set.
+    type: object
+    additionalProperties: false
+    required: [via, label, description, min_c, max_c]
+    properties:
+      via:
+        description: >
+          How it's set. ec: one EC register holding the offset and an enable
+          bit; 0 in it is the firmware's own.
+        enum: [ec]
+      label:
+        description: The setting's name in the UI.
+        type: string
+        minLength: 1
+      description:
+        description: What it does, shown in the UI.
+        type: string
+        minLength: 1
+      min_c:
+        description: The smallest offset, °C below TjMax.
+        type: integer
+        minimum: 0
+      max_c:
+        description: The largest offset, °C below TjMax.
+        type: integer
+        minimum: 1
+        maximum: 127
+      note:
+        description: What people should know about it, shown in the UI.
+        type: string
+      ec:
+        description: The ec route.
+        type: object
+        additionalProperties: false
+        required: [register, offset, enable]
+        properties:
+          register: { description: "The register holding both.", $ref: "#/$defs/name" }
+          offset: { description: "Its field holding the offset, °C.", $ref: "#/$defs/name" }
+          enable: { description: "Its field that puts the offset in force.", $ref: "#/$defs/name" }
+    allOf:
+      - if: { properties: { via: { const: ec } } }
+        then: { required: [ec] }
+
   register:
     description: >
       One named location in the machine's register space (on a Uniwill
@@ -494,6 +724,14 @@ $defs:
           and never written to: its data is kept as a record.
         type: string
         minLength: 1
+      untested:
+        description: >
+          Why this variant's class hasn't been run on the machine, for
+          people: its data was measured on one, but the code that writes it
+          was written or changed since. Set, the variant is supported, and
+          the UI and the docs say this.
+        type: string
+        minLength: 1
       ec:
         description: >
           What the EC firmware owns: its registers and what they mean.
@@ -595,6 +833,16 @@ $defs:
           type: string
           minLength: 1
 
+      cpu_power:
+        description: The CPU's power limits, where the EC takes them.
+        $ref: "#/$defs/cpu_power"
+      gpu_power:
+        description: The discrete GPU's configurable power (cTGP).
+        $ref: "#/$defs/gpu_power"
+      cpu_temp_limit:
+        description: The CPU's throttle offset, where the EC sets it.
+        $ref: "#/$defs/cpu_temp_limit"
+
   bios:
     description: >
       The core part of a variant's BIOS section: what the BIOS owns. The
@@ -609,71 +857,5 @@ $defs:
         description: Anything people should know about the BIOS's data.
         type: string
       cpu_power:
-        description: >
-          The CPU power limits the variant's class sets, through the AMD
-          SMU's mailboxes (vendors/generic/ryzen_smu.py).
-        type: object
-        additionalProperties: false
-        required: [smu, limits]
-        properties:
-          smu:
-            description: The SMU the commands were measured on.
-            type: object
-            additionalProperties: false
-            required: [codename]
-            properties:
-              codename:
-                description: >
-                  The CPU family as ryzen_smu numbers it. Command numbers
-                  differ between families, so on any other nothing is sent.
-                type: integer
-                minimum: 0
-          limits:
-            description: Each limit, by id (sustained, short), in the order they're sent.
-            type: object
-            minProperties: 1
-            propertyNames:
-              description: sustained (what the CPU holds) or short (what it may burst to).
-              enum: [sustained, short]
-            additionalProperties:
-              description: One limit.
-              type: object
-              additionalProperties: false
-              required: [label, min_w, max_w, commands]
-              properties:
-                label:
-                  description: The limit's name in the UI.
-                  type: string
-                  minLength: 1
-                min_w:
-                  description: The lowest it may be set to, watts.
-                  type: integer
-                  minimum: 1
-                max_w:
-                  description: The highest it may be set to, watts.
-                  type: integer
-                  minimum: 1
-                description:
-                  description: What the limit does, shown in the UI.
-                  type: string
-                commands:
-                  description: >
-                    The commands that set it, in milliwatts, tried in order:
-                    one the SMU doesn't know moves on to the next.
-                  type: array
-                  minItems: 1
-                  items:
-                    description: One mailbox command.
-                    type: object
-                    additionalProperties: false
-                    required: [mailbox, op]
-                    properties:
-                      mailbox:
-                        description: The mailbox it goes to.
-                        enum: [mp1, rsmu]
-                      op:
-                        description: The command number.
-                        $ref: "#/$defs/byte"
-          note:
-            description: What people should know about the limits, shown in the UI.
-            type: string
+        description: The CPU's power limits, where the BIOS's firmware (the SMU's) takes them.
+        $ref: "#/$defs/cpu_power"

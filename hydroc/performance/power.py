@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """What the UI is told about the settings that sit on top of a mode: CPU
-and GPU power, and the CPU's frequency range. Each is the system's until
+and GPU power, the CPU's temperature limit, and its frequency range. Each is the system's until
 the user takes it (hydroc.core.hardware.GROUPS); the shapes and limits are
 the machine's. The fan curves are hydroc.fans'.
 """
@@ -31,6 +31,7 @@ def status(m: MachineProtocol | None, profile: dict) -> dict:
     machine lacks one."""
     out = {}
     for g, read in ((GROUP["cpu_power"], lambda: m.cpu_power()),
+                    (GROUP["cpu_temp_limit"], lambda: m.cpu_temp_limit()),
                     (GROUP["gpu_power"], lambda: m.gpu_power()),
                     (GROUP["cpu_freq"], lambda: m.cpu_freq())):
         spec, why = read_capability(m, g.capability, read)

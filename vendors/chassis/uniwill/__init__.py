@@ -18,9 +18,10 @@ def check(variant: Mapping, where: str) -> list[str]:
 
     - One GPU mode per byte: a byte that read as two modes couldn't be
       shown, and writing either would be a guess.
-    - Fan curves are named for modes the variant has.
-    - The GPU power's min_w is at most its max_w.
+    - The fan tables' latch is a register field the variant has, and its
+      mode tables are named for modes it has, one table per fan.
     """
+    from vendors.loader import field_problems
     problems = []
     owner: dict[int, str] = {}
     for name, m in variant.get("gpu_mode", {}).get("modes", {}).items():
@@ -28,13 +29,19 @@ def check(variant: Mapping, where: str) -> list[str]:
             problems.append(f"{where}/gpu_mode/modes/{name}: 0x{m['value']:02X} "
                             f"is already {owner[m['value']]}")
         owner.setdefault(m["value"], name)
+    fc = variant.get("fan_curve")
+    if fc is None:
+        return problems
+    at = f"{where}/fan_curve"
+    if "latch" in fc:
+        problems += field_problems(variant.get("registers", {}), fc["latch"], f"{at}/latch")
     modes = variant.get("modes", {})
-    for name in variant.get("defaults", {}).get("fan_curves", {}):
+    for name, tables in fc.get("mode_tables", {}).items():
         if name not in modes:
-            problems.append(f"{where}/defaults/fan_curves/{name}: not one of modes")
-    gp = variant.get("gpu_power")
-    if gp and gp["min_w"] > gp["max_w"]:
-        problems.append(f"{where}/gpu_power: min_w {gp['min_w']} is above max_w {gp['max_w']}")
+            problems.append(f"{at}/mode_tables/{name}: not one of modes")
+        if set(tables) != set(fc["fans"]):
+            problems.append(f"{at}/mode_tables/{name}: has {sorted(tables)}, "
+                            f"the fans are {sorted(fc['fans'])}")
     return problems
 
 

@@ -12,7 +12,7 @@ from hydroc.core.models import Change
 @dataclass(frozen=True)
 class Preset:
     """One of the machine's modes, with the CPU and GPU power, the CPU's
-    frequency range and tools for each of the CPU and GPU on top, and
+    temperature limit and frequency range, and tools for each of the CPU and GPU on top, and
     the fan and dock profiles that cool it.
     Each is None where the preset leaves it to the system. Built-in
     presets are the modes alone.
@@ -24,6 +24,7 @@ class Preset:
     description: str
     base: str                                       # a mode id
     cpu_power_w: Mapping[str, int] | None = None    # limit id -> watts
+    cpu_temp_offset_c: int | None = None            # °C below TjMax
     gpu_ctgp_offset: int | None = None
     cpu_freq_mhz: Mapping[str, int] | None = None   # {"min": MHz, "max": MHz}
     cpu_tools: list[Mapping[str, str]] | None = None  # each {"name", "args"}; None: none

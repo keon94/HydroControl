@@ -34,6 +34,7 @@ class State:
             native_mode (None | str | Unset):
             fan_boost (bool | None | Unset):
             cpu_power_w (None | StateCpuPowerWType0 | Unset):
+            cpu_temp_offset_c (int | None | Unset):
             gpu_ctgp_offset (int | None | Unset):
             cpu_freq_mhz (CpuFreq | None | Unset):
             fan_curve_cpu (list[FanPoint] | None | Unset):
@@ -49,6 +50,7 @@ class State:
     native_mode: None | str | Unset = UNSET
     fan_boost: bool | None | Unset = UNSET
     cpu_power_w: None | StateCpuPowerWType0 | Unset = UNSET
+    cpu_temp_offset_c: int | None | Unset = UNSET
     gpu_ctgp_offset: int | None | Unset = UNSET
     cpu_freq_mhz: CpuFreq | None | Unset = UNSET
     fan_curve_cpu: list[FanPoint] | None | Unset = UNSET
@@ -117,6 +119,12 @@ class State:
         else:
             cpu_power_w = self.cpu_power_w
 
+        cpu_temp_offset_c: int | None | Unset
+        if isinstance(self.cpu_temp_offset_c, Unset):
+            cpu_temp_offset_c = UNSET
+        else:
+            cpu_temp_offset_c = self.cpu_temp_offset_c
+
         gpu_ctgp_offset: int | None | Unset
         if isinstance(self.gpu_ctgp_offset, Unset):
             gpu_ctgp_offset = UNSET
@@ -176,6 +184,8 @@ class State:
             field_dict["fan_boost"] = fan_boost
         if cpu_power_w is not UNSET:
             field_dict["cpu_power_w"] = cpu_power_w
+        if cpu_temp_offset_c is not UNSET:
+            field_dict["cpu_temp_offset_c"] = cpu_temp_offset_c
         if gpu_ctgp_offset is not UNSET:
             field_dict["gpu_ctgp_offset"] = gpu_ctgp_offset
         if cpu_freq_mhz is not UNSET:
@@ -297,6 +307,15 @@ class State:
 
         cpu_power_w = _parse_cpu_power_w(d.pop("cpu_power_w", UNSET))
 
+        def _parse_cpu_temp_offset_c(data: object) -> int | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(int | None | Unset, data)
+
+        cpu_temp_offset_c = _parse_cpu_temp_offset_c(d.pop("cpu_temp_offset_c", UNSET))
+
         def _parse_gpu_ctgp_offset(data: object) -> int | None | Unset:
             if data is None:
                 return data
@@ -381,6 +400,7 @@ class State:
             native_mode=native_mode,
             fan_boost=fan_boost,
             cpu_power_w=cpu_power_w,
+            cpu_temp_offset_c=cpu_temp_offset_c,
             gpu_ctgp_offset=gpu_ctgp_offset,
             cpu_freq_mhz=cpu_freq_mhz,
             fan_curve_cpu=fan_curve_cpu,

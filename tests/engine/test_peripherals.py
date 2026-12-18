@@ -18,7 +18,7 @@ from hydroc.core import hardware, machine
 from tests.machines import peripherals as config_peripherals
 from tests.machines.fake_machine import G1_KEY, G2_DMI
 from vendors import loader
-from vendors.models import Detected, Peripherals, Silicon
+from vendors.models import Detected, Peripherals, Silicon, Variant
 
 
 class MachinePeripherals(unittest.TestCase):
@@ -49,12 +49,19 @@ class MachinePeripherals(unittest.TestCase):
         self.assertIsNotNone(p.keyboard)
         self.assertIsNotNone(p.lightbar)
 
+    def _g1_dmi(self):
+        g1 = loader.load().variants[G1_KEY]
+        return {k: vals[0] for k, vals in g1.data["match"]["dmi"].items()}
+
+    def test_an_untested_variant_gets_its_own_by_dmi(self):
+        p = self.by_dmi(self._g1_dmi())
+        self.assertIsNotNone(p.keyboard)
+        self.assertIsNotNone(p.lightbar)
+
     def test_a_refused_variant_gets_nothing_by_dmi(self):
-        config = loader.load()
-        g1 = config.variants[G1_KEY]
-        self.assertTrue(g1.refused)
-        dmi = {k: vals[0] for k, vals in g1.data["match"]["dmi"].items()}
-        self.assertEqual(self.by_dmi(dmi), Peripherals())
+        with mock.patch.object(Variant, "refused", new_callable=mock.PropertyMock,
+                               return_value="kept as a record"):
+            self.assertEqual(self.by_dmi(self._g1_dmi()), Peripherals())
 
     def test_an_unknown_machine_gets_nothing(self):
         self.assertEqual(self.by_dmi({"sys_vendor": "Nobody"}), Peripherals())

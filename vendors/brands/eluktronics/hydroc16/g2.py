@@ -32,7 +32,7 @@ GPU POWER
 
 The RTX 5090's power, through the EC (measured 2026-12-16; nvidia-smi:
 base 95 W, enforced 175 W with gpu_control at 0). The EC takes the offset
-only with gpu_latch bit 6 set: without it the same writes changed nothing,
+only with custom_latch bit 6 set: without it the same writes changed nothing,
 and with it the enforced limit went to 95 + 10 = 105 W. Zeroing them all,
 latch last, put 175 W back. Taking it holds the GPU to base + offset,
 below the firmware's own 175 W (which includes Dynamic Boost), so the
@@ -40,7 +40,7 @@ offset tops out at gpu_ctgp_max (55, i.e. 150 W).
 
 FAN CURVES
 
-The EC's split CPU and GPU tables, measured 2026-12-16: with gpu_latch bit 6
+The EC's split CPU and GPU tables, measured 2026-12-16: with custom_latch bit 6
 set, both fans followed two tables in turn; without it the GPU fan stopped.
 FanTables (vendors/chassis/uniwill/fantables.py) writes them. The latch is
 shared with the GPU's power, so neither release clears it while the other
@@ -73,13 +73,13 @@ written: the G2's BIOS menu can't set it, so the BIOS couldn't undo it.
 from __future__ import annotations
 
 from vendors.chassis.uniwill import ec
+from vendors.chassis.uniwill.gpumode import BiosGpuMode
 from vendors.chassis.uniwill.fantables import Curves, FanTableError, FanTables
 from vendors.chassis.uniwill.models import FanTableConfig
 from vendors.compat import override
 from vendors.generic import ryzen_smu, uefi
-from vendors.generic.models import Variable, VariableByte
-from vendors.models import (CpuPower, FanCurves, FanPoint, GpuMode, GpuModes, GpuPower,
-                            Mode, PowerLimit)
+from vendors.models import (CpuPower, FanCurves, FanPoint, GpuModes, GpuPower, Mode,
+                            PowerLimit)
 from vendors.protocols import MachineError, MachineProtocol, variant
 
 _EC_ERRORS = (ec.ECUnavailable, ec.ECWriteRejected)
@@ -101,6 +101,7 @@ class G2(MachineProtocol):
         self.uefi = variables or uefi.Variables()
         self.smu = smu or ryzen_smu.Smu()
         self.fans = FanTables(self.ec, FanTableConfig.from_data(data.data["fan_curve"]))
+        self.gpu = BiosGpuMode(data.data["gpu_mode"], self.uefi, machine=self.name)
 
     # -- modes ---------------------------------------------------------------
 
@@ -203,7 +204,7 @@ class G2(MachineProtocol):
         return GpuPower(d["min_w"], top, d["base_w"], d.get("note", "").strip())
 
     def _gpu_taken(self) -> bool:
-        return bool(self.ec.read("gpu_latch") & self.ec.mask("gpu_latch", "take_gpu_power")) \
+        return bool(self.ec.read("custom_latch") & self.ec.mask("custom_latch", "armed")) \
             and self.ec.read("gpu_control") != 0
 
     @override
@@ -220,13 +221,13 @@ class G2(MachineProtocol):
             raise MachineError("the EC isn't under manual control (uniwill-laptop "
                                "sets it as it loads), so it would ignore the "
                                "offset; nothing was written")
-        latch = self.ec.read("gpu_latch")
-        bit = self.ec.mask("gpu_latch", "take_gpu_power")
+        latch = self.ec.read("custom_latch")
+        bit = self.ec.mask("custom_latch", "armed")
         # The measured order: the latch, then control, offset, TPP and boost.
         try:
             if not latch & bit:
-                self.ec.write("gpu_latch", latch | bit)
-            self.ec.write("gpu_control", self._gpu_power_data()["control"])
+                self.ec.write("custom_latch", latch | bit)
+            self.ec.write("gpu_control", self._gpu_power_data()["ec"]["control"])
             self.ec.write("gpu_ctgp", offset_w)
             self.ec.write("gpu_tpp", 0)
             self.ec.write("gpu_dynamic_boost", 0)
@@ -237,15 +238,15 @@ class G2(MachineProtocol):
     @override
     def release_gpu_power(self) -> None:
         # What the test put back, in its order: offsets, control, latch.
-        bit = self.ec.mask("gpu_latch", "take_gpu_power")
+        bit = self.ec.mask("custom_latch", "armed")
         try:
             for name in ("gpu_dynamic_boost", "gpu_tpp", "gpu_ctgp", "gpu_control"):
                 if self.ec.read(name):
                     self.ec.write(name, 0)
-            latch = self.ec.read("gpu_latch")
+            latch = self.ec.read("custom_latch")
             # The fan tables need it too: without it the GPU fan stopped.
             if latch & bit and not self.fans.in_force():
-                self.ec.write("gpu_latch", latch & ~bit)
+                self.ec.write("custom_latch", latch & ~bit)
         except _EC_ERRORS as e:
             raise MachineError(f"GPU power: {e}. A power cycle clears it") from e
 
@@ -283,6 +284,7 @@ class G2(MachineProtocol):
     @override
     def set_cpu_power(self, watts: dict[str, int]) -> None:
         limits = self._cpu_power_data()["limits"]
+        commands = self._cpu_power_data()["smu"]["commands"]
         for lid, w in watts.items():
             if lid not in limits:
                 raise MachineError(f"no CPU limit {lid!r}; nothing was sent")
@@ -299,7 +301,7 @@ class G2(MachineProtocol):
         for lid in limits:              # the order config/ gives
             if lid not in watts:
                 continue
-            choices = [(c["mailbox"], c["op"]) for c in limits[lid]["commands"]]
+            choices = [(c["mailbox"], c["op"]) for c in commands[lid]]
             try:
                 self.smu.command(choices, watts[lid] * 1000)
             except (ryzen_smu.SmuError, ValueError) as e:
@@ -327,103 +329,14 @@ class G2(MachineProtocol):
 
     # -- GPU mode --------------------------------------------------------------
 
-    def _gpu(self) -> dict:
-        return self.data.data["gpu_mode"]
-
     @override
     def gpu_modes(self) -> GpuModes:
-        g = self._gpu()
-        return GpuModes(
-            modes=tuple(GpuMode(k, m["label"], m["note"].strip(),
-                                m.get("writable", True), m.get("panel"))
-                        for k, m in g["modes"].items()),
-            recovery=g["recovery"].strip(),
-            igpu_vendor=g.get("igpu_vendor"))
-
-    def _variables(self) -> list[VariableByte]:
-        """Each variable holding the byte."""
-        return [VariableByte(uefi.full_name(v["name"], v["guid"]), v["offset"], v["size"])
-                for v in self._gpu()["variables"]]
-
-    def _read_gpu(self) -> tuple[int, dict[str, Variable]]:
-        """The stored byte, and each variable as read. Raises when a
-        variable is missing, isn't the size measured, or they disagree."""
-        found, values = {}, set()
-        for vb in self._variables():
-            try:
-                var = self.uefi.read(vb.name)
-            except uefi.UefiError as e:
-                raise MachineError(str(e)) from e
-            if len(var.data) != vb.size:
-                raise MachineError(
-                    f"{vb.name.split('-')[0]}: expected {vb.size} data bytes, got "
-                    f"{len(var.data)} -- refusing to touch a structure this build "
-                    f"does not recognise")
-            found[vb.name] = var
-            values.add(var.data[vb.offset])
-        if len(values) != 1:
-            raise MachineError("the firmware variables disagree; set the mode "
-                               "once in the BIOS to resynchronise")
-        return values.pop(), found
-
-    def _by_value(self) -> dict[int, str]:
-        return {m["value"]: k for k, m in self._gpu()["modes"].items()}
+        return self.gpu.modes()
 
     @override
     def current_gpu_mode(self) -> str | None:
-        byte, _ = self._read_gpu()
-        return self._by_value().get(byte)
+        return self.gpu.current()
 
     @override
     def set_gpu_mode(self, mode: str) -> bool:
-        g = self._gpu()
-        spec = g["modes"].get(mode)
-        if spec is None:
-            raise MachineError(f"{self.name} has no GPU mode {mode!r}; nothing was written")
-        if not spec.get("writable", True):
-            raise MachineError(
-                f"{spec['label']} is not offered on the {self.name}: the BIOS "
-                f"menu cannot set it, so the BIOS could not undo it. Nothing "
-                f"was written")
-        door = g.get("unlock")
-        door_name = uefi.full_name(door["name"], door["guid"]) if door else None
-        if door_name and not self.uefi.exists(door_name):
-            # Never created: firmware without the door is not the firmware
-            # this was measured on.
-            raise MachineError(f"{door['name']} is missing; refusing to write "
-                               f"the GPU mode on firmware that lacks it")
-
-        now, current = self._read_gpu()
-        if now not in self._by_value():
-            raise MachineError(f"the stored value 0x{now:02X} is not a known "
-                               f"mode; refusing to overwrite what this build "
-                               f"cannot interpret")
-        target = spec["value"]
-        if now == target:
-            return False
-
-        if door_name:
-            # The firmware may consume the door as it unlocks, so only the
-            # write itself is checked. A door that can't be written stops
-            # everything: the mode is never written blind.
-            try:
-                self.uefi.write(door_name, self.uefi.read(door_name).attrs, b"\x01")
-            except uefi.UefiError as e:
-                raise MachineError(f"could not unlock {door['name']} ({e}); "
-                                   f"nothing was written") from e
-        offsets = {vb.name: vb.offset for vb in self._variables()}
-        for name, var in current.items():
-            buf = bytearray(var.data)
-            buf[offsets[name]] = target
-            try:
-                self.uefi.write(name, var.attrs, bytes(buf))
-            except uefi.UefiError as e:
-                raise MachineError(f"{e}. Set the mode in the BIOS to "
-                                   f"resynchronise") from e
-
-        after, _ = self._read_gpu()
-        if after != target:
-            raise MachineError(f"the firmware variables read 0x{after:02X} after "
-                               f"writing 0x{target:02X}. Set the mode in the "
-                               f"BIOS to resynchronise")
-        return True
+        return self.gpu.set(mode)

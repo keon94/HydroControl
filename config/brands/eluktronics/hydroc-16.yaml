@@ -81,15 +81,17 @@ variants:
     name: HYDROC-16 G1
     description: >
       Everything here was measured on one G1, which this project no longer
-      has. It is kept as a record and refused at run time: nothing is
-      written to a G1.
+      has. Its class does what this project's G1 code did, on today's parts,
+      and hasn't been run on a G1.
     match:
       dmi:
         sys_vendor: [ELUKTRONICS]
         product_sku: [HYDROC-16 G1]
       chassis: { project_id: 0x19 }
 
-    refused: This project has no G1 left to check its data on.
+    untested: >
+      This project has no G1 left to run it on. The data was measured on
+      one; the code that writes it was rewritten since.
 
     # The EC was 1.17. The BIOS is uncertain: FIRMWARE-118-PLAN.md says
     # N.1.09ELUK, while BIOS-SETUP-OFFSETS.md was extracted from N.1.11ELU08,
@@ -103,18 +105,18 @@ variants:
           access: rw
           description: The performance mode (modes below), with fan boost in bit 6.
           fields:
-            boost: { bit: 6 }
+            fan_boost: { bit: 6, description: "Both fans to full. A mode write clears it." }
             fan_user: { bit: 7, description: "Set by Office. Stopped the fans once, set over empty fan tables." }
-        custom_profile:
+        custom_latch:
           addr: 0x0727
           access: rw
           description: The custom latch. Power-limit writes are ignored while bit 6 is clear.
           fields:
-            armed: { bit: 6 }
+            armed: { bit: 6, description: "Set: the EC takes pl1, pl2 and pl4, and the profile LED turns white." }
             double_pl4: { bit: 7, description: "pl4 is stored at half scale." }
         ap_oem:
           addr: 0x0741
-          access: rw
+          access: ro
           fields:
             manual_control: { bit: 0, description: "Host software in control; uniwill-laptop sets it on load." }
             rgb_reactive: { bit: 3 }
@@ -122,7 +124,7 @@ variants:
         charge_ctrl:     { addr: 0x07B9, access: ro, fields: { threshold: { bit: 0, width: 7 } } }
         pl1:             { addr: 0x0783, access: rw, description: "Watts; 0 means the mode's own." }
         pl2:             { addr: 0x0784, access: rw, description: "Watts; 0 means the mode's own." }
-        pl4:             { addr: 0x0785, access: rw, description: "Watts, at half scale when custom_profile.double_pl4." }
+        pl4:             { addr: 0x0785, access: rw, description: "Watts, at half scale when custom_latch.double_pl4." }
         tcc_offset:
           addr: 0x0786
           access: rw
@@ -130,8 +132,17 @@ variants:
           fields:
             offset: { bit: 0, width: 7 }
             enable: { bit: 7 }
-        fan_universal:   { addr: 0x07C5, access: rw }
-        fan_enable:      { addr: 0x07C6, access: rw, description: "Write after the tables, never before." }
+        fan_universal:
+          addr: 0x07C5
+          access: rw
+          fields:
+            split: { bit: 7, description: "The CPU and GPU tables, each its own fan's." }
+        fan_enable:
+          addr: 0x07C6
+          access: rw
+          description: Write after the tables, never before.
+          fields:
+            custom: { bit: 2, description: "The EC follows the tables." }
         fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
         fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
         fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
@@ -170,33 +181,78 @@ variants:
             the fan-user bit, so the fan tables must hold a curve first.
       mode_cycle: [office, balanced, beast]   # Control Center's order
 
-      defaults:
-        presets:                        # Custom with chosen numbers, either side of the firmware's 75 / 75 / 250 W
-          office:
-            label: Office
-            description: Quiet and cool. Enough for browsing, documents and calls.
-            pl1: 35
-            pl2: 45
-            pl4: 90
-            gpu_ctgp_offset: 0
-          balanced:
-            label: Balanced
-            description: Close to the firmware default, with some GPU headroom.
-            pl1: 75
-            pl2: 90
-            pl4: 150
-            gpu_ctgp_offset: 10
-          performance:
-            label: Performance
-            description: Everything the chassis will give. Loud under sustained load.
-            pl1: 110
-            pl2: 125
-            pl4: 250
-            gpu_ctgp_offset: 25
-        fan_curves:
-          # Control Center's own per-mode tables, read back off a G1 in each
-          # mode. One byte normalised: office gpu point 3 read [57, 58, 30],
-          # a fall threshold above its own rise; recorded as [57, 56, 30].
+      # Control Center's way, read off a G1: arm the latch (clear it, then
+      # set it), then write the watts. 0 in a register is the mode's own.
+      cpu_power:
+        via: ec
+        limits:
+          sustained:
+            label: PL1 · sustained
+            min_w: 15
+            max_w: 125
+            description: What the CPU holds under a long load.
+          short:
+            label: PL2 · boost
+            min_w: 15
+            max_w: 125
+            description: What it may burst to.
+          peak:
+            label: PL4 · peak
+            min_w: 15
+            max_w: 250
+            description: The ceiling it never passes.
+        note: >
+          Setting them arms the custom latch, as Control Center's Custom does:
+          the profile LED turns white. Taking them back selects the mode again.
+        ec:
+          latch: { register: custom_latch, field: armed }
+          registers:
+            sustained: { register: pl1 }
+            short: { register: pl2 }
+            peak: { register: pl4, half_scale: { register: custom_latch, field: double_pl4 } }
+
+      # The driver's ctgp_offset, which writes 0x0744 (gpu_ctgp_offset in
+      # the driver). 0-25 W is what this project offered on the G1; its
+      # base power wasn't read.
+      gpu_power:
+        via: driver
+        min_w: 0
+        max_w: 25
+        note: >
+          Watts on top of the GPU's base power. The most leaves no headroom
+          for Dynamic Boost.
+
+      # The TCC offset, as Control Center writes it. The EC passes the
+      # byte to the CPU only when it changes, and a boot puts the mode's
+      # own back in the CPU (tools/diagnostics/hydroc16_g1/TCC-OFFSET-TESTS.md).
+      cpu_temp_limit:
+        via: ec
+        label: Throttle offset
+        description: The CPU slows itself this many °C below its maximum (TjMax).
+        min_c: 1
+        max_c: 63
+        note: >
+          The CPU's field is 6 bits: 63 °C is the most it takes.
+        ec: { register: tcc_offset, offset: offset, enable: enable }
+
+      # The user's curves, the way this project wrote them on the G1: the
+      # tables, then fan_universal's split, then fan_enable's custom bit.
+      # No latch. Released, the two bits are cleared and the tables kept,
+      # since Office stops the fans over empty ones.
+      fan_curve:
+        fans: [cpu, gpu]
+        switch: plain
+        duty_full: 200
+        settle_ms: 50
+        min_points: 3
+        max_points: 15                  # one point left for the 0xFF end marker
+        min_duty: 25
+        max_temp_c: 105
+        # Control Center's own per-mode tables, read back off a G1 in each
+        # mode, written before each mode as it does. One byte normalised:
+        # office gpu point 3 read [57, 58, 30], a fall threshold above its
+        # own rise; recorded as [57, 56, 30].
+        mode_tables:
           office:
             cpu: [[ 55,   0,   0], [ 57,  48,  30], [ 59,  58,  30], [ 61,  60,  30],
                   [ 63,  62,  30], [ 65,  64,  35], [ 67,  66,  35], [ 69,  68,  45],
@@ -344,7 +400,7 @@ variants:
         # The GPU's power, measured 2026-12-16 on the RTX 5090 (nvidia-smi:
         # base 95 W, enforced 175 W with all of these 0). The offset is taken
         # only with the latch set; then the GPU is held to base + offset.
-        gpu_latch:
+        custom_latch:
           addr: 0x0727
           access: rw
           description: >
@@ -353,13 +409,13 @@ variants:
             some others. Only bit 6 is ever changed. Never clear it while
             fan tables are in force: tables without it stopped the GPU fan.
           fields:
-            take_gpu_power: { bit: 6 }
+            armed: { bit: 6 }
 
         # The fan tables, measured 2026-12-16 (tmp/g2_fancurve2_test.py, UCU's
         # sequence, at idle on AC). Written: the CPU table, the GPU table,
         # fan_universal = ((v | 0x80) & ~0x20) | 0x40, then fan_enable bits
         # 2:0 cleared and bit 2 set (the edge that makes the EC read them).
-        # With gpu_latch bit 6 set, both fans followed what was written: a
+        # With custom_latch bit 6 set, both fans followed what was written: a
         # second table put in the same way moved them, CPU 140 -> 100 and
         # GPU 90 -> 60 of 200, each the new table's duty for the zone each
         # fan was in. The zones were one above what the sensors read (CPU
@@ -368,7 +424,7 @@ variants:
         # temperatures, and holds a zone until its fall point.
         # Without the latch the CPU fan kept the firmware's speed and the GPU
         # fan slowed, then stopped (0 rpm, the test's guard tripped).
-        # Restoring fan_universal, fan_enable and gpu_latch as found gave the
+        # Restoring fan_universal, fan_enable and custom_latch as found gave the
         # firmware back its fans within a second.
         fan_universal:
           addr: 0x07C5
@@ -472,7 +528,8 @@ variants:
       # 2026-12-17, tmp/g2-fancurve-mode.json).
       fan_curve:
         fans: [cpu, gpu]
-        latch: { register: gpu_latch, field: take_gpu_power }
+        switch: edge
+        latch: { register: custom_latch, field: armed }
         duty_full: 200                  # what 100 % is in a duty table
         settle_ms: 150                  # between the steps, as measured
         min_points: 3
@@ -496,13 +553,16 @@ variants:
             gpu: *cool
 
       gpu_power:
-        control: 0x05                     # general | cTGP, no Dynamic Boost
+        via: ec
         base_w: 95
         min_w: 0
         max_w: 55
         note: >
           Taking the GPU's power holds it to the base plus this offset, 150 W
           at most. The firmware's own allows 175 W, with Dynamic Boost.
+        ec:
+          latch: { register: custom_latch, field: armed }
+          control: 0x05                   # general | cTGP, no Dynamic Boost
 
       # No defaults: power limits haven't been measured on a G2. The firmware's
       # own fan curves aren't in the tables (they read all 0 until written),
@@ -516,24 +576,27 @@ variants:
         # 100 W, a stress test in Beast drew 99.8 W instead of 144.7 W, and
         # selecting a mode put the firmware's limit back. Only lowering was
         # measured, so neither goes past Beast's own 145 W.
-        smu: { codename: 23 }             # Granite Ridge, as ryzen_smu numbers it
+        via: smu
         limits:
           sustained:
             label: Sustained
             min_w: 25
             max_w: 145
             description: What the CPU holds under a long load.
-            commands: [{ mailbox: mp1, op: 0x5F }]
           short:
             label: Short
             min_w: 25
             max_w: 145
             description: What it may burst to. Never below Sustained.
-            commands: [{ mailbox: mp1, op: 0x3E }]
         note: >
           The limits can't be read back, so they're set again after every
           mode change, resume and boot. Taking them back selects the mode
           again, as a press of the button would.
+        smu:
+          codename: 23                    # Granite Ridge, as ryzen_smu numbers it
+          commands:
+            sustained: [{ mailbox: mp1, op: 0x5F }]
+            short: [{ mailbox: mp1, op: 0x3E }]
 
       gpu_mode:
         variables:

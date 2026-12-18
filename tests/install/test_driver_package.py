@@ -3,6 +3,7 @@
 PRE_BUILD (install/dkms_prepare.py), and the installer's choice between it
 and the stock driver. Nothing here touches the system or the network."""
 
+import dataclasses
 import io
 import json
 import os
@@ -71,7 +72,7 @@ class Package(unittest.TestCase):
 
     def test_no_machine_file_no_package(self):
         config = loader.load()
-        g1 = config.variants[G1_KEY]
+        g1 = dataclasses.replace(config.variants[G1_KEY], driver_file=None)
         self.assertIsNone(dp.build(g1, config.chassis["uniwill"], "uniwill",
                                    config.patches_dir))
 

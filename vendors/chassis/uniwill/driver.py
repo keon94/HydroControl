@@ -114,6 +114,7 @@ PLATFORM = "sys/bus/platform/devices/INOU0000:00"
 BATTERY = "sys/class/power_supply/BAT0"
 HWMON = "sys/class/hwmon"
 HWMON_NAME = "uniwill"                  # the driver's hwmon device
+CTGP_OFFSET = "ctgp_offset"             # under PLATFORM, with the nvidia_ctgp_control flag
 
 # The driver refuses both of these on at once.
 EXCLUSIVE = ("ac_auto_boot", "usb_powershare_high")
@@ -304,6 +305,24 @@ class Driver(DriverAdapter):
         if not 1 <= int(percent) <= 100:
             raise MachineError(f"a charge limit is 1-100 %, not {percent}; nothing was written")
         self._write(self._path(BATTERY, "charge_control_end_threshold"), str(int(percent)))
+
+    # -- the GPU's cTGP offset -------------------------------------------------
+    # Not a capability of its own: a variant whose gpu_power is `via: driver`
+    # describes the range, and its class sets it through these.
+
+    def ctgp_offset(self) -> int | None:
+        """The watts on top of the GPU's base, or None without the file
+        (the driver unbound, or the machine's file not claiming the flag)."""
+        v = _read(self._path(PLATFORM, CTGP_OFFSET)) if self.bound() else None
+        return int(v) if v and v.isdigit() else None
+
+    def set_ctgp_offset(self, watts: int) -> None:
+        if not self.bound():
+            raise MachineError(f"needs the {self.module} driver, which isn't bound; "
+                               f"nothing was written")
+        self._write(self._path(PLATFORM, CTGP_OFFSET), str(int(watts)))
+        if self.ctgp_offset() != watts:
+            raise MachineError(f"{CTGP_OFFSET} was written {watts} but doesn't read back so")
 
     # -- sensors -------------------------------------------------------------
 

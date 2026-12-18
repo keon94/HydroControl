@@ -190,6 +190,7 @@ def summary() -> dict:
     m = d.machine
     out = {"name": d.name, "key": m.KEY if m is not None else None,
            "identified": m is not None, "why": d.why, "error": d.error,
+           "untested": d.variant.untested if d.variant is not None else None,
            "capabilities": {}, "unavailable": {}, "firmware": None}
     if m is None:
         return out
@@ -208,7 +209,7 @@ def summary() -> dict:
 
 # The capabilities that write the machine's controls, as the model block
 # lists them.
-_CONTROLS = ("modes", "fan_boost", "fan_curve", "cpu_power", "gpu_power")
+_CONTROLS = ("modes", "fan_boost", "fan_curve", "cpu_power", "cpu_temp_limit", "gpu_power")
 
 
 def legacy_summary() -> dict:

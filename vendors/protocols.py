@@ -45,7 +45,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from vendors.compat import override
-from vendors.models import (ChargeMode, Cooling, CpuFreqRange, CpuPower, DockLight, DockLightEffect, DockStep,
+from vendors.models import (ChargeMode, Cooling, CpuFreqRange, CpuPower, CpuTempLimit, DockLight, DockLightEffect, DockStep,
                             FanCurves, FanPoint, FirmwareStatus, GpuModes, GpuPower, HealthCheck, InputKey, Mode, Reading,
                             Toggle, VariantData)
 
@@ -72,6 +72,8 @@ CAPABILITY_METHODS: dict[str, tuple[str, ...]] = {
                   "release_fan_curves"),
     "cpu_power": ("cpu_power", "current_cpu_power", "set_cpu_power",
                   "release_cpu_power"),
+    "cpu_temp_limit": ("cpu_temp_limit", "current_cpu_temp_limit",
+                       "set_cpu_temp_limit", "release_cpu_temp_limit"),
     "gpu_power": ("gpu_power", "current_gpu_power", "set_gpu_power",
                   "release_gpu_power"),
     "cpu_freq": ("cpu_freq", "current_cpu_freq", "set_cpu_freq",
@@ -209,6 +211,24 @@ class _Capabilities(ABC):
 
     def release_cpu_power(self) -> None:
         raise self._unsupported("cpu_power")
+
+    # -- cpu_temp_limit: how far below TjMax the CPU slows itself --------------
+
+    def cpu_temp_limit(self) -> CpuTempLimit:
+        raise self._unsupported("cpu_temp_limit")
+
+    def current_cpu_temp_limit(self) -> int | None:
+        """The offset in force in °C, or None while it's the firmware's."""
+        raise self._unsupported("cpu_temp_limit")
+
+    def set_cpu_temp_limit(self, offset_c: int) -> None:
+        """Slow the CPU `offset_c` °C below TjMax. MachineError if it's
+        outside cpu_temp_limit() or refused."""
+        raise self._unsupported("cpu_temp_limit")
+
+    def release_cpu_temp_limit(self) -> None:
+        """Give the CPU's throttle point back to the firmware."""
+        raise self._unsupported("cpu_temp_limit")
 
     # -- gpu_power: the GPU's configurable power on top of its base ------------
 

@@ -87,6 +87,7 @@ class State(ApiModel):
     native_mode: str | None = None
     fan_boost: bool | None = None
     cpu_power_w: dict[str, int] | None = None
+    cpu_temp_offset_c: int | None = None
     gpu_ctgp_offset: int | None = None
     cpu_freq_mhz: CpuFreq | None = None
     fan_curve_cpu: list[FanPoint] | None = None
@@ -113,12 +114,14 @@ class Settings(Request):
 
     native_mode: str | None = None
     cpu_power_system: bool | None = None
+    cpu_temp_limit_system: bool | None = None
     gpu_power_system: bool | None = None
     fan_curve_system: bool | None = None
     cpu_freq_system: bool | None = None
     cpu_tools_system: bool | None = None
     gpu_tools_system: bool | None = None
     cpu_power_w: dict[str, int] | None = None
+    cpu_temp_offset_c: int | None = None
     gpu_ctgp_offset: int | None = None
     cpu_freq_mhz: CpuFreq | None = None
     fan_curve_cpu: list[FanPoint] | None = None

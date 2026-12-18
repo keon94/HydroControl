@@ -69,13 +69,23 @@ class DaemonContractTest(unittest.TestCase):
         self.assertIn(f'path: "{apitoken.TOKEN_PATH}"', self.qml)
 
     def _tcc_card(self):
-        i = self.qml.index('heading: "CPU temperature limit"')
+        i = self.qml.index("// ── CPU temperature limit")
         return self.qml[i:self.qml.index("// ── battery", i)]
 
     def test_the_temperature_limit_uses_the_daemons_keys(self):
         card = self._tcc_card()
-        self.assertIn("cpu_tcc_enable: true", card)
-        self.assertIn("cpu_tcc_offset: root.tjmax - t", card)
+        self.assertIn("cpu_temp_limit_system: false, cpu_temp_offset_c: t", card)
+        self.assertIn("cpu_temp_limit_system: true", card)
+
+    def test_the_temperature_limit_is_described_by_the_machine(self):
+        """Its label, range and description are the machine's, from
+        /api/power: the widget names no machine."""
+        self.assertIn('get("/api/power"', self.qml)
+        card = self._tcc_card()
+        self.assertIn("root.tempSpec.label", card)
+        self.assertIn("root.tempSpec.min_c", card)
+        for g1 in ("tjmax", "cpu_tcc", "cpu_pl1"):
+            self.assertNotIn(g1, self.qml)
 
     def test_the_temperature_limit_writes_only_on_set_or_enter(self):
         # Applying on blur fought the user mid-entry in the app.

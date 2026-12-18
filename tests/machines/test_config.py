@@ -47,12 +47,13 @@ class Files(unittest.TestCase):
         schemas = sorted(n[:-5] for n in os.listdir(os.path.join(CONFIG, "schema", "brands")))
         self.assertEqual(brands, schemas)
 
-    def test_the_g1_is_refused_and_the_g2_is_not(self):
+    def test_the_g1_is_untested_and_the_g2_is_not(self):
         v = _config().variants
-        self.assertIn("no G1 left", v[G1_KEY].refused)
-        self.assertIsNone(v[G2_KEY].refused)
+        self.assertIn("no G1 left", v[G1_KEY].untested)
+        self.assertIsNone(v[G2_KEY].untested)
+        self.assertFalse([k for k, x in v.items() if x.refused])
 
-    def test_the_g2_has_its_machine_file_and_the_g1_none(self):
+    def test_each_has_its_machine_file(self):
         v = _config().variants
         g2 = v[G2_KEY]
         self.assertEqual(g2.driver_file, os.path.join(
@@ -62,7 +63,19 @@ class Files(unittest.TestCase):
         self.assertEqual(g2.driver_flags, {
             "fn_lock", "super_key", "battery_charge_modes", "cpu_temp", "gpu_temp",
             "primary_fan", "secondary_fan", "ac_auto_boot"})
-        self.assertIsNone(v[G1_KEY].driver_file)
+        # What this project's G1 ran with, cTGP included (its gpu_power is
+        # the driver's).
+        self.assertEqual(v[G1_KEY].driver_flags, {
+            "fn_lock", "super_key", "touchpad_toggle", "battery_charge_limit",
+            "battery_charge_modes", "cpu_temp", "gpu_temp", "primary_fan",
+            "secondary_fan", "nvidia_ctgp_control", "ac_auto_boot", "usb_powershare"})
+
+    def test_the_g1_machine_file_binds_a_g1(self):
+        from vendors.chassis.uniwill import driver
+        with open(_config().variants[G1_KEY].driver_file) as fh:
+            machine = driver.parse(fh.read())
+        for m in machine.matches:
+            self.assertTrue(m.accepts(G1_DMI[m.field]), m)
 
     def test_the_g2_machine_file_binds_this_machine(self):
         from vendors.chassis.uniwill import driver
@@ -90,7 +103,8 @@ class Identification(unittest.TestCase):
     def test_a_g1_is_recognised(self):
         found = self.identify(G1_DMI, 0x19).variant
         self.assertEqual(found.key, G1_KEY)
-        self.assertIsNotNone(found.refused)
+        self.assertIsNone(found.refused)
+        self.assertIn("no G1 left", found.untested)
 
     def test_dmi_and_ec_disagreeing(self):
         self.assertIsNone(self.identify(G2_DMI, 0x19).variant)
@@ -162,14 +176,14 @@ class G1Agrees(unittest.TestCase):
         self.assertEqual({k: m["value"] for k, m in self.v["modes"].items()},
                          nativemode.G1.writes)
         self.assertEqual(tuple(self.v["mode_cycle"]), nativemode.G1.cycle)
-        self.assertEqual(self.v["defaults"]["fan_curves"], nativemode.CURVES)
+        self.assertEqual(self.v["fan_curve"]["mode_tables"], nativemode.CURVES)
 
     def test_registers(self):
         from tools.diagnostics.hydroc16_g1.g1 import ec
         from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode
         r = self.v["registers"]
         same = {
-            "mode": nativemode.REG_FAN_MODE, "custom_profile": ec.REG_CUSTOM_PROFILE,
+            "mode": nativemode.REG_FAN_MODE, "custom_latch": ec.REG_CUSTOM_PROFILE,
             "ap_oem": ec.REG_AP_OEM, "charge": ec.REG_OEM_4, "charge_ctrl": ec.REG_CHARGE_CTRL,
             "pl1": ec.REG_PL1_SETTING, "pl2": ec.REG_PL2_SETTING, "pl4": ec.REG_PL4_SETTING,
             "tcc_offset": ec.REG_TCC_OFFSET, "fan_caps": ec.REG_FAN_CTRL,
@@ -184,11 +198,11 @@ class G1Agrees(unittest.TestCase):
         for name, addr in same.items():
             with self.subTest(register=name):
                 self.assertEqual(r[name]["addr"], addr)
-        self.assertEqual(r["custom_profile"]["fields"]["armed"]["bit"],
+        self.assertEqual(r["custom_latch"]["fields"]["armed"]["bit"],
                          ec.BIT_CUSTOM_PROFILE.bit_length() - 1)
-        self.assertEqual(r["custom_profile"]["fields"]["double_pl4"]["bit"],
+        self.assertEqual(r["custom_latch"]["fields"]["double_pl4"]["bit"],
                          ec.BIT_DOUBLE_PL4.bit_length() - 1)
-        self.assertEqual(r["mode"]["fields"]["boost"]["bit"],
+        self.assertEqual(r["mode"]["fields"]["fan_boost"]["bit"],
                          nativemode.BIT_FAN_BOOST.bit_length() - 1)
 
 

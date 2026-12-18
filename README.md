@@ -18,7 +18,7 @@ says, and nothing else is written.
 | Machine | Status | Details |
 |---|---|---|
 | **Eluktronics HYDROC-16 G2** | Developed on. Partly supported: each EC control is unlocked only after it has been measured on this machine. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
-| **Eluktronics HYDROC-16 G1** | Retired: nobody working on the project has one. Its data stays in `config/`, and the daemon refuses it. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
+| **Eluktronics HYDROC-16 G1** | Supported, **untested**: nobody working on the project has one any more. Its data was measured on one, but the code that writes it was rewritten since and hasn't run on a G1. The app says so in a banner. Check each change takes, and report what doesn't. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
 
 Both are on the Uniwill chassis, described in
 [vendors/chassis/uniwill](vendors/chassis/uniwill/README.md).

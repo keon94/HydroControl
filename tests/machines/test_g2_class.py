@@ -42,7 +42,8 @@ class Modes(G2Test):
         for cap in ("modes", "gpu_mode", "fan_boost", "gpu_power", "cpu_power",
                     "fan_curve"):
             self.assertEqual(g.source(cap), "config", cap)
-        self.assertFalse(g.supports("power_limits"))
+        # 0x0786 stays locked on the G2: no temperature limit.
+        self.assertFalse(g.supports("cpu_temp_limit"))
 
     def test_the_modes_in_button_order(self):
         modes = self.g2().modes()

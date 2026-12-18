@@ -5,18 +5,15 @@ Measured on the HYDROC-16 G2, 2026-12-16 (EC 1.50), in the order the
 vendor's Windows tool uses (facts from UCU's documentation of the chassis,
 no code):
 
-  1. the latch bit (config: fan_curve.latch) set -- without it the EC took
-     the tables for the CPU fan only, and the GPU fan stopped;
+  1. the latch bit (config: fan_curve.latch), where the variant has one --
+     without it the G2's EC took the tables for the CPU fan only, and the
+     GPU fan stopped;
   2. the CPU table, a pause, the GPU table, a pause;
-  3. fan_universal: split set, whisper bits 6:5 written 0b10 (the EC sets
-     bit 5 again itself);
-  4. fan_enable: select and custom cleared, a pause, custom set, a pause --
-     the EC reads the tables on that edge. A changed table takes steps 2
-     and 4 again.
+  3. the switch on (config: fan_curve.switch; fanswitch.py has both ways).
 
-Release is the same backwards: fan_enable and fan_universal as found, the
-tables zeroed as found, then the latch, unless something else holds it.
-The firmware had its fans back within a second.
+Release is the same backwards: the switch off, the tables zeroed as found
+unless the switch keeps them, then the latch, unless something else holds
+it. The G2's firmware had its fans back within a second.
 
 A table is 16 points of up °C, down °C and duty (duty_full = 100 %); the
 points after a curve are marked unused (0xFF) at full duty.
@@ -37,6 +34,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from vendors.chassis.uniwill.ec import EC
+from vendors.chassis.uniwill.fanswitch import SWITCHES
 from vendors.chassis.uniwill.models import FanTable, FanTableConfig
 from vendors.models import FanCurves, FanPoint
 
@@ -57,6 +55,7 @@ class FanTables:
         self.ec = ec
         self.config = config
         self._sleep = sleep or time.sleep
+        self.switch = SWITCHES[config.switch](ec, self._pause)
         # The curves in the tables, and each fan's first duty byte, as last
         # read or written. _gen is odd while a write runs: a read that
         # overlapped one doesn't keep what it saw.
@@ -77,8 +76,11 @@ class FanTables:
     # -- what's in force -------------------------------------------------------
 
     def latched(self) -> bool:
-        """Whether the latch bit is set, whoever set it."""
+        """Whether the latch bit is set, whoever set it; True where the
+        tables need none."""
         c = self.config
+        if c.latch_register is None:
+            return True
         return bool(self.ec.read(c.latch_register)
                     & self.ec.mask(c.latch_register, c.latch_field))
 
@@ -113,7 +115,7 @@ class FanTables:
             for fan, table in tables.items():
                 self._write(fan, table)
                 self._pause()
-            self._switch_on()
+            self.switch.on()
         except BaseException:
             self._end()
             raise
@@ -130,17 +132,27 @@ class FanTables:
         finally:
             self._end()
 
+    def put_stock(self, tables: Curves) -> None:
+        """Write the firmware's own tables for a mode (config:
+        fan_curve.mode_tables), every slot as given, and switch them on.
+        They're the vendor's, read off the machine, so not held to the
+        limits a user's curve is."""
+        self._begin()
+        try:
+            for fan in self.config.fans:
+                self._write(fan, self._raw(fan, tables[fan]))
+                self._pause()
+            self.switch.on()
+        finally:
+            self._end()
+
     def _release(self, *, keep_latch: bool) -> None:
-        off = self.ec.mask("fan_enable", "select", "custom")
-        self.ec.write("fan_enable", self.ec.read("fan_enable") & ~off)
-        self._pause()
-        split = self.ec.mask("fan_universal", "split")
-        self.ec.write("fan_universal", self.ec.read("fan_universal") & ~split)
-        self._pause()
-        for fan in self.config.fans:
-            n = self._length(fan)
-            self._write(fan, FanTable(bytes(n), bytes(n), bytes(n)))
-        if not keep_latch and self.latched():
+        self.switch.off()
+        if not self.switch.keeps_tables:
+            for fan in self.config.fans:
+                n = self._length(fan)
+                self._write(fan, FanTable(bytes(n), bytes(n), bytes(n)))
+        if not keep_latch and self.config.latch_register is not None and self.latched():
             reg = self.config.latch_register
             bit = self.ec.mask(reg, self.config.latch_field)
             self.ec.write(reg, self.ec.read(reg) & ~bit)
@@ -182,24 +194,10 @@ class FanTables:
             self.ec.write_table(f"fan_{fan}_{part}", data)
 
     def _take_latch(self) -> None:
-        if not self.latched():
+        if self.config.latch_register is not None and not self.latched():
             reg = self.config.latch_register
             bit = self.ec.mask(reg, self.config.latch_field)
             self.ec.write(reg, self.ec.read(reg) | bit)
-
-    def _switch_on(self) -> None:
-        """fan_universal to split with whisper 0b10, then the custom edge."""
-        hi, lo = (self.ec.mask("fan_universal", f) for f in ("whisper_hi", "whisper_lo"))
-        split = self.ec.mask("fan_universal", "split")
-        v = (self.ec.read("fan_universal") | split | hi) & ~lo
-        self.ec.write("fan_universal", v, mask=split | hi)
-        self._pause()
-        off = self.ec.mask("fan_enable", "select", "custom")
-        cleared = self.ec.read("fan_enable") & ~off
-        self.ec.write("fan_enable", cleared)
-        self._pause()
-        self.ec.write("fan_enable", cleared | self.ec.mask("fan_enable", "custom"))
-        self._pause()
 
     # -- the bytes -------------------------------------------------------------
 
@@ -224,6 +222,14 @@ class FanTables:
         return FanTable(up=bytes([p.up_c for p in pts] + [UNUSED] * pad),
                         down=bytes([p.down_c for p in pts] + [UNUSED] * pad),
                         duty=bytes([round(p.duty * full / 100) for p in pts] + [full] * pad))
+
+    def _raw(self, fan: str, pts: tuple[FanPoint, ...]) -> FanTable:
+        """A table given slot for slot, duty scaled to duty_full."""
+        if len(pts) != self._length(fan):
+            raise FanTableError(f"{fan}: {len(pts)} slots; the table has {self._length(fan)}")
+        full = self.config.duty_full
+        return FanTable(up=bytes(p.up_c for p in pts), down=bytes(p.down_c for p in pts),
+                        duty=bytes(min(full, round(p.duty * full / 100)) for p in pts))
 
     def _decode(self, fan: str) -> tuple[FanPoint, ...]:
         """One fan's table back as points, up to the first unused one."""

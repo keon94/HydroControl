@@ -43,6 +43,7 @@ class MachineSummary(ApiModel):
     identified: bool
     why: str
     error: str | None = None
+    untested: str | None = None      # why its class hasn't been run on one
     capabilities: dict[str, str]
     unavailable: dict[str, str]
     firmware: Firmware | None = None

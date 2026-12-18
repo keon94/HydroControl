@@ -30,6 +30,7 @@ class MachineSummary:
             name (None | str | Unset):
             key (None | str | Unset):
             error (None | str | Unset):
+            untested (None | str | Unset):
             firmware (Firmware | None | Unset):
     """
 
@@ -40,6 +41,7 @@ class MachineSummary:
     name: None | str | Unset = UNSET
     key: None | str | Unset = UNSET
     error: None | str | Unset = UNSET
+    untested: None | str | Unset = UNSET
     firmware: Firmware | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -71,6 +73,12 @@ class MachineSummary:
         else:
             error = self.error
 
+        untested: None | str | Unset
+        if isinstance(self.untested, Unset):
+            untested = UNSET
+        else:
+            untested = self.untested
+
         firmware: dict[str, Any] | None | Unset
         if isinstance(self.firmware, Unset):
             firmware = UNSET
@@ -95,6 +103,8 @@ class MachineSummary:
             field_dict["key"] = key
         if error is not UNSET:
             field_dict["error"] = error
+        if untested is not UNSET:
+            field_dict["untested"] = untested
         if firmware is not UNSET:
             field_dict["firmware"] = firmware
 
@@ -142,6 +152,15 @@ class MachineSummary:
 
         error = _parse_error(d.pop("error", UNSET))
 
+        def _parse_untested(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        untested = _parse_untested(d.pop("untested", UNSET))
+
         def _parse_firmware(data: object) -> Firmware | None | Unset:
             if data is None:
                 return data
@@ -167,6 +186,7 @@ class MachineSummary:
             name=name,
             key=key,
             error=error,
+            untested=untested,
             firmware=firmware,
         )
 

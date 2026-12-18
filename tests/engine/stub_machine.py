@@ -12,7 +12,7 @@ from __future__ import annotations
 from vendors.compat import override
 from dataclasses import replace
 
-from vendors.models import (CpuPower, Detected, FanCurves, FanPoint, GpuMode, GpuModes,
+from vendors.models import (CpuPower, CpuTempLimit, Detected, FanCurves, FanPoint, GpuMode, GpuModes,
                             GpuPower, Mode, PowerLimit, VariantData)
 from vendors.protocols import MachineError, MachineProtocol
 
@@ -205,3 +205,36 @@ class StubPower(StubMachine):
     def release_fan_curves(self) -> None:
         self._do("release curves")
         self.curves = None
+
+
+TEMP = CpuTempLimit("Throttle offset", "Slows the CPU this far below its maximum.", 1, 63)
+
+
+class StubTemp(StubPower):
+    """StubPower, plus the CPU's temperature limit in memory (`temp`, None
+    while it's the firmware's)."""
+
+    CAPABILITIES = StubPower.CAPABILITIES | {"cpu_temp_limit"}
+    KEY = "stub/machine/temp"
+
+    def __init__(self):
+        super().__init__()
+        self.temp: int | None = None
+
+    @override
+    def cpu_temp_limit(self) -> CpuTempLimit:
+        return TEMP
+
+    @override
+    def current_cpu_temp_limit(self) -> int | None:
+        return self.temp
+
+    @override
+    def set_cpu_temp_limit(self, offset_c: int) -> None:
+        self._do("temp", offset_c)
+        self.temp = offset_c
+
+    @override
+    def release_cpu_temp_limit(self) -> None:
+        self._do("release temp")
+        self.temp = None

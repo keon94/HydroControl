@@ -183,21 +183,21 @@ variants:                             # a list: one entry per build
         product_sku: [HYDROC-16 G1]
       chassis: { project_id: 0x19 }
 
-    refused: This project has no G1 left to check its data on.
+    untested: This project has no G1 left to run it on.
 
     ec:
       versions: ["1.17"]
       registers:
         mode:            { addr: 0x0751, access: rw, fields: { boost: { bit: 6 }, fan_user: { bit: 7 } } }  # bit 7 stopped the fans with empty tables
-        custom_profile:  { addr: 0x0727, access: rw, fields: { armed: { bit: 6 }, double_pl4: { bit: 7 } } }
-        ap_oem:          { addr: 0x0741, access: rw, fields: { manual_control: { bit: 0 }, rgb_reactive: { bit: 3 } } }
+        custom_latch:    { addr: 0x0727, access: rw, fields: { armed: { bit: 6 }, double_pl4: { bit: 7 } } }
+        ap_oem:          { addr: 0x0741, access: ro, fields: { manual_control: { bit: 0 }, rgb_reactive: { bit: 3 } } }  # uniwill-laptop writes it
         charge:          { addr: 0x07A6, access: ro, fields: { profile: { bit: 4, width: 2 } } }
         pl1:             { addr: 0x0783, access: rw }
         pl2:             { addr: 0x0784, access: rw }
-        pl4:             { addr: 0x0785, access: rw }   # half scale when custom_profile.double_pl4
+        pl4:             { addr: 0x0785, access: rw }   # half scale when custom_latch.double_pl4
         tcc_offset:      { addr: 0x0786, access: rw, fields: { offset: { bit: 0, width: 7 }, enable: { bit: 7 } } }
-        fan_universal:   { addr: 0x07C5, access: rw }
-        fan_enable:      { addr: 0x07C6, access: rw }
+        fan_universal:   { addr: 0x07C5, access: rw, fields: { split: { bit: 7 } } }
+        fan_enable:      { addr: 0x07C6, access: rw, fields: { custom: { bit: 2 } } }
         fan_cpu_up:      { addr: 0x0F00, length: 16, access: rw }
         fan_cpu_down:    { addr: 0x0F10, length: 16, access: rw }
         fan_cpu_duty:    { addr: 0x0F20, length: 16, access: rw }
@@ -220,13 +220,40 @@ variants:                             # a list: one entry per build
         office:   { value: 0xA0, description: "The EC's own 45 / 45 / 125 W. Sets bit 7: fan tables must be loaded first." }
       mode_cycle: [office, balanced, beast]
 
+      # Capability blocks (core.yaml $defs): what the page shows, then
+      # `via:` and that route's own part, naming registers by name.
+      cpu_power:
+        via: ec                         # the G2's is `via: smu`, with SMU commands
+        limits:
+          sustained: { label: PL1 · sustained, min_w: 15, max_w: 125, description: "..." }
+          short:     { label: PL2 · boost,     min_w: 15, max_w: 125, description: "..." }
+          peak:      { label: PL4 · peak,      min_w: 15, max_w: 250, description: "..." }
+        ec:
+          latch: { register: custom_latch, field: armed }
+          registers:
+            sustained: { register: pl1 }
+            short:     { register: pl2 }
+            peak:      { register: pl4, half_scale: { register: custom_latch, field: double_pl4 } }
+      gpu_power: { via: driver, min_w: 0, max_w: 25 }      # uniwill-laptop's ctgp_offset
+      cpu_temp_limit:
+        via: ec
+        label: Throttle offset
+        description: The CPU slows itself this many °C below its maximum (TjMax).
+        min_c: 1
+        max_c: 63
+        ec: { register: tcc_offset, offset: offset, enable: enable }
+
       # Uniwill sections, shaped by config/schema/chassis/uniwill.yaml:
-      defaults:
-        presets:                        # Custom with chosen numbers; PL4 must be even
-          office:      { pl1: 35,  pl2: 45,  pl4: 90,  gpu_ctgp_offset: 0 }
-          balanced:    { pl1: 75,  pl2: 90,  pl4: 150, gpu_ctgp_offset: 10 }
-          performance: { pl1: 110, pl2: 125, pl4: 250, gpu_ctgp_offset: 25 }
-        fan_curves:                     # Control Center's, read off a G1: [up °C, down °C, duty %], 0xFF unused
+      fan_curve:
+        fans: [cpu, gpu]
+        switch: plain                   # the G2's is edge, with a latch
+        duty_full: 200
+        settle_ms: 50
+        min_points: 3
+        max_points: 15
+        min_duty: 25
+        max_temp_c: 105
+        mode_tables:                    # Control Center's, read off a G1: [up °C, down °C, duty %], 0xFF unused
           office:
             cpu: [[55, 0, 0], [57, 48, 30], [59, 58, 30], [61, 60, 30],
                   [63, 62, 30], [65, 64, 35], [67, 66, 35], [69, 68, 45],
@@ -274,7 +301,7 @@ variants:                             # a list: one entry per build
         office:   { value: 0xA0,                icon: "🍃", description: "45 W sustained, green LED." }
       mode_cycle: [beast, balanced, office]   # icon: optional, shown before the name ("🚀 Beast")
 
-      # no defaults: power limits and fan curves are not measured on the G2
+      # fan_curve (switch: edge) and gpu_power (via: ec) as in config/
 
     bios:                             # what the BIOS owns: UEFI variables, the SMU
       versions: [N.1.39ELU10]
@@ -351,15 +378,36 @@ level defines.
 ### What each level defines
 
 - **Core:** `brand`, `family`, `chassis`, `variants`; per variant `name`,
-  `cpu`, `match.dmi`, `refused`, `ec`, `bios`, `patches`; in `ec`
-  (`$defs/ec`) `versions`, `registers`, `modes`, `mode_cycle`; in `bios`
-  (`$defs/bios`) `versions`, `cpu_power`; the shared `$defs` (`byte`,
-  `register`, `field`, `versions`, `patch`).
+  `cpu`, `match.dmi`, `refused`, `untested`, `ec`, `bios`, `patches`; in `ec`
+  (`$defs/ec`) `versions`, `registers`, `modes`, `mode_cycle`,
+  `cpu_power`, `gpu_power`, `cpu_temp_limit`; in `bios` (`$defs/bios`)
+  `versions`, `cpu_power`; the shared `$defs` (`byte`, `register`, `field`,
+  `register_field`, `versions`, `patch`, and the capability blocks).
 - **Chassis (Uniwill):** the `config/chassis/uniwill.yaml` file itself;
-  `match.chassis.project_id`; in `ec`, `fan_curve`, `gpu_power` and the
-  shapes of `defaults.presets` and `defaults.fan_curves` (16 `[up, down,
-  duty]` slots); in `bios`, `gpu_mode` (UEFI variables).
+  `match.chassis.project_id`; in `ec`, `fan_curve` (with its `switch`,
+  optional `latch`, and `mode_tables` of 16 `[up, down, duty]` slots); in
+  `bios`, `gpu_mode` (UEFI variables).
 - **Brand (Eluktronics):** nothing yet; later the LPP dock's section.
+
+### Capability blocks and routes
+
+A capability that differs between machines in how it's set, not in what
+it is, has one block in core.yaml's `$defs`, the same on every variant:
+
+- The part the page shows: labels, descriptions, ranges, a note. The UI
+  takes these from the server and never names a machine.
+- `via:`, one of a fixed list of routes, and that route's own part:
+
+| Block | Routes |
+|---|---|
+| `cpu_power` | `smu` (ryzen_smu commands per limit), `ec` (a latch, then a register per limit; `half_scale` for a register stored at half) |
+| `gpu_power` | `ec` (a latch and a control byte), `driver` (uniwill-laptop's `ctgp_offset`, where the machine's driver file claims it) |
+| `cpu_temp_limit` | `ec` (one register: an offset field and an enable field) |
+
+A block names a route the schema doesn't know, or leaves its route's part
+out, and the variant isn't loaded. The loader then checks what the schema
+can't: a route names exactly the block's limits, every register and field
+it names is the variant's, and every range runs the right way round.
 
 ### Rules
 
@@ -528,13 +576,19 @@ to it. The last two rows are decided again each time the app asks, since
 the machine can be unreadable for a moment at boot. `Detected.checked` tells
 them apart: False when a fault, not the machine, kept it from deciding.
 
-### A refused variant
+### A refused variant, and an untested one
 
-`refused: <why>` marks a variant whose data can't be checked. It's
+`refused: <why>` marks a variant whose data can't be trusted to write. It's
 recognised, so the app shows its name, reads sensors and explains why
-nothing can be changed, but it gets no class and nothing is written. That's
-the G1: its data stays as a record, and its runtime code is removed rather
-than ported, since nobody here can run it on hardware.
+nothing can be changed, but it gets no class and nothing is written. No
+variant is refused today.
+
+`untested: <why>` marks a variant whose data was measured on the machine,
+but whose class hasn't been run on one. It's supported like any other:
+it has a class and is written to. The status reports the reason
+(`/api/status`, `machine.untested`), the page shows it in a banner, and
+the docs warn. That's the G1: nobody here has one any more, so its class
+does what the old G1 code did, on today's parts, untried.
 
 ## The classes
 
@@ -895,6 +949,13 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
    G1/G2 comments. A separate step from 4 so that moving files and changing
    behaviour never happen in the same change.
 
+7. The G1 back, untested (done): one schema for every variant, each
+   capability block naming its `via:` route; the routes' code is the
+   chassis's (`vendors/chassis/uniwill/`: `cpupower.py`, `templimit.py`,
+   `fanswitch.py`, `gpumode.py`), and `hydroc16/g1.py` composes them in the
+   old G1 code's order. `refused:` became `untested:`, and its machine file
+   is in `patches/brands/eluktronics/`.
+
 After that, G2 features are added one at a time the usual way: measure,
 add registers and data to the YAML, then the code.
 
@@ -913,4 +974,3 @@ add registers and data to the YAML, then the code.
   git keeps them in step.
 - **Signing or ownership checks on config files.** A warning in
   `config/brands/README.md` is enough.
-- **Porting the G1's code.** Nobody here can run it on hardware.

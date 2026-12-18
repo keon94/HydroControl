@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!--
   What the page has to say before anything else: it can't change anything,
-  the daemon is gone, a part is broken, or the EC lost what was saved.
+  the daemon is gone, a part is broken, the machine's code is untested, or
+  the EC lost what was saved.
   Repair and Re-apply stay on the old page until the sections that write move.
 -->
 <script lang="ts">
@@ -15,6 +16,7 @@
   const drift = $derived(Object.entries(daemon.reply?.drift ?? {}));
   const applied = $derived(daemon.applier.outcome);
   const readOnlyModel = $derived(status?.model.ec_writes === "none" ? status.model : null);
+  const untested = $derived(status?.machine.untested ?? null);
 
   /** A drifted value as text: settings can be numbers, flags or whole tables. */
   function formatValue(value: Drift["desired"]): string {
@@ -68,6 +70,13 @@
     <b>{readOnlyModel.name}: EC controls are read-only.</b> Power limits, fan curves and performance
     modes are shown but not written until each is verified on this model.
     {#if readOnlyModel.why}<div class="drift">{readOnlyModel.why}</div>{/if}
+  </div></div>
+{/if}
+{#if untested && !daemon.offline}
+  <div class="banner warn"><div>
+    <b>{status?.machine.name}: not tested on this model.</b> Its controls write the machine as measured
+    on one, but this version of the code hasn't been run on it. Check each change takes.
+    <div class="drift">{untested}</div>
   </div></div>
 {/if}
 {#if drift.length}

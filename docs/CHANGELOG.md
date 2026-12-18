@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### The HYDROC-16 G1 is supported again, untested
+
+- The G1 has a class again (`vendors/brands/eluktronics/hydroc16/g1.py`).
+  Nobody here has a G1 any more, so it hasn't been run on one: `config/`
+  marks it `untested` rather than `refused`, `/api/status` reports why
+  (`machine.untested`), and the page says so in a banner. The README and
+  the Eluktronics README carry the warning.
+- What returns, with labels and ranges from the G1's YAML: the modes, each
+  with its own fan tables written first, as Control Center does; PL1, PL2
+  and PL4 (`cpu_power`, behind the custom latch, armed afresh on each
+  write); the throttle offset (`cpu_temp_limit`, 1-63 °C, read back from
+  the CPU); the GPU's cTGP offset, 0-25 W through uniwill-laptop's
+  `ctgp_offset`; fan curves, fan boost and the graphics mode.
+- The G1's driver file is in `patches/brands/eluktronics/`, with the
+  features its old driver ran with.
+- One schema for every variant: each capability block is what the page
+  shows (labels, descriptions, ranges) plus `via:`, the route that sets
+  it, and the routes' code is the chassis's. The G2's YAML moved to it.
+- The CPU's temperature limit is a capability of its own, with a hands-off
+  "system" state like the other power groups. The G1-only titlebar chips,
+  latch switch and TCC card are gone: the CPU card draws them from what
+  the machine describes.
+- The old G1 Custom presets (`defaults.presets`) don't return: a preset of
+  your own is a mode with your own CPU and GPU power.
+
 ### The window no longer freezes
 
 - Start waited for the password prompt on the window's own thread, for up

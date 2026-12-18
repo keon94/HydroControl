@@ -70,7 +70,8 @@ NAME_MAX = 40
 USER_PREFIX = "user-"
 # A cooling's settings, as stored and as the profile holds them in force,
 # each with the switch that hands it to the system.
-SETTINGS = {"cpu_power_w": "cpu_power_system", "gpu_ctgp_offset": "gpu_power_system",
+SETTINGS = {"cpu_power_w": "cpu_power_system", "cpu_temp_offset_c": "cpu_temp_limit_system",
+            "gpu_ctgp_offset": "gpu_power_system",
             "cpu_freq_mhz": "cpu_freq_system", **tools.TOOLS}
 # What cools, in a cooling's settings: profile names, None for the system's.
 FAN, DOCK = "fan_profile", "dock_profile"
@@ -87,6 +88,12 @@ def _cpu_spec(m):
     if m is None or not m.supports("cpu_power"):
         return None
     return m.cpu_power()
+
+
+def _temp_spec(m):
+    if m is None or not m.supports("cpu_temp_limit"):
+        return None
+    return m.cpu_temp_limit()
 
 
 def _gpu_spec(m):
@@ -127,8 +134,26 @@ def check_cpu(m, raw) -> dict[str, int] | None:
         if not lim.min_w <= w <= lim.max_w:
             raise PresetError(f"CPU {lim.label}: {w} W is outside "
                               f"{lim.min_w}-{lim.max_w} W")
+        if w % lim.step_w:
+            raise PresetError(f"CPU {lim.label}: {w} W isn't a multiple of {lim.step_w} W")
         out[lid] = w
     return out
+
+
+def check_temp(m, raw) -> int | None:
+    """`raw` as a temperature offset the CPU takes, or None for the system's."""
+    if raw is None:
+        return None
+    spec = _temp_spec(m)
+    if spec is None:
+        raise PresetError("this machine doesn't set the CPU's temperature limit")
+    try:
+        c = int(raw)
+    except (TypeError, ValueError):
+        raise PresetError(f"{spec.label}: not a number of °C") from None
+    if not spec.min_c <= c <= spec.max_c:
+        raise PresetError(f"{spec.label}: {c} °C is outside {spec.min_c}-{spec.max_c} °C")
+    return c
 
 
 def check_gpu(m, raw) -> int | None:
@@ -178,7 +203,8 @@ def _tool_check(key: str):
     return check_tool
 
 
-_CHECKS = {"cpu_power_w": check_cpu, "gpu_ctgp_offset": check_gpu,
+_CHECKS = {"cpu_power_w": check_cpu, "cpu_temp_offset_c": check_temp,
+           "gpu_ctgp_offset": check_gpu,
            "cpu_freq_mhz": check_freq,
            **{k: _tool_check(k) for k in tools.TOOLS}}
 
@@ -308,7 +334,8 @@ def settings_for(m, p: Preset) -> dict:
     """The profile keys that put `p` in force. A group the machine lacks
     isn't mentioned; one the preset leaves to the system is switched to it."""
     out: dict = {"native_mode": p.base}
-    specs = {"cpu_power_w": _cpu_spec(m), "gpu_ctgp_offset": _gpu_spec(m),
+    specs = {"cpu_power_w": _cpu_spec(m), "cpu_temp_offset_c": _temp_spec(m),
+             "gpu_ctgp_offset": _gpu_spec(m),
              "cpu_freq_mhz": _freq_spec(m), **{k: True for k in tools.TOOLS}}
     for key, switch in SETTINGS.items():
         if specs[key] is None:
@@ -412,6 +439,9 @@ def summary(m, p: Preset) -> str:
         parts.append("CPU: system" if p.cpu_power_w is None else
                      "CPU " + " / ".join(f"{p.cpu_power_w[lim.id]}"
                                          for lim in spec.limits) + " W")
+    if (temp := _temp_spec(m)) is not None:
+        parts.append(f"{temp.label}: system" if p.cpu_temp_offset_c is None
+                     else f"{temp.label} {p.cpu_temp_offset_c} °C")
     if _freq_spec(m) is not None:
         f = p.cpu_freq_mhz
         parts.append("CPU clock: system" if f is None else
@@ -493,7 +523,7 @@ def _kept_blocks(m, was: dict | None, given: dict, coolings: list[str]) -> dict:
 
 
 def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
-         pid: str | None = None, *, cpu_freq_mhz=None, fan_profile=None,
+         pid: str | None = None, *, cpu_temp_offset_c=None, cpu_freq_mhz=None, fan_profile=None,
          dock_profile=None, cpu_tools=None, gpu_tools=None,
          cooling: str | None = None,
          coolings: list[str] | None = None,
@@ -512,7 +542,8 @@ def save(m, profile: dict, name, base, cpu_power_w=None, gpu_ctgp_offset=None,
     if base not in _mode_names(m):
         raise PresetError(f"{base!r} isn't one of this machine's modes")
     if variants is None:
-        block = {"cpu_power_w": cpu_power_w, "gpu_ctgp_offset": gpu_ctgp_offset,
+        block = {"cpu_power_w": cpu_power_w, "cpu_temp_offset_c": cpu_temp_offset_c,
+                 "gpu_ctgp_offset": gpu_ctgp_offset,
                  "cpu_freq_mhz": cpu_freq_mhz, FAN: fan_profile, DOCK: dock_profile,
                  "cpu_tools": cpu_tools, "gpu_tools": gpu_tools}
         variants = {c: block for c in ([cooling] if cooling else coolings)}

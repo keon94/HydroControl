@@ -161,6 +161,12 @@ class Variant:
         return (f"{self.name} is refused in {self.path}: {why.strip()} It is "
                 f"shown and read, but never written to")
 
+    @property
+    def untested(self) -> str | None:
+        """Why its class hasn't been run on the machine, or None."""
+        why = self.data.get("untested")
+        return " ".join(why.split()) if why else None
+
 
 @dataclass(frozen=True)
 class Config:
@@ -424,12 +430,14 @@ class ChargeMode:
 @dataclass(frozen=True)
 class PowerLimit:
     """One CPU power limit a machine lets be set, in watts: "sustained" (what
-    the CPU holds) or "short" (what it may burst to), by id."""
+    the CPU holds), "short" (what it may burst to) or "peak", by id.
+    `step_w`: the watts it's set in (2 where the register is at half scale)."""
     id: str
     label: str
     min_w: int
     max_w: int
     description: str = ""
+    step_w: int = 1
 
 
 @dataclass(frozen=True)
@@ -439,6 +447,18 @@ class CpuPower:
     and never reports them as drift."""
     limits: tuple[PowerLimit, ...]
     readable: bool
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class CpuTempLimit:
+    """How far below its maximum (TjMax) the CPU may be made to slow itself,
+    in °C: an offset from `min_c` to `max_c`. The label and description are
+    the machine's, for the page."""
+    label: str
+    description: str
+    min_c: int
+    max_c: int
     note: str = ""
 
 

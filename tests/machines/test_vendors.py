@@ -11,12 +11,13 @@ from unittest import mock
 
 from tests import REPO_ROOT
 from tests.machines.fake_machine import FakeMachine, G1_KEY, G2_DMI, G2_KEY
-from tests.machines.test_loader import R1, Fixture, family, refused, variant
+from tests.machines.test_loader import FAN_CURVE, R1, TABLE, Fixture, family, refused, variant
 
 ACME = f"acme/rocket/{R1}"
 from vendors import loader, protocols
 from vendors.compat import override
 from vendors.models import ChargeMode, Gpu, Mode, Silicon, Toggle, VariantData
+from vendors.brands.eluktronics.hydroc16.g1 import G1
 from vendors.chassis.uniwill import ec as uw
 from vendors.protocols import MachineProtocol
 
@@ -186,7 +187,7 @@ class Registry(unittest.TestCase):
         self.assertEqual(loader.import_vendors(), [])
         self.assertEqual(loader.class_problems(loader.load()), [])
         self.assertIn(G2_KEY, protocols.registered())
-        self.assertNotIn(G1_KEY, protocols.registered())
+        self.assertIn(G1_KEY, protocols.registered())
 
 
 class ClassChecks(Fixture):
@@ -229,9 +230,8 @@ class UniwillChecks(Fixture):
         self.rejected(family(variant(gpu_mode=g)), says="0x01 is already dgpu")
 
     def test_fan_curves_name_modes(self):
-        curve = [[255, 255, 50]] * 16
-        self.rejected(family(variant(defaults={"fan_curves": {"turbo": {"cpu": curve, "gpu": curve}}})),
-                      says="fan_curves/turbo: not one of modes")
+        fc = {**FAN_CURVE, "mode_tables": {"turbo": {"cpu": TABLE, "gpu": TABLE}}}
+        self.rejected(family(variant(fan_curve=fc)), says="mode_tables/turbo: not one of modes")
 
     def test_a_patch_is_checked_too(self):
         v = variant(gpu_mode=self.GPU)
@@ -341,15 +341,15 @@ class Detect(unittest.TestCase):
         self.assertEqual(d.machine.firmware.status, "unverified")
         self.assertIn("EC 1.51", d.machine.firmware.note)
 
-    def test_a_g1_is_recognised_and_refused(self):
+    def test_a_g1_is_recognised_and_built(self):
         g1 = Silicon(cpu_vendor="intel", cpu_name="13th Gen Intel(R) Core(TM) i9-14900HX",
                      gpus=(Gpu("nvidia", "AD103M / GN21-X11 [GeForce RTX 4090 Laptop GPU]"),))
         self.machine(regs={0x0740: 0x19}, hardware=g1,
                      dmi={"sys_vendor": "ELUKTRONICS", "product_sku": "HYDROC-16 G1"})
         d = loader.detect()
-        self.assertIsNone(d.machine)
+        self.assertEqual(type(d.machine).KEY, G1_KEY, d.why + (d.error or ""))
         self.assertEqual(d.name, "HYDROC-16 G1")
-        self.assertIn("no G1 left", d.why)
+        self.assertIn("no G1 left", d.variant.untested)
 
     def test_dmi_and_ec_disagreeing(self):
         self.machine(regs={0x0740: 0x19})
@@ -375,7 +375,8 @@ class Detect(unittest.TestCase):
 
     def test_a_broken_class_is_read_only_with_the_reason(self):
         self.machine()
-        d = loader.detect(classes={G2_KEY: _cls({"modes"})})
+        d = loader.detect(classes={G2_KEY: _cls({"modes"}),
+                                   G1_KEY: G1})
         self.assertIsNone(d.machine)
         self.assertIn("doesn't implement", d.error)
 
@@ -384,7 +385,8 @@ class Detect(unittest.TestCase):
 
         def boom(self, data):
             raise KeyError("registers")
-        d = loader.detect(classes={G2_KEY: _cls(__init__=boom)})
+        d = loader.detect(classes={G2_KEY: _cls(__init__=boom),
+                                   G1_KEY: G1})
         self.assertIsNone(d.machine)
         self.assertIn("could not be built", d.why)
 

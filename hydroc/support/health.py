@@ -123,7 +123,8 @@ class Diagnosis:
         supported = verdict.supported or (override and unknown_machine)
         where = f"{verdict.vendor} / {verdict.shown}"
         if verdict.supported:
-            detail = where
+            detail = where if verdict.variant.untested is None else (
+                f"{where} — untested on this model: {verdict.variant.untested}")
         elif verdict.variant is not None:
             detail = f"{where} — {verdict.why}"
         elif override:

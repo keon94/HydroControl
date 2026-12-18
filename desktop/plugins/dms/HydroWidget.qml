@@ -34,6 +34,7 @@ PluginComponent {
     property var saver: ({})
     property var fan: ({})
     property var gpu: ({})
+    property var power: ({})         // /api/power: the groups and their specs
     property var pkgHist: []
     property string message: ""
     property bool messageBad: false
@@ -158,6 +159,7 @@ PluginComponent {
         get("/api/power-saver", d => root.saver = d);
         get("/api/fan", d => root.fan = d);
         get("/api/gpu", d => root.gpu = d);
+        get("/api/power", d => root.power = d);
     }
 
     // ── derived ───────────────────────────────────────────────────────────
@@ -180,15 +182,19 @@ PluginComponent {
         const cur = JSON.stringify(hw.fan_curve_cpu || null);
         return curveNames.findIndex(k => JSON.stringify(fan.presets[k].cpu) === cur);
     }
-    // CPU temperature limit: entered as the temperature, stored and written as
-    // the offset below TjMax (EC 0x0786; TCC-OFFSET-TESTS.md).
-    readonly property int tjmax: hw.cpu_tjmax || 100
-    readonly property int tccRange: 40
-    readonly property bool tccKnown: hw.cpu_tcc_enable !== undefined
-    readonly property int tccSet: tjmax - (hw.cpu_tcc_enable ? (hw.cpu_tcc_offset || 0)
-                                                               : (hw.cpu_tcc_applied || 0))
-    readonly property bool tccApplied: typeof hw.cpu_tcc_applied === "number"
-    readonly property real chartMax: Math.max((hw.cpu_pl1 || 0) * 1.25,
+    // The CPU's temperature limit, as the machine describes it (/api/power):
+    // °C below its maximum, its own label and range. Shown only where the
+    // machine has it; off, the firmware's own.
+    readonly property var tempLimit: power.cpu_temp_limit || ({})
+    readonly property var tempSpec: tempLimit.spec || null
+    readonly property bool tempOn: tempLimit.system === false
+    readonly property int tempSet: typeof hw.cpu_temp_offset_c === "number"
+        ? hw.cpu_temp_offset_c : (tempSpec ? tempSpec.min_c : 0)
+    // The CPU gauge's full scale, °C.
+    readonly property int gaugeMaxC: 100
+    // The sustained power limit in force, where the machine reads it back.
+    readonly property var sustainedW: (hw.cpu_power_w || {}).sustained
+    readonly property real chartMax: Math.max((sustainedW || 0) * 1.25,
                                               ...pkgHist, 20)
 
     function cap(s) {
@@ -466,7 +472,7 @@ PluginComponent {
                                 height: width
                                 anchors.verticalCenter: parent.verticalCenter
                                 value: typeof root.tel.cpu_temp_c === "number"
-                                       ? Math.min(1, root.tel.cpu_temp_c / root.tjmax) : -1
+                                       ? Math.min(1, root.tel.cpu_temp_c / root.gaugeMaxC) : -1
                                 trackGap: Theme.spacingXXS
                                 ringColor: root.tempRing(root.tel.cpu_temp_c)
                                 animated: root.interactionActive
@@ -496,7 +502,8 @@ PluginComponent {
                                     width: parent.width
                                     text: !root.online ? "hydroc-server is not running"
                                         : root.readOnly ? "Read-only, /run/hydroc/token cannot be read"
-                                        : `CPU · ${root.activeName} · PL1 ${root.num(root.hw.cpu_pl1)} W`
+                                        : root.sustainedW ? `CPU · ${root.activeName} · ${root.num(root.sustainedW)} W`
+                                        : `CPU · ${root.activeName}`
                                     font.pixelSize: Theme.fontSizeSmall
                                     color: Theme.onSurfaceVariant
                                     elide: Text.ElideRight
@@ -553,8 +560,8 @@ PluginComponent {
                         label: "Package"
                         value: root.num(root.tel.package_w, 1) + " W"
                         iconName: "bolt"
-                        ratio: typeof root.tel.package_w === "number" && root.hw.cpu_pl1
-                               ? Math.min(1, root.tel.package_w / root.hw.cpu_pl1) : -1
+                        ratio: typeof root.tel.package_w === "number" && root.sustainedW
+                               ? Math.min(1, root.tel.package_w / root.sustainedW) : -1
                     }
 
                     StatTile {
@@ -592,20 +599,20 @@ PluginComponent {
                 // not have focus.
                 Section {
                     id: tccCard
-                    heading: "CPU temperature limit"
-                    note: root.tccApplied ? `In force ${root.tjmax - root.hw.cpu_tcc_applied}°C` : ""
-                    visible: root.tccKnown
+                    heading: root.tempSpec ? root.tempSpec.label : ""
+                    visible: !!root.tempLimit.supported && !!root.tempSpec
                     property string error: ""
 
                     function set() {
-                        const raw = tccField.text.trim(), t = Number(raw), lo = root.tjmax - root.tccRange;
-                        if (!/^\d+$/.test(raw) || t < lo || t > root.tjmax) {
-                            error = `Enter a whole number from ${lo} to ${root.tjmax}°C`;
+                        const raw = tccField.text.trim(), t = Number(raw);
+                        const lo = root.tempSpec.min_c, hi = root.tempSpec.max_c;
+                        if (!/^\d+$/.test(raw) || t < lo || t > hi) {
+                            error = `Enter a whole number from ${lo} to ${hi}°C`;
                             return;
                         }
                         error = "";
-                        if (root.tjmax - t !== root.hw.cpu_tcc_offset)
-                            root.apply({ cpu_tcc_enable: true, cpu_tcc_offset: root.tjmax - t });
+                        if (!root.tempOn || t !== root.hw.cpu_temp_offset_c)
+                            root.apply({ cpu_temp_limit_system: false, cpu_temp_offset_c: t });
                     }
 
                     Item {
@@ -615,7 +622,7 @@ PluginComponent {
                         DC.StyledText {
                             id: tccToggleLabel
                             anchors.verticalCenter: parent.verticalCenter
-                            text: root.hw.cpu_tcc_enable ? "Throttle at a set temperature" : "Firmware default"
+                            text: root.tempOn ? "Set here" : "The system's"
                             color: Theme.onSurface
                         }
 
@@ -624,22 +631,19 @@ PluginComponent {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             hideText: true
-                            checked: !!root.hw.cpu_tcc_enable
+                            checked: root.tempOn
                             enabled: !root.readOnly && !root.busy
-                            // Turning it on starts from what the CPU already
-                            // runs, so the switch alone changes nothing.
                             onToggled: on => {
                                 tccCard.error = "";
-                                root.apply(on ? { cpu_tcc_enable: true,
-                                                  cpu_tcc_offset: Math.min(root.tccRange, root.hw.cpu_tcc_applied ?? 5) }
-                                              : { cpu_tcc_enable: false });
+                                root.apply(on ? { cpu_temp_limit_system: false, cpu_temp_offset_c: root.tempSet }
+                                              : { cpu_temp_limit_system: true });
                             }
                         }
                     }
 
                     Row {
                         spacing: Theme.spacingS
-                        visible: !!root.hw.cpu_tcc_enable
+                        visible: root.tempOn
 
                         DC.DTextField {
                             id: tccField
@@ -651,20 +655,20 @@ PluginComponent {
                             validator: IntValidator { bottom: 0; top: 999 }
                             onAccepted: tccCard.set()
                             onTextEdited: tccCard.error = ""
-                            Component.onCompleted: text = String(root.tccSet)
+                            Component.onCompleted: text = String(root.tempSet)
 
                             Connections {
                                 target: root
                                 function onHwChanged() {
                                     if (!tccField.inputFocused)
-                                        tccField.text = String(root.tccSet);
+                                        tccField.text = String(root.tempSet);
                                 }
                             }
                         }
 
                         DC.StyledText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "°C"
+                            text: "°C below the maximum"
                             color: Theme.onSurfaceVariant
                         }
 
@@ -678,13 +682,9 @@ PluginComponent {
                     }
 
                     Caption {
-                        readonly property bool mismatch: !!root.hw.cpu_tcc_enable && root.tccApplied
-                                                         && root.hw.cpu_tcc_applied !== root.hw.cpu_tcc_offset
-                        color: tccCard.error ? Theme.error : mismatch ? Theme.warning : Theme.onSurfaceVariant
+                        color: tccCard.error ? Theme.error : Theme.onSurfaceVariant
                         text: tccCard.error ? tccCard.error
-                            : mismatch ? `The CPU is running ${root.tjmax - root.hw.cpu_tcc_applied}°C, not the ${root.tjmax - root.hw.cpu_tcc_offset}°C set`
-                            : root.hw.cpu_tcc_enable ? `${root.tjmax - root.tccRange}–${root.tjmax}°C · −${root.hw.cpu_tcc_offset || 0} from TjMax`
-                            : "The current mode's own limit"
+                            : root.tempSpec ? root.tempSpec.description : ""
                     }
                 }
 
