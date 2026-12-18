@@ -8,9 +8,12 @@ Its routes (hydroc.server.routes), each behind the guard
 
 from __future__ import annotations
 
+import os
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from hydroc.server.consts_server import NEXT_DIR, NEXT_PATH, PAGE_DIR
 from hydroc.server.daemon import Daemon
 from hydroc.server.guard import HostCheck
 from hydroc.server.routes import ROUTERS
@@ -44,5 +47,9 @@ def create_app(daemon: Daemon) -> FastAPI:
         app.include_router(router)
     app.add_middleware(NoStore)
     app.add_middleware(HostCheck)          # outermost: before anything is read
-    app.mount("/", StaticFiles(directory=daemon.ui_dir, html=True), name="ui")
+    # The new page first: a mount answers every path under its prefix.
+    app.mount(NEXT_PATH, StaticFiles(directory=os.path.join(daemon.ui_dir, NEXT_DIR),
+                                     html=True, check_dir=False), name="next")
+    app.mount("/", StaticFiles(directory=os.path.join(daemon.ui_dir, PAGE_DIR), html=True),
+              name="ui")
     return app

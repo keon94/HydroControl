@@ -21,12 +21,13 @@ class UiBuildTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.build = UiBuild(self.dir.name)
-        self.page = os.path.join(self.dir.name, "index.html")
 
-    def write(self, text, mtime):
-        with open(self.page, "w") as fh:
+    def write(self, text, mtime, page="legacy"):
+        path = os.path.join(self.dir.name, page, "index.html")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
             fh.write(text)
-        os.utime(self.page, ns=(mtime, mtime))
+        os.utime(path, ns=(mtime, mtime))
 
     def test_it_follows_the_file(self):
         self.write("<p>one</p>", 1_000_000_000)
@@ -34,6 +35,15 @@ class UiBuildTest(unittest.TestCase):
         self.assertEqual(self.build.get(), one)
         self.write("<p>two</p>", 2_000_000_000)
         self.assertNotEqual(self.build.get(), one)
+
+    def test_and_the_new_pages_build(self):
+        self.write("<p>one</p>", 1_000_000_000)
+        one = self.build.get()
+        self.write('<script src="./assets/index-a.js">', 1_000_000_000, page="dist")
+        two = self.build.get()
+        self.assertNotEqual(two, one)
+        self.write('<script src="./assets/index-b.js">', 2_000_000_000, page="dist")
+        self.assertNotEqual(self.build.get(), two)
 
     def test_no_page_no_build(self):
         self.assertIsNone(self.build.get())

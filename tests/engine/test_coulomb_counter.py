@@ -125,7 +125,7 @@ class UIWiringTest(unittest.TestCase):
     def ui():
         import os
         here = REPO_ROOT
-        with open(os.path.join(here, "web", "index.html"),
+        with open(os.path.join(here, "web", "legacy", "index.html"),
                   encoding="utf-8") as fh:
             return fh.read()
 

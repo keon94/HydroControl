@@ -7,7 +7,7 @@ TypeScript.
 | Path | What |
 |---|---|
 | `api/openapi.json` | the API, built from the routers (`hydroc/server/schema.py`) |
-| `web/client/src/` | TypeScript fetch client, for the page (`@hey-api/openapi-ts`, pinned in `web/client/package-lock.json`) |
+| `web/client/` | TypeScript fetch client, for the page (`@hey-api/openapi-ts`, pinned in `web/package-lock.json`) |
 | `desktop/client/hydroc_client/` | Python client, for the window and the tray (`openapi-python-client`, pinned in uv's `clients` group) |
 | `api/generate.py` | makes all three: `make clients` |
 
@@ -23,7 +23,7 @@ states it as the `token` security scheme, so both clients take it as an
 API key:
 
 ```ts
-import { client } from './client/src/client.gen';      // from web/
+import { client } from '$client/client.gen';           // in web/src
 client.setConfig({ baseUrl: 'http://127.0.0.1:8781', auth: () => token });
 ```
 

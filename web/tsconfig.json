@@ -1,0 +1,30 @@
+{
+  // TypeScript's rules for the page, which runs in the browser. svelte-check
+  // applies them to .svelte files too (`npm run check`). Strict throughout:
+  // the AGENTS.md rule that every function is typed, enforced by the
+  // compiler instead of review. The build's own code, which runs on Node,
+  // has tsconfig.node.json, which extends this one.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["svelte", "vite/client"],
+
+    "strict": true,
+    "noImplicitOverride": true,          // `override` is required, as @override is in Python
+    "noUncheckedIndexedAccess": true,    // a lookup may miss: handle undefined
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+
+    "verbatimModuleSyntax": true,        // type-only imports say so (Svelte needs it)
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,                      // Vite compiles; tsc only checks
+
+    "paths": { "$client": ["./client/index.ts"], "$client/*": ["./client/*"] }
+  },
+  "include": ["src/**/*.ts", "src/**/*.svelte", "client/**/*.ts"]
+}

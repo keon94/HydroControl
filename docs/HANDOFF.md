@@ -109,7 +109,9 @@ hydroc/            the engine: knows no machine, asks vendors/ for capabilities
   lighting/ keyboard/ display/ lpp/
   security/        the API token and trusted paths
   support/         dependency probes, kernel module checks
-web/               the app: index.html, no build step; client/ (TypeScript, generated)
+web/               the page: Svelte + TypeScript in src/, built to dist/ (make web);
+                   legacy/ (the old page, at / until every section moves);
+                   client/ (TypeScript, generated). See web/README.md
 desktop/           GTK4 + WebKitGTK window (python -m desktop), tray/, shell
                    plugins/; client/ (Python, generated)
 api/               openapi.json and the generator for both clients (make clients)

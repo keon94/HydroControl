@@ -38,6 +38,7 @@ from hydroc.performance import cooling as preset_cooling
 from hydroc.performance import presets as preset_list
 from hydroc.performance.button import ProfileButton
 from hydroc.performance.service import PresetService
+from hydroc.server.consts_server import NEXT_DIR, PAGE_DIR
 from hydroc.security import apitoken
 from hydroc.support import monitoring
 from hydroc.support.monitoring import MonitoringService
@@ -45,7 +46,7 @@ from hydroc.support.sampled import Sampled
 
 log = logging.getLogger("hydroc.server")
 
-# The page the daemon serves: web/ in the checkout (or bundle) hydroc/ sits in.
+# The pages the daemon serves: web/ in the checkout (or bundle) hydroc/ sits in.
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "web")
 
@@ -67,27 +68,37 @@ def _refs(key: str) -> ProfileRefs:
 
 
 class UiBuild:
-    """A fingerprint of the page served, so an open window can tell the
+    """A fingerprint of the pages served, so an open window can tell the
     page it runs is no longer the one served, and reload: a window open
     across an update otherwise runs the old page against the new daemon.
-    Rehashed only when the file changes."""
+    Rehashed only when a page's index.html changes; the new page's names
+    its hashed assets, so a change to any of them changes it."""
 
     def __init__(self, ui_dir: str) -> None:
-        self._path = os.path.join(ui_dir, "index.html")
+        self._paths = [os.path.join(ui_dir, d, "index.html") for d in (PAGE_DIR, NEXT_DIR)]
         self._key: tuple | None = None
         self._build: str | None = None
 
     def get(self) -> str | None:
+        key = tuple(self._stat(p) for p in self._paths)
+        if key[0] is None:
+            return None
+        if key != self._key:
+            h = hashlib.sha256()
+            for path, st in zip(self._paths, key):
+                if st is not None:
+                    with open(path, "rb") as fh:
+                        h.update(fh.read())
+            self._build, self._key = h.hexdigest()[:16], key
+        return self._build
+
+    @staticmethod
+    def _stat(path: str) -> tuple[int, int] | None:
         try:
-            st = os.stat(self._path)
-            key = (st.st_mtime_ns, st.st_size)
-            if key != self._key:
-                with open(self._path, "rb") as fh:
-                    self._build = hashlib.sha256(fh.read()).hexdigest()[:16]
-                self._key = key
-            return self._build
+            st = os.stat(path)
         except OSError:
             return None
+        return st.st_mtime_ns, st.st_size
 
 
 def _kbd_set(n: int) -> None:

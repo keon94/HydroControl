@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The page moves to Svelte and TypeScript
+
+- `web/` is now a Svelte 5 + TypeScript project. `vite build` turns it into
+  plain files in `web/dist/`, which the daemon serves at `/next/`: still one
+  server, and node is needed only to build. `make web` type-checks, lints
+  and builds it as you (`make install` runs it first); `dist/` is committed
+  and the suite fails if it's older than its sources.
+- The old page moved to `web/legacy/` and is still the one at `/`. Sections
+  move over one at a time; the app's frame and the Overview are first.
+- The lint rules hold AGENTS.md's practices where a tool can: function and
+  file length, parameter count, complexity, explicit types, no implicit
+  globals. `web/README.md` explains how the pieces work.
+
 ### Power Saver says why the RTX is awake
 
 - The warning named every process holding the RTX open, even when none of

@@ -74,5 +74,5 @@ GMxIX*
 *.iml
 .idea/
 
-# The TypeScript client generator's install (web/client; npm ci).
-web/client/node_modules/
+# The page's toolchain: Svelte, Vite, TypeScript and the client generator (web/; npm ci).
+web/node_modules/

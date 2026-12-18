@@ -8,13 +8,13 @@ Builds the OpenAPI document from the server's routers
 (hydroc.server.schema) and generates a client from it beside the code that
 uses it, so no tree mixes Python and TypeScript:
 
-    web/client/src/                   TypeScript fetch client, for the page
-                                      (@hey-api/openapi-ts, web/client/package.json)
+    web/client/                       TypeScript fetch client, for the page
+                                      (@hey-api/openapi-ts, in web/package.json)
     desktop/client/hydroc_client/     Python client, for the window and the tray
                                       (openapi-python-client, the uv group
                                       `clients` in pyproject.toml)
 
-Both generators are pinned, by web/client/package-lock.json and uv.lock, so the
+Both generators are pinned, by web/package-lock.json and uv.lock, so the
 same schema gives the same files. openapi.json is written last, once both
 clients are: it says what the clients were made from, and the suite fails
 when it no longer matches the routes (tests/ui/test_clients.py). When it
@@ -40,8 +40,8 @@ from hydroc.server.schema import build_schema
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SCHEMA = os.path.join(HERE, "openapi.json")
-TS_DIR = os.path.join(ROOT, "web", "client")
-TS_OUT = "src"
+TS_DIR = os.path.join(ROOT, "web")
+TS_OUT = "client"
 PY_DIR = os.path.join(ROOT, "desktop", "client")
 PY_PACKAGE = "hydroc_client"
 

@@ -1,0 +1,10 @@
+{
+  // The build's own code: it runs on Node when the page is built, never in
+  // the browser, so it gets Node's APIs and not the DOM's.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": ["build/**/*.ts", "vite.config.ts", "eslint.config.ts"]
+}

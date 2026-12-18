@@ -7,7 +7,7 @@ daemon whichever way this is presented. What this adds is the part Control
 Center has and we did not: a window you launch from the application menu
 instead of a URL you have to remember and a terminal you have to keep open.
 
-It loads `web/index.html` from the running daemon completely unchanged. That is
+It loads the page from the running daemon completely unchanged. That is
 deliberate -- the HTML is the contract between shell and app, which is what
 makes it cheap to replace this window with another shell later without touching a line of the UI.
 

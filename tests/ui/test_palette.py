@@ -113,7 +113,7 @@ class TemplateTest(unittest.TestCase):
         root = REPO_ROOT
         with open(os.path.join(root, "desktop", "plugins", "matugen", "hydrocontrol.css")) as fh:
             self.tpl = fh.read()
-        with open(os.path.join(root, "web", "index.html")) as fh:
+        with open(os.path.join(root, "web", "legacy", "index.html")) as fh:
             self.ui = fh.read()
 
     def test_status_colours_are_never_generated(self):

@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: MIT */
+/* The page's global styles: the theme's tokens, and the few classes every
+   section shares (cards, grids, rows, labels, pills). A component's own look
+   lives in its <style>, which Svelte scopes to that component.
+
+   Tokens: Nocturne dark + Matugen accent (seed #8CBF73, OKLCH hue 141). The
+   desktop window overrides them with the desktop's palette, so names stay as
+   they are. warn / danger / info are deliberately NOT derived from the
+   accent: status colour must mean the same thing on every desktop. */
+:root{
+  --bg:oklch(0.148 0.008 141);          /* app frame */
+  --surface:oklch(0.198 0.008 141);     /* cards, raised panels */
+  --surface-2:oklch(0.225 0.008 141);   /* raised again: hover, wells, tracks */
+  --surface-3:oklch(0.255 0.009 141);   /* active / selected fill */
+  --fg:oklch(0.935 0.008 141);
+  --muted:oklch(0.705 0.010 141);
+  --faint:oklch(0.575 0.010 141);
+  --border:oklch(0.305 0.009 141);
+  --border-soft:oklch(0.255 0.008 141);
+  --accent:#8CBF73;
+  --accent-bright:oklch(0.82 0.115 140);
+  --accent-soft:color-mix(in oklab,var(--accent) 16%,transparent);
+  --accent-ring:color-mix(in oklab,var(--accent) 45%,transparent);
+  --on-accent:oklch(0.22 0.02 141);
+  --warn:oklch(0.78 0.13 78);
+  --warn-soft:color-mix(in oklab,var(--warn) 15%,transparent);
+  --danger:oklch(0.66 0.19 27);
+  --danger-soft:color-mix(in oklab,var(--danger) 15%,transparent);
+  --info:oklch(0.72 0.12 245);
+  --info-soft:color-mix(in oklab,var(--info) 14%,transparent);
+  --radius:10px;
+  --shadow-card:0 0 0 1px var(--border-soft);
+  /* Meters and slider fills. Green is kept for selection, the power trace and
+     the fan curve, so a reading only takes colour when it means something. */
+  --meter:oklch(0.62 0.012 141);
+  --ease:cubic-bezier(.2,.75,.2,1);
+
+  /* The names the rest of this file was written against, mapped onto the
+     tokens above so every existing control takes the new palette without
+     being rewritten. */
+  --color-bg:var(--bg); --color-surface:var(--surface);
+  --color-text:var(--fg); --color-accent:var(--accent);
+  --color-accent-2:var(--accent-bright);
+  --color-divider:var(--border);
+  --color-neutral-300:oklch(0.846 0.010 141); --color-neutral-400:var(--muted);
+  --color-neutral-500:var(--faint); --color-neutral-700:oklch(0.446 0.012 141);
+  --color-neutral-800:var(--surface-3); --color-neutral-900:var(--surface-2);
+  --color-accent-100:oklch(0.972 0.022 139); --color-accent-200:oklch(0.930 0.048 139);
+  --color-accent-800:oklch(0.400 0.068 139);
+  --color-warn:var(--warn); --color-danger:var(--danger); --color-info:var(--info);
+  --color-warn-tint:var(--warn-soft); --color-danger-tint:var(--danger-soft);
+  --font-body:"Inter",-apple-system,"Segoe UI",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  --space-2:4px; --space-3:8px; --space-4:12px; --space-6:16px; --space-8:24px;
+  --radius-sm:8px; --radius-md:var(--radius); --radius-lg:14px;
+  /* One selection language for the whole app. Selected controls were drawn
+     three different ways: seg used an inset 1px ring, swatch a detached 2px
+     outline, and .btn nothing at all. */
+  --sel-tint:color-mix(in oklab,var(--color-accent) 14%,transparent);
+  --sel-ring:0 0 0 2px var(--color-bg),0 0 0 3.5px var(--color-accent);
+  --shadow-sm:0 0 0 1px var(--border-soft);
+  --shadow-md:0 0 0 1px var(--border),0 6px 18px rgba(0,0,0,.55);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; color: var(--fg); overflow: hidden; background: var(--bg);
+  font: 400 13px/1.5 var(--font-body); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+h1, h2, h3, h4 { font-weight: 500; line-height: 1.12; margin: 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+::selection { background: var(--accent-soft); }
+
+/* Nothing here animates forever. With the DMA-BUF renderer off -- the
+   NVIDIA-only workaround in desktop/window.py -- WebKit draws every frame on
+   the CPU. `.lite` is set in that mode, and drops transitions too. */
+.lite *, .lite *::before, .lite *::after { animation: none !important; transition: none !important; }
+
+.kv { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.grid { display: grid; gap: 12px; }
+.g3 { grid-template-columns: repeat(3, 1fr); }
+.g2 { grid-template-columns: repeat(2, 1fr); }
+.card {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--fg) 2.5%, var(--surface)), var(--surface) 34%);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-card); padding: 16px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.kick { font-size: 12px; font-weight: 500; color: var(--muted); }
+.lbl { font-size: 12px; color: var(--muted); }
+.g-label { font-size: 13px; font-weight: 500; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+/* Pills that wrap: each a button, pressed when on. */
+.seg.wrap { display: flex; flex-wrap: wrap; gap: 8px; align-self: flex-start; }
+.seg.wrap button {
+  height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--muted); cursor: pointer;
+  font: 400 12px var(--font-body); transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.seg.wrap button:hover { background: var(--surface-3); color: var(--fg); }
+.seg.wrap button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-bright); border-color: var(--accent-ring); }
+
+/* The usual app window is ~800 px: three columns go to two first, one only below 720 px. */
+@media (max-width: 940px) { .g3 { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 720px) { .g3, .g2 { grid-template-columns: 1fr; } }
