@@ -26,4 +26,15 @@
 6. Identify cross-cutting concerns and abstract them into separate modules or classes, or hide them behind decorators.
 7. A package should be based on a high level concept, and show group together lower level subconcepts.
 8. Module files should also represent a concept.
-9. Group static constants used by different modules into their own module (e.g. consts_<something>.py)
+9. Group static constants used by different modules into their own module (e.g. consts.py)
+
+#### TypeScript
+1. Code lives in `web/` and is checked by `npm run verify` (type-check, lint, build); it must pass with no warnings. The rules a tool can hold are in `web/tsconfig.json` and `web/eslint.config.ts`.
+2. TypeScript is `strict`: every function declares its parameter and return types, and `any` is not used. Use `unknown` and narrow it.
+3. Functions with strictly more than two parameters should take a single options object instead.
+4. Use the generated API client (`web/client/`, imported as `$client`) and its types as they are; never hand-write a request or redeclare a shape the API already defines.
+5. Group related state and behaviour in classes, with `#private` members for implementation details. State shared by components lives in a `.svelte.ts` class whose fields are runes (`$state`, `$derived`), never in module-level variables.
+6. Components (`.svelte`) only lay out and bind; computation goes in plain functions in a `.ts` module next to them, so it can be read and tested on its own.
+7. A folder under `web/src/` is a concept (a section of the app, the shell, `lib/`); a section never imports from another section, only from `lib/`.
+8. The page's own records go in `lib/models.ts` as `interface`s, and constants shared by modules in `lib/consts.ts`.
+9. Styles belong to their component (`<style>`, scoped by Svelte); only the theme's tokens and the classes every section shares go in `src/app.css`. Nothing animates forever.
