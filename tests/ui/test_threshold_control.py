@@ -12,70 +12,17 @@ within 30 s. The control works, and it was removed on a conclusion drawn
 from a single untested setting.
 
 Putting a plain slider back would mislead differently, so the card has to
-carry three facts, and these tests hold it to them:
+carry three facts:
 
   1. above ~75 it does nothing, and that is the design rather than a fault
   2. the number set will not match where charging stops
   3. the reported percentage keeps climbing after the current is zero
 """
 
-import os
 import unittest
-from tests import REPO_ROOT
 
-_ROOT = REPO_ROOT
-
-
-def ui():
-    with open(os.path.join(_ROOT, "web", "legacy", "index.html"),
-              encoding="utf-8") as fh:
-        return fh.read()
-
-
-def card():
-    s = ui()
-    i = s.index("Charge threshold")
-    return s[i:i + 2600]
-
-
-class ControlRestoredTest(unittest.TestCase):
-
-    def test_the_slider_is_back(self):
-        self.assertIn('id="thr"', ui())
-
-    def test_it_posts_the_setting(self):
-        self.assertIn("charge_threshold:+thr.value", ui())
-
-    def test_the_handler_is_wired(self):
-        self.assertIn("$('#thr')", ui())
-
-    def test_it_is_hidden_when_sysfs_does_not_expose_one(self):
-        """Some machines have no threshold file at all; a slider bound to
-        null would write garbage."""
-        self.assertIn("S.state.charge_threshold==null", card())
-
-
-class HonestLabellingTest(unittest.TestCase):
-    """A bare percentage slider would now be a different lie."""
-
-    def test_it_says_high_settings_do_nothing(self):
-        c = card()
-        self.assertIn("nothing", c)
-        self.assertIn("4.175", c, "the voltage ceiling is why")
-
-    def test_it_warns_the_number_will_not_match(self):
-        self.assertIn("not</em> match", card())
-
-    def test_it_explains_the_climb_after_termination(self):
-        """A user who sets 60, sees charging stop, and then watches the
-        percentage keep rising will otherwise conclude it failed."""
-        c = card()
-        self.assertIn("current reaches zero", c)
-
-    def test_it_records_the_measurement_rather_than_asserting(self):
-        c = card()
-        self.assertIn("3.93", c)
-        self.assertIn("60", c)
+# The card's three facts are held on its text by tests/ui/test_page_wording.py
+# (ChargeThresholdWording); what stays here is that it writes the engine's key.
 
 
 class WritePathTest(unittest.TestCase):

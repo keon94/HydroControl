@@ -42,7 +42,7 @@ REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
 # serves: none of it is a module, so the import checks never see it go missing.
 REQUIRED_INSTALL_FILES = (
     "install/systemd/hydroc-server.service",
-    "web/legacy/index.html", "web/dist/index.html", "web/dist/source.json", "desktop/hydrocontrol.desktop", "desktop/icons/hydrocontrol.svg",
+    "web/dist/index.html", "web/dist/source.json", "desktop/hydrocontrol.desktop", "desktop/icons/hydrocontrol.svg",
     "desktop/tray/hydrocontrol-tray.desktop",
     "desktop/plugins/dms/plugin.json", "desktop/plugins/matugen/hydrocontrol.css")
 

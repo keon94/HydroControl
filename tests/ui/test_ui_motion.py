@@ -8,13 +8,13 @@ it, 36%; with the window's `lite` flag dropping the per-second transitions
 too, 7%.
 """
 
-from tests import REPO_ROOT
 import os
 import re
 import unittest
 from unittest import mock
 
-_ROOT = REPO_ROOT
+from tests.ui.web_src import sources
+
 
 try:
     from desktop import desktop
@@ -23,61 +23,25 @@ except Exception:  # noqa: BLE001 -- GTK4/WebKit absent
     HAVE_GTK = False
 
 
-def _page():
-    with open(os.path.join(_ROOT, "web", "legacy", "index.html"), encoding="utf8") as fh:
-        return fh.read()
-
-
-def _new_page_sources():
-    """The new page's styles and components (web/src), as one text."""
-    out = []
-    for top, _dirs, names in os.walk(os.path.join(_ROOT, "web", "src")):
-        for name in sorted(names):
-            if name.endswith((".svelte", ".css", ".ts")):
-                with open(os.path.join(top, name), encoding="utf8") as fh:
-                    out.append(fh.read())
-    return "\n".join(out)
-
-
-class NewPageMotionTest(unittest.TestCase):
-    """The same rules for the Svelte page (web/src) that replaces this one."""
+class PageMotionTest(unittest.TestCase):
+    """Nothing on the page (web/src) moves for ever, and lite turns motion off."""
 
     def test_nothing_animates_forever(self):
-        src = _new_page_sources()
+        src = sources()
         self.assertNotIn("infinite", src)
         self.assertIsNone(re.search(r"animation-iteration-count", src))
 
     def test_lite_turns_off_animation_and_transitions(self):
-        css = _new_page_sources()
+        css = sources()
         rule = re.search(r"\.lite \*[^{]*\{([^}]*)\}", css)
         self.assertIsNotNone(rule)
         self.assertIn("animation: none", rule.group(1))
         self.assertIn("transition: none", rule.group(1))
 
     def test_the_page_reads_lite_from_the_fragment(self):
-        src = _new_page_sources()
+        src = sources()
         self.assertIn('fragment.has("lite")', src)
         self.assertIn('classList.add("lite")', src)
-
-
-class MotionTest(unittest.TestCase):
-
-    def test_nothing_animates_forever(self):
-        src = _page()
-        self.assertNotIn("infinite", src)
-        self.assertIsNone(re.search(r"animation-iteration-count", src))
-
-    def test_lite_turns_off_animation_and_transitions(self):
-        css = _page()
-        rule = re.search(r"\.lite \*[^{]*\{([^}]*)\}", css)
-        self.assertIsNotNone(rule)
-        self.assertIn("animation:none", rule.group(1))
-        self.assertIn("transition:none", rule.group(1))
-
-    def test_the_page_reads_lite_from_the_fragment(self):
-        src = _page()
-        self.assertIn("h.has('lite')", src)
-        self.assertIn("classList.add('lite')", src)
 
 
 @unittest.skipUnless(HAVE_GTK, "GTK4/WebKit not available")

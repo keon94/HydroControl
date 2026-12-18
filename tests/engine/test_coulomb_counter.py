@@ -16,7 +16,6 @@ are about: no ratio from one sample, no charge counted across a suspend, and
 a clean reset when the current changes direction.
 """
 
-from tests import REPO_ROOT
 import unittest
 
 from hydroc.core.hardware import Hardware
@@ -117,41 +116,6 @@ class SeamTest(unittest.TestCase):
         self.assertGreater(honest["coulomb_ratio"], 0.95)
         self.assertLess(after["coulomb_ratio"], honest["coulomb_ratio"])
         self.assertTrue(after["fabricating"])
-
-
-class UIWiringTest(unittest.TestCase):
-
-    @staticmethod
-    def ui():
-        import os
-        here = REPO_ROOT
-        with open(os.path.join(here, "web", "legacy", "index.html"),
-                  encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_the_card_shows_both_numbers(self):
-        u = self.ui()
-        self.assertIn('data-t="coulomb_measured_mah"', u)
-        self.assertIn('data-t="coulomb_claimed_mah"', u)
-
-    def test_the_ratio_is_coloured_against_the_measured_threshold(self):
-        u = self.ui()
-        self.assertIn("0.85", u)
-        self.assertIn("coulomb_ratio", u)
-
-    def test_the_banner_exists_and_is_hidden_by_default(self):
-        u = self.ui()
-        i = u.index('id="fabricating"')
-        self.assertIn("display:none", u[i:i + 120])
-
-    def test_the_banner_says_what_is_happening_in_plain_words(self):
-        u = self.ui()
-        self.assertIn("The battery is not charging.", u)
-
-    def test_the_charging_mode_blurb_no_longer_claims_nothing_limits(self):
-        """It said no mode was observed to limit charging. The threshold
-        does, at settings below the voltage ceiling."""
-        self.assertNotIn("no mode was observed to limit", self.ui())
 
 
 if __name__ == "__main__":

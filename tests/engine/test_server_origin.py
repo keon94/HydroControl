@@ -155,15 +155,16 @@ class OriginTest(unittest.TestCase):
 
 
 class StaticFileContainmentTest(unittest.TestCase):
-    """The page is served from web/, and nothing beside it: not a sibling
-    directory whose name starts the same (web_secret, which a startswith
-    check lets through), nor anything up a "..", spelt out or escaped."""
+    """The page is served from web/dist/, and nothing beside it: not the
+    sources next to it, not a sibling directory whose name starts the same
+    (web_secret, which a startswith check lets through), nor anything up a
+    "..", spelt out or escaped."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for rel, text in (("web/legacy/index.html", "<p>page</p>"),
-                          ("web/dist/index.html", "<p>next page</p>"),
+        for rel, text in (("web/dist/index.html", "<p>page</p>"),
+                          ("web/src/secret.ts", "secret"),
                           ("web_secret/x.html", "secret"), ("secret.txt", "secret")):
             path = os.path.join(tmp.name, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -184,14 +185,9 @@ class StaticFileContainmentTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"page", body)
 
-    def test_the_new_page_is_served_under_next(self):
-        status, body = self.get("/next/")
-        self.assertEqual(status, 200)
-        self.assertIn(b"next page", body)
-
     def test_nothing_outside_the_ui_dir_is(self):
-        for path in ("/../web_secret/x.html", "/../secret.txt", "/next/../../secret.txt",
-                     "/next/%2e%2e/legacy/../../secret.txt",
+        for path in ("/../web_secret/x.html", "/../secret.txt", "/../src/secret.ts",
+                     "/%2e%2e/src/secret.ts", "/src/../../secret.txt",
                      "/%2e%2e/web_secret/x.html", "/%2e%2e/secret.txt",
                      "/..%2fsecret.txt"):
             with self.subTest(path):

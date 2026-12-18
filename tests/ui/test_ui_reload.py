@@ -12,7 +12,6 @@ import tempfile
 import unittest
 
 from hydroc.server.daemon import UiBuild
-from tests.ui.test_native_ui import ui
 
 
 class UiBuildTest(unittest.TestCase):
@@ -22,8 +21,8 @@ class UiBuildTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.build = UiBuild(self.dir.name)
 
-    def write(self, text, mtime, page="legacy"):
-        path = os.path.join(self.dir.name, page, "index.html")
+    def write(self, text, mtime):
+        path = os.path.join(self.dir.name, "dist", "index.html")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
             fh.write(text)
@@ -36,38 +35,14 @@ class UiBuildTest(unittest.TestCase):
         self.write("<p>two</p>", 2_000_000_000)
         self.assertNotEqual(self.build.get(), one)
 
-    def test_and_the_new_pages_build(self):
-        self.write("<p>one</p>", 1_000_000_000)
+    def test_a_new_build_names_new_assets(self):
+        self.write('<script src="./assets/index-a.js">', 1_000_000_000)
         one = self.build.get()
-        self.write('<script src="./assets/index-a.js">', 1_000_000_000, page="dist")
-        two = self.build.get()
-        self.assertNotEqual(two, one)
-        self.write('<script src="./assets/index-b.js">', 2_000_000_000, page="dist")
-        self.assertNotEqual(self.build.get(), two)
+        self.write('<script src="./assets/index-b.js">', 2_000_000_000)
+        self.assertNotEqual(self.build.get(), one)
 
     def test_no_page_no_build(self):
         self.assertIsNone(self.build.get())
-
-
-class PageTest(unittest.TestCase):
-
-    def setUp(self):
-        self.src = ui()
-
-    def test_the_page_compares_the_build_it_was_loaded_with(self):
-        i = self.src.index("async function refreshState")
-        body = self.src[i:i + 900]
-        self.assertIn("d.ui!==S.ui", body)
-        self.assertIn("location.reload()", body)
-
-    def test_it_doesnt_reload_over_an_edit(self):
-        self.assertIn("S.uiStale&&!unsaved()", self.src)
-        i = self.src.index("function unsaved")
-        for draft in ("S.fanDraft", "S.naming", "S.presetDraft"):
-            self.assertIn(draft, self.src[i:i + 200])
-
-    def test_a_banner_offers_it_meanwhile(self):
-        self.assertIn('id="uireload"', self.src)
 
 
 if __name__ == "__main__":

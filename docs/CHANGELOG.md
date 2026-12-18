@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### The page is Svelte: `/` serves it, and the old one is gone
+
+- Every section is on the Svelte page (`web/src`), and the daemon serves
+  its build, `web/dist/`, at `/`, which the window and the tray open.
+  `/next/` is gone, and so is `web/legacy/index.html`, the old one-file
+  page.
+- New since the Battery section: Lighting, Settings with the statistics
+  strip and the log pane, the firmware gate, Fans, the Cooling dock and
+  Performance. The three that make profiles share one editing kit
+  (`web/src/lib/edit/`): the curve chart, the bar at the foot, the
+  right-click menu and the name prompt.
+- A window that's mid-edit no longer reloads under you when a new build
+  is installed: a banner offers the reload, and it happens on its own
+  once nothing is unsaved.
+- What the page's computations do is tested by vitest beside them; the
+  old page's Python string checks go, and what a card must say (the
+  charge threshold's three facts, the coulomb banner) is checked on the
+  new sources by `tests/ui/test_page_wording.py`.
+- Lighting names what drives each light rather than a chip, shows colour
+  swatches only for effects that take a colour, and reads the chin bar's
+  speed back the right way round. The dock's limits all come from its
+  status rather than the page.
+
 ### The Battery section moves to Svelte
 
 - The new page (`/next/`) has the Battery section: Power Saver, the

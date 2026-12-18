@@ -7,8 +7,6 @@ Reacting also needs the EC to forward key presses (the rgb_reactive
 capability), which no machine's class offers yet: nothing here touches the EC.
 """
 
-from tests import REPO_ROOT
-import os
 import unittest
 from unittest import mock
 
@@ -155,47 +153,6 @@ class ColourCorrectionTest(unittest.TestCase):
         import inspect
         src = inspect.getsource(rgb.chinbar)
         self.assertNotIn("correct_rgb", src)
-
-
-class UIWiringTest(unittest.TestCase):
-    """The flag has to leave the browser, not just exist in the server.
-
-    `correct` was added to apply_per_key and to the /api/rgb/perkey route,
-    and the UI never sent the key. `payload.get("correct", False)` then made
-    every request uncorrected, so the feature read as "tried and rejected"
-    when it had never run once. Both ends, or neither.
-    """
-
-    @staticmethod
-    def _ui():
-        here = REPO_ROOT
-        with open(os.path.join(here, "web", "legacy", "index.html"),
-                  encoding="utf-8") as fh:
-            return fh.read()
-
-    def test_the_perkey_request_carries_the_flag(self):
-        ui = self._ui()
-        i = ui.index("/api/rgb/perkey")
-        body = ui[i:i + 400]
-        self.assertIn("correct:S.kbCorrect", body,
-                      "the per-key POST does not send the correction flag")
-
-    def test_the_toggle_exists_and_has_a_handler(self):
-        ui = self._ui()
-        self.assertIn('id="kbcorrect"', ui)
-        self.assertIn("S.kbCorrect=!S.kbCorrect", ui)
-
-    def test_it_defaults_on(self):
-        """Measured on the hardware: striped 7D FF B9 against FF FF FF in one
-        request, and the corrected rows read visibly less pink."""
-        self.assertIn("kbCorrect:true", self._ui())
-
-    def test_the_toggle_says_what_it_does_not_cover(self):
-        """Two entries. A user who corrects white and then picks #F0F0F0 gets
-        pink back, and the label is the only place that is visible."""
-        ui = self._ui()
-        i = ui.index('id="kbcorrect"')
-        self.assertIn("white and orange only", ui[i:i + 600])
 
 
 if __name__ == "__main__":

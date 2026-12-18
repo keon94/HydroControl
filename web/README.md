@@ -1,22 +1,19 @@
 # web/ — the page
 
-The app's interface: a Svelte 5 + TypeScript page the daemon serves. It is
-moving over from the old single-file page one section at a time:
+The app's interface: a Svelte 5 + TypeScript page the daemon serves at `/`,
+which is what the window opens.
 
-| Path | What it is | Served at |
-|---|---|---|
-| `legacy/index.html` | the old page, plain JavaScript in one file | `/` (the window opens this) |
-| `src/`, `index.html` | the new page's source | — |
-| `dist/` | the new page, built from `src/` (committed) | `/next/` |
-| `client/` | the TypeScript API client, generated from the daemon's routes | — |
-
-When every section has moved, `/` serves `dist/` and `legacy/` is deleted.
+| Path | What it is |
+|---|---|
+| `src/`, `index.html` | the page's source |
+| `dist/` | the page, built from `src/` (committed) |
+| `client/` | the TypeScript API client, generated from the daemon's routes |
 
 ## How it fits together
 
 There is still one server. `vite build` turns `src/` into plain files in
 `dist/` (an `index.html`, one `.js`, one `.css`), and the daemon serves them
-the way it always served the old page (`hydroc/server/app.py`). Node and
+as static files at `/` (`hydroc/server/app.py`). Node and
 npm are needed to *build* the page, never to run it.
 
 ```

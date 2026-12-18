@@ -16,8 +16,7 @@ import { sourceStamp } from "./build/source-stamp.ts";
 const DAEMON = "http://127.0.0.1:8781";
 
 export default defineConfig({
-  // Relative asset paths: the same build works wherever it is mounted
-  // (/next/ while the old page is still at /).
+  // Relative asset paths: the same build works wherever it is mounted.
   base: "./",
   plugins: [svelte(), sourceStamp()],
   resolve: {
