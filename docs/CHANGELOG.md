@@ -146,7 +146,7 @@
   pump; the power source, the battery's rate in or out, its charge (as
   `63 % (62.42 Wh/99.07 Wh)`, mAh at the pack's design voltage), and the
   time to empty while it drains or to full while it charges. Full is
-  where the charge mode stops (Balanced at 80 %, per the maker), as the
+  where charging stops (the charge threshold, where there is one), as the
   current flowing now would take it. The cooler's figures are what the
   service last set it to, as it reports nothing back. Each section is a
   box, in a colour of its own if picked. The pane, its place, its figures
@@ -384,15 +384,21 @@ they're missing.
   redraws whenever the fans' state moves, which wiped them within a
   fraction of a second.
 
-### The charging modes say where they stop
+### No charging modes on the HYDROC-16 G2
 
-- The Battery page's charging modes read **Stationary · 60 %**,
-  **Balanced · 80 %** and **Long Haul · 100 %** on the HYDROC-16 G2.
-- These are the maker's figures, from `charge_limits` in the machine's
-  config. The firmware doesn't report them: probed 2026-12-17, the mode
-  register follows each mode, and the threshold register read 0 in all three.
-- `/api/status` lists `charge_modes`, each with its `limit_pct` (null where
-  config gives none).
+- The G2's charging modes (Long haul, Balanced, Stationary) don't stop
+  charging short of full, so they're no longer offered there. Measured
+  2026-12-17: Balanced charged from 69 % to 100 % twice, and Stationary
+  charged on past 60 % at an unchanged 2.0 A. The firmware keeps the
+  setting (the mode register follows it) but doesn't act on it.
+- The Battery page says so in place of the mode buttons; the overview and
+  the DMS widget leave them out. A mode saved earlier is neither written
+  nor reported as drift.
+- A machine's config can now list `withheld` capabilities: ones the driver
+  or the kernel offers that its firmware ignores, each with why.
+  `/api/status` reports them as unavailable, with that reason.
+- Where a machine's config gives `charge_limits`, `/api/status` lists each
+  of its `charge_modes` with its `limit_pct` (null where config gives none).
 
 ### The cooling dock can be disconnected
 

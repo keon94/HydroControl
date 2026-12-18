@@ -283,6 +283,16 @@ class UIExposesNativeModesTest(unittest.TestCase):
         binds = binds[:binds.index("\n}\n")]
         self.assertLess(binds.index("if(dockShown().builtin)return;"), binds.index("bindCurve("))
 
+    def test_charging_modes_only_where_the_machine_offers_them(self):
+        # A machine may withhold them (the G2's all charge to full): then
+        # the page says why instead of showing buttons that do nothing.
+        card = self.src[self.src.index("function chargeModeCard(){"):][:400]
+        self.assertIn("if(!hasCap('charge_modes'))return", card)
+        self.assertIn(".unavailable||{}).charge_modes", card)
+        self.assertIn("${chargeModeCard()}", self.src)
+        self.assertIn("${hasCap('charge_modes')?`<div class=\"row\"><span class=\"lbl\">Charging",
+                      self.src)
+
     def test_built_in_profiles_look_apart_from_the_users(self):
         """In both pickers, a built-in is marked .builtin: blue with a
         dashed edge (not colour alone), and a tooltip says it's read-only."""

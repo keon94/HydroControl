@@ -582,6 +582,18 @@ $defs:
           type: integer
           minimum: 1
           maximum: 100
+      withheld:
+        description: >
+          Capabilities the driver or the kernel offers on this variant that
+          its firmware ignores, as measured, each with why, for people. The
+          machine doesn't offer them, so nothing shows a control that does
+          nothing.
+        type: object
+        propertyNames: { $ref: "#/$defs/name" }
+        additionalProperties:
+          description: Why, for people.
+          type: string
+          minLength: 1
 
   bios:
     description: >

@@ -1413,7 +1413,7 @@ function vOverview(){
     <div class="card"><div class="kick">Mode summary</div>
       <div class="row"><span class="lbl">CPU limits</span><span class="kv">${num(S.state.cpu_pl1)} / ${num(S.state.cpu_pl2)} / ${num(S.state.cpu_pl4)} W</span></div>
       <div class="row"><span class="lbl">Custom profile</span><span class="kv">${S.state.custom_profile?'armed':'off'}</span></div>
-      <div class="row"><span class="lbl">Charging</span><span class="kv">${esc(chargeName(S.state.charge_profile))}</span></div>
+      ${hasCap('charge_modes')?`<div class="row"><span class="lbl">Charging</span><span class="kv">${esc(chargeName(S.state.charge_profile))}</span></div>`:''}
       <div class="row"><span class="lbl">AC connected</span><span class="kv" data-t="ac_online">—</span></div>
     </div>
   </div>`;
@@ -2900,12 +2900,15 @@ function bindBattLight(){
     render();};
 }
 
-function vBatt(){
+// The charging modes, where the machine offers them; else why not, from
+// /api/status, so no switch that does nothing is shown.
+function chargeModeCard(){
+  if(!hasCap('charge_modes'))return `<div class="card">
+    <div class="row"><div class="kick">Charging mode</div><span class="kv">not available</span></div>
+    <div class="lbl">${esc(((S.status.machine||{}).unavailable||{}).charge_modes||
+      'This machine has no charging modes.')}</div></div>`;
   const cp=S.state.charge_profile;
-  return `<div class="drift" id="fabricating" style="display:none"></div>
-  ${saverCard()}
-  ${battLightCard()}
-  <div class="card"><div class="kick">Charging mode</div>
+  return `<div class="card"><div class="kick">Charging mode</div>
     <div class="seg" id="charge">${CHARGE.map(c=>
       `<button data-v="${c.id}" aria-pressed="${cp===c.id}">${c.name}${
         chargeLimit(c.id)!=null?` · ${chargeLimit(c.id)} %`:''}</button>`).join('')}</div>
@@ -2914,7 +2917,14 @@ function vBatt(){
       the maker's figure for this machine. The firmware doesn't report it, so it's not measured.</div>`:''}
     <div class="lbl">Each mode asks the EC for a per-cell voltage cut. Measurements so far
       were taken on Stationary.</div>
-  </div>
+  </div>`;
+}
+
+function vBatt(){
+  return `<div class="drift" id="fabricating" style="display:none"></div>
+  ${saverCard()}
+  ${battLightCard()}
+  ${chargeModeCard()}
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">Charge threshold</div>
       <span class="kv">${S.state.charge_threshold==null

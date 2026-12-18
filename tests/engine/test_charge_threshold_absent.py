@@ -64,8 +64,14 @@ class ThresholdAbsentTest(unittest.TestCase):
         self.assertNotIn("charge_threshold", self.drift({"charge_threshold": 80}))
 
     def test_absent_attribute_hides_nothing_else(self):
-        d = self.drift({"charge_threshold": 80, "charge_profile": "stationary"})
-        self.assertEqual(list(d), ["charge_profile"])
+        d = self.drift({"charge_threshold": 80, "fn_lock": True})
+        self.assertEqual(list(d), ["fn_lock"])
+
+    def test_a_withheld_charge_mode_is_not_drift(self):
+        # The G2 withholds its charge modes (every one charges to full), so a
+        # saved one is neither written nor reported.
+        self.assertEqual(self.drift({"charge_profile": "stationary"}), {})
+        self.assertEqual(self.apply({"charge_profile": "stationary"}), [])
 
     def test_present_attribute_still_drifts(self):
         self.threshold(100)

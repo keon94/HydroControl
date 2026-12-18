@@ -16,7 +16,7 @@ from tests.machines.test_loader import R1, Fixture, family, refused, variant
 ACME = f"acme/rocket/{R1}"
 from vendors import loader, protocols
 from vendors.compat import override
-from vendors.models import Gpu, Mode, Silicon, Toggle, VariantData
+from vendors.models import ChargeMode, Gpu, Mode, Silicon, Toggle, VariantData
 from vendors.chassis.uniwill import ec as uw
 from vendors.protocols import MachineProtocol
 
@@ -82,8 +82,19 @@ class _Driver(protocols.DriverAdapter):
         return [Mode("driver", "Driver")]
 
 
-def _machine(cls, driver):
-    return cls(VariantData("a/b/c", "Probe", {}, {}, driver=driver))
+class _ChargingDriver(_Driver):
+    """A driver with charging modes, which report no limit of their own."""
+
+    def __init__(self):
+        super().__init__(offers=("toggles", "charge_modes"))
+
+    @override
+    def charge_modes(self):
+        return [ChargeMode("balanced", "Balanced"), ChargeMode("long_haul", "Long haul")]
+
+
+def _machine(cls, driver, data=None):
+    return cls(VariantData("a/b/c", "Probe", {}, data or {}, driver=driver))
 
 
 class Fallback(unittest.TestCase):
@@ -133,6 +144,21 @@ class Fallback(unittest.TestCase):
         self.assertFalse(m.supports("toggles"))
         d._bound = True
         self.assertTrue(m.supports("toggles"))
+
+    def test_withheld_where_the_firmware_ignores_it(self):
+        m = _machine(_cls(), _ChargingDriver(),
+                     {"withheld": {"charge_modes": "Every mode charges to full."}})
+        self.assertIsNone(m.source("charge_modes"))
+        self.assertEqual(m.unavailable("charge_modes"), "Every mode charges to full.")
+        with self.assertRaises(protocols.Unsupported) as cm:
+            m.charge_modes()
+        self.assertIn("Every mode charges to full.", str(cm.exception))
+        self.assertEqual(m.source("toggles"), "driver")    # only what's listed
+
+    def test_charge_limits_from_config(self):
+        m = _machine(_cls(), _ChargingDriver(), {"charge_limits": {"balanced": 80}})
+        self.assertEqual({c.id: c.limit_pct for c in m.charge_modes()},
+                         {"balanced": 80, "long_haul": None})
 
     def test_class_checks_are_unchanged_by_the_fallback(self):
         self.assertEqual(protocols.check_class(_cls()), [])

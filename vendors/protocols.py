@@ -434,7 +434,10 @@ class MachineProtocol(_Capabilities):
     def source(self, capability: str) -> str | None:
         """Where `capability` comes from: "config" (this class), "driver"
         (the kernel driver, for what the class leaves out), "kernel" (Linux
-        itself, for what neither has), or None."""
+        itself, for what neither has), or None: also where config/ withholds
+        it."""
+        if capability in self._withheld():
+            return None
         if capability in self.CAPABILITIES:
             return "config"
         if capability not in CAPABILITY_METHODS:
@@ -446,6 +449,11 @@ class MachineProtocol(_Capabilities):
             return "kernel"
         return None
 
+    def _withheld(self) -> Mapping[str, str]:
+        """What config/ says the firmware ignores here, though the driver or
+        the kernel offers it: by capability, with why."""
+        return self.data.data.get("withheld") or {}
+
     def _kernel(self, capability: str) -> KernelAdapter | None:
         """The kernel adapter that offers `capability` now, if one does."""
         return next((k for k in self.data.kernel if k.offers(capability)), None)
@@ -454,6 +462,8 @@ class MachineProtocol(_Capabilities):
         """Why `capability` is unsupported, for people; None if it isn't."""
         if self.supports(capability):
             return None
+        if capability in self._withheld():
+            return self._withheld()[capability]
         k = next((k for k in self.data.kernel if capability in k.CAPABILITIES), None)
         if k is not None:
             return k.why_not(capability)

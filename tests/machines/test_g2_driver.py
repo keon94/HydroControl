@@ -33,14 +33,22 @@ class Provenance(G2DriverTest):
                           ("modes", "gpu_mode", "toggles", "charge_modes",
                            "charge_limit", "sensors")},
                          {"modes": "config", "gpu_mode": "config", "toggles": "driver",
-                          "charge_modes": "driver", "charge_limit": None,
+                          "charge_modes": None, "charge_limit": None,
                           "sensors": "driver"})
         self.assertIn("doesn't offer charge_limit", g.unavailable("charge_limit"))
+
+    def test_the_charge_modes_are_withheld(self):
+        # The driver offers them, but every mode charges to full (measured).
+        g = self.g2(driver=True)
+        self.assertTrue(g.data.driver.offers("charge_modes"))
+        self.assertIn("charges to full", g.unavailable("charge_modes"))
+        with self.assertRaises(Unsupported):
+            g.set_charge_mode("balanced")
 
     def test_unbound(self):
         g = self.g2()
         self.assertTrue(g.supports("modes"))
-        for cap in ("toggles", "charge_modes", "sensors"):
+        for cap in ("toggles", "sensors"):
             self.assertIsNone(g.source(cap))
             self.assertIn("uniwill-laptop driver, which isn't bound", g.unavailable(cap))
         with self.assertRaises(Unsupported):
@@ -106,32 +114,28 @@ class Toggles(G2DriverTest):
 
 
 class ChargeModes(G2DriverTest):
+    """The driver's charge modes, asked directly: the G2 withholds them."""
 
     def test_control_center_names(self):
-        g = self.g2(driver=True)
-        self.assertEqual([m.id for m in g.charge_modes()],
+        d = self.g2(driver=True).data.driver
+        self.assertEqual([m.id for m in d.charge_modes()],
                          ["stationary", "long_haul", "balanced"])
-        self.assertEqual(g.current_charge_mode(), "long_haul")
-
-    def test_each_mode_has_the_charge_it_stops_at(self):
-        g = self.g2(driver=True)
-        self.assertEqual({m.id: m.limit_pct for m in g.charge_modes()},
-                         {"stationary": 60, "balanced": 80, "long_haul": 100})
+        self.assertEqual(d.current_charge_mode(), "long_haul")
 
     def test_unbound_charge_modes_are_still_unsupported(self):
         with self.assertRaises(Unsupported):
             self.g2().charge_modes()
 
     def test_set(self):
-        g = self.g2(driver=True)
-        g.set_charge_mode("balanced")
+        d = self.g2(driver=True).data.driver
+        d.set_charge_mode("balanced")
         self.assertEqual(self.read("BAT0/charge_types"), "Trickle Standard [Long_Life]")
-        self.assertEqual(g.current_charge_mode(), "balanced")
+        self.assertEqual(d.current_charge_mode(), "balanced")
 
     def test_an_unknown_mode_writes_nothing(self):
-        g = self.g2(driver=True)
+        d = self.g2(driver=True).data.driver
         with self.assertRaises(MachineError):
-            g.set_charge_mode("turbo")
+            d.set_charge_mode("turbo")
         self.assertEqual(self.read("BAT0/charge_types"), "Trickle [Standard] Long_Life")
 
 

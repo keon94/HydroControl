@@ -695,6 +695,12 @@ When the chassis declares a driver and it isn't bound, the capabilities it
 could provide report `machine.unavailable(capability)`, "needs the
 uniwill-laptop driver, which isn't bound", rather than vanishing.
 
+A variant's EC section can list `withheld` capabilities: ones the driver or
+the kernel offers that the firmware ignores, as measured, each with why.
+`source()` is None for them and `unavailable()` gives that reason, so no
+control is shown that does nothing. The HYDROC-16 G2 withholds
+`charge_modes`: every mode charges to full.
+
 **The flags are a kernel's vocabulary.** Upstream renamed and added
 `UNIWILL_FEATURE_*` flags across releases: 7.0 and 7.1 lack the sensor,
 fan and battery flags, and 7.2 lacks `AC_AUTO_BOOT`. The chassis file's

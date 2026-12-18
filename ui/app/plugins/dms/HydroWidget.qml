@@ -670,6 +670,9 @@ PluginComponent {
                     note: root.online ? `${root.num(root.tel.capacity_pct)}% · ${root.tel.status || ""}` : ""
 
                     DC.DButtonGroup {
+                        // Only where the machine has charging modes: the
+                        // state carries charge_profile only then.
+                        visible: typeof root.hw.charge_profile === "string"
                         width: parent.width
                         fillWidth: true
                         checkEnabled: false
