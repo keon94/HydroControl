@@ -110,7 +110,7 @@ class PrivilegedRootTest(unittest.TestCase):
             with mock.patch.object(desktop, "INSTALL_ROOT", d), \
                  mock.patch.object(desktop, "privileged_root",
                                    return_value=(None, "Refusing: test")), \
-                 mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"):
+                 mock.patch.object(desktop, "system_tool", return_value="/usr/bin/pkexec"):
                 command = desktop.repair_command()
         self.assertEqual(command.argv, ())
         self.assertIn("Refusing", command.refused)
@@ -135,11 +135,10 @@ class PrivilegedRootTest(unittest.TestCase):
     def test_repair_is_make_repair_in_the_trusted_tree(self):
         with mock.patch.object(desktop, "privileged_root",
                                return_value=("/opt/hydrocontrol", "")), \
-             mock.patch.object(desktop.shutil, "which",
-                               side_effect=lambda c: f"/usr/bin/{c}"):
+             mock.patch.object(desktop, "system_tool", side_effect=lambda c: f"/usr/bin/{c}"):
             command = desktop.repair_command()
         self.assertEqual(command.argv,
-                         ("pkexec", "/usr/bin/make", "-C", "/opt/hydrocontrol", "repair"))
+                         ("/usr/bin/pkexec", "/usr/bin/make", "-C", "/opt/hydrocontrol", "repair"))
 
     def test_a_refused_command_never_runs(self):
         told = []
@@ -149,17 +148,41 @@ class PrivilegedRootTest(unittest.TestCase):
         self.assertEqual(told, [desktop.Outcome(ok=False, error="Refusing: test")])
 
     def test_the_daemon_starts_through_systemd_when_its_unit_is_there(self):
-        with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"), \
+        with mock.patch.object(desktop, "system_tool", side_effect=lambda c: f"/usr/bin/{c}"), \
              mock.patch.object(desktop, "privileged_root") as root:
             command = desktop.start_command(installed=True)
-        self.assertEqual(command.argv, ("pkexec", "systemctl", "start", "hydroc-server.service"))
+        self.assertEqual(command.argv,
+                         ("/usr/bin/pkexec", "/usr/bin/systemctl", "start", "hydroc-server.service"))
         root.assert_not_called()
 
     def test_without_a_unit_only_the_trusted_tree_is_started(self):
-        with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"), \
+        with mock.patch.object(desktop, "system_tool", return_value="/usr/bin/pkexec"), \
              mock.patch.object(desktop, "privileged_root", return_value=(None, "Refusing: test")):
             command = desktop.start_command(installed=False)
         self.assertEqual(command.refused, "Refusing: test")
+
+    def test_without_a_unit_the_system_python_runs_isolated_from_the_cwd(self):
+        """Not the window's own interpreter, which may be a virtualenv the
+        user can edit, and -P so the working directory isn't imported from."""
+        with mock.patch.object(desktop, "system_tool", side_effect=lambda c: f"/usr/bin/{c}"), \
+             mock.patch.object(desktop, "privileged_root", return_value=("/opt/hydrocontrol", "")):
+            command = desktop.start_command(installed=False)
+        self.assertEqual(command.argv, ("/usr/bin/pkexec", "/usr/bin/env", "PYTHONPATH=/opt/hydrocontrol",
+                                        "/usr/bin/python3", "-P", "-m", "hydroc.server"))
+
+    def test_tools_are_looked_up_in_the_system_dirs_only(self):
+        with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/make") as which, \
+             mock.patch.object(desktop.trust, "root_only", return_value=True):
+            self.assertEqual(desktop.system_tool("make"), "/usr/bin/make")
+        which.assert_called_once_with("make", path=desktop.SYSTEM_PATH)
+        self.assertNotIn(os.path.expanduser("~"), desktop.SYSTEM_PATH)
+
+    def test_a_tool_someone_else_can_change_is_refused(self):
+        with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/make"), \
+             mock.patch.object(desktop.trust, "root_only", return_value=False):
+            self.assertIsNone(desktop.system_tool("make"))
+        with mock.patch.object(desktop, "system_tool", side_effect=lambda c: None if c == "make" else f"/usr/bin/{c}"):
+            self.assertIn("make is not installed", desktop.repair_command().refused)
 
 
 if __name__ == "__main__":

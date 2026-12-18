@@ -10,6 +10,12 @@
   second-long health check behind the "not running" page.
 - The daemon's service is asked of systemd over D-Bus, so it is found
   wherever the distribution keeps its units.
+- What the window asks pkexec to run as root is root's alone: pkexec, make,
+  systemctl and python3 are taken from the system's directories and refused
+  if anyone else can change them. Before, `make` came from your PATH and the
+  daemon's fallback start used the window's own interpreter, which may be a
+  virtualenv you can edit; it now runs the system python3 with `-P`, as the
+  unit does.
 - `desktop/window.py` is a package, `desktop/window/`, one concept a module.
   33 of its tests had been skipped since the split, importing a module that
   had moved; they run again.
