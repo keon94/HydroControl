@@ -104,14 +104,6 @@ class Icc(unittest.TestCase):
         self.assertIn("no panel here", alone.output)
 
 
-class Display(unittest.TestCase):
-
-    def test_a_word_that_is_no_setting_is_refused(self):
-        got = run("display", "sepia")
-        self.assertEqual(got.exit_code, 1)
-        self.assertIn("'sepia' is not a mode", got.output)
-
-
 class ProfileFile(unittest.TestCase):
     """export and import, against a JSON file standing in for the store."""
 

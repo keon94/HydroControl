@@ -414,38 +414,6 @@ GNOME or KDE, import the file in the colour settings.
 
 ---
 
-## Display colour modes
-
-The Windows app's Standard / Gaming / Video / Read / Custom, each with its own
-brightness, colour temperature and R/G/B. Pick one on the **System** page, or:
-
-```bash
-python3 -m hydroc.cli display read
-python3 -m hydroc.cli display custom temperature=5000 blue=110
-python3 -m hydroc.cli display custom reset
-```
-
-**Hyprland only.** Windows writes these into the display's gamma ramp — which
-is exactly where Hyprland loads the factory calibration above, so copying it
-would throw the calibration away. These use Hyprland's colour matrix instead,
-applied on top. A matrix scales channels, so Windows' contrast slider and
-Video's lifted blacks are not offered; 6500 K, the panel's calibrated white
-point, is neutral.
-
-Hyprland resets the matrix when the program holding it exits, so a small
-service runs in your session. `make install` installs it as a user unit; start
-it from your Hyprland autostart:
-
-```lua
-hl.exec_cmd("sh -c 'systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR && systemctl --user start hydroc-display'")
-```
-
-The desktop app also starts it when it opens. Only one program can hold the
-colour matrix — if **hyprsunset** is running, the card says so; stop one.
-Settings are saved per user, in `~/.local/state/hydroc/user.db`.
-
----
-
 ## Safety
 
 **EC settings are volatile.** Everything this writes lives in EC RAM and clears

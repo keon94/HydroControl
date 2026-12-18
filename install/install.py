@@ -682,7 +682,6 @@ def install_desktop(plat: Platform) -> None:
         hint = plat.missing_hint(["gtk4", "webkit", "gobject"], os.uname().release)
         warn(f"  install them with:  {hint[0]}")
     install_tray(plat)
-    install_display_unit()
 
 
 def install_tray(plat: Platform) -> None:
@@ -698,28 +697,6 @@ def install_tray(plat: Platform) -> None:
     write_launcher("hydrocontrol-tray", module="ui.tray", what="the tray icon")
     copy_file(("ui", "tray", "hydrocontrol-tray.desktop"), TRAY_AUTOSTART)
     ok("hydrocontrol-tray: in the panel from the next login, or run hydrocontrol-tray now")
-
-
-DISPLAY_UNIT = "/etc/systemd/user/hydroc-display.service"
-
-
-def install_display_unit() -> None:
-    """Display colour modes drive Hyprland's colour matrix: a USER unit,
-    because it is a Wayland client in the session, started by the
-    compositor's autostart. Without Hyprland it would only exit, so it
-    isn't installed, and one an earlier install left is removed."""
-    if not (have("Hyprland") or have("hyprland")):
-        if os.path.exists(DISPLAY_UNIT):
-            os.remove(DISPLAY_UNIT)
-            ok("hydroc-display removed -- display colour modes need Hyprland, "
-               "which isn't installed")
-        return
-    os.makedirs(os.path.dirname(DISPLAY_UNIT), exist_ok=True)
-    with open(DISPLAY_UNIT, "w") as fh:
-        fh.write(render_unit("hydroc-display"))
-    ok("hydroc-display user unit installed (display colour modes, Hyprland)")
-    warn("  start it from your Hyprland autostart:  systemctl --user start hydroc-display")
-    warn("  already running? pick up the new unit:   systemctl --user daemon-reload")
 
 
 # ── 4c. shell plugins ────────────────────────────────────────────────────────

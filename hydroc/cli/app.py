@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import typer
 
-from hydroc.cli import display, doctor, hardware, icc, locks, profile
+from hydroc.cli import doctor, hardware, icc, locks, profile
 
 COMMANDS = {
     "status": hardware.status,
@@ -19,7 +19,6 @@ COMMANDS = {
     "write-default-profile": hardware.write_default_profile,
     "doctor": doctor.doctor,
     "locks": locks.locks,
-    "display": display.display,
 }
 GROUPS = {"icc": icc.app, "profile": profile.app}
 

@@ -513,7 +513,7 @@ class DeployedCopyTest(unittest.TestCase):
         run.assert_not_called()
 
     def test_the_units_point_at_the_tree_they_are_rendered_for(self):
-        for name in ("hydroc-server", "hydroc-display"):
+        for name in ("hydroc-server",):
             unit = install.render_unit(name, install.DIR)
             for key in ("WorkingDirectory", "Environment=PYTHONPATH"):
                 self.assertRegex(unit, rf"(?m)^{key}={re.escape(install.DIR)}$", name)
@@ -539,7 +539,7 @@ class DeployedCopyTest(unittest.TestCase):
                                            module="ui.tray", what="the tray icon")
         self.assertIn(f"exec {install.SYSTEM_PYTHON} -m ui.tray", launcher)
         self.assertNotRegex(launcher, r"(?m)^exec python3 ")
-        for name in ("hydroc-server", "hydroc-display"):
+        for name in ("hydroc-server",):
             with open(os.path.join(_ROOT, "install", "systemd", f"{name}.service")) as fh:
                 self.assertIn(f"ExecStart={install.SYSTEM_PYTHON} -m ", fh.read(), name)
 
@@ -652,34 +652,3 @@ class RunningDaemonTest(unittest.TestCase):
         variants = loader.load().variants
         self.assertTrue(install.has_dock(variants[G2_KEY]))
         self.assertFalse(install.has_dock(None))
-
-
-class DisplayUnitTest(unittest.TestCase):
-    """hydroc-display drives Hyprland's colour matrix; anywhere else it
-    would only exit, and the installer said to start it from Hyprland's
-    autostart on a KDE machine."""
-
-    def install(self, *, hyprland, existing=False):
-        with tempfile.TemporaryDirectory() as d:
-            unit = os.path.join(d, "user", "hydroc-display.service")
-            if existing:
-                os.makedirs(os.path.dirname(unit))
-                open(unit, "w").close()
-            with mock.patch.object(install, "DISPLAY_UNIT", unit), \
-                 mock.patch.object(install, "have", return_value=hyprland), \
-                 mock.patch.object(install, "warn") as warn, \
-                 mock.patch("builtins.print"):
-                install.install_display_unit()
-            return os.path.exists(unit), " ".join(c.args[0] for c in warn.call_args_list)
-
-    def test_with_hyprland_it_is_installed(self):
-        there, said = self.install(hyprland=True)
-        self.assertTrue(there)
-        self.assertIn("Hyprland autostart", said)
-
-    def test_without_it_nothing_is_installed_or_said(self):
-        self.assertEqual(self.install(hyprland=False), (False, ""))
-
-    def test_without_it_an_earlier_one_is_removed(self):
-        there, _ = self.install(hyprland=False, existing=True)
-        self.assertFalse(there)

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### No display colour modes
+
+- The display colour modes (Standard, Gaming, Video, Read, Custom) are
+  gone: the System page's card, `hydroc display`, `/api/display`, and the
+  `hydroc-display` user service that held Hyprland's colour matrix for
+  them. They worked only under Hyprland. The panel's factory colour
+  profile (`hydroc icc`) stays.
+- An earlier install's `/etc/systemd/user/hydroc-display.service` isn't
+  removed: `sudo rm` it if it's there.
+
 ### Settings kept in SQLite, not loose JSON files
 
 - What the service keeps is in one SQLite file, `/var/lib/hydroc/hydroc.db`:
@@ -9,8 +19,7 @@
   `/etc/hydroc/lpp.json`), the firmware the owner accepted and the last
   capture taken at boot (were beside it in `/var/lib/hydroc`). What each
   user keeps is in `~/.local/state/hydroc/user.db` (`$XDG_STATE_HOME`):
-  the tray's figures and the display's colour modes (were in
-  `~/.config/hydroc`). The page's layout stays in the browser.
+  the tray's figures (were in `~/.config/hydroc`). The page's layout stays in the browser.
 - The old files aren't read: the service starts from the defaults. Take
   your profile in once with
   `sudo hydroc profile import /etc/hydroc/profile.json`, then
@@ -60,8 +69,8 @@
 
 - `python3 -m hydroc.cli` is now a package, `hydroc/cli/`, built on
   [Typer](https://typer.tiangolo.com/): a module per concept (the
-  hardware's state and apply, the doctor, the lock keys, the display's
-  colour modes, the panel's colour profile). The commands, their options,
+  hardware's state and apply, the doctor, the lock keys, the panel's
+  colour profile). The commands, their options,
   messages and exit statuses are as before; `--help` now works on each,
   and a mistyped command, option or choice exits 2 with Typer's message.
 - The saved profile moved to `hydroc/core/profile_store.py` and the

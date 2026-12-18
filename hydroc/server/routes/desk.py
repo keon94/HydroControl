@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.server.routes.desk — the keyboard's lock keys, the panel's colour
-profile, and the display (refresh, scaling), through the user's session.
+hydroc.server.routes.desk — the keyboard's lock keys and the panel's
+factory colour profile.
 """
 
 from __future__ import annotations
@@ -10,10 +10,9 @@ from pydantic import BaseModel
 
 from hydroc.core import machine
 from hydroc.display import colorprofile
-from hydroc.display import daemon as displayd
 from hydroc.keyboard import lockkeys
 from hydroc.server.daemon import Daemon
-from hydroc.server.deps import DaemonDep, Payload, reply
+from hydroc.server.deps import DaemonDep, reply
 from hydroc.server.routing import router
 
 routes = router()
@@ -83,17 +82,3 @@ def fetch_icc() -> dict:
     except (colorprofile.ColorProfileError, OSError) as e:
         return {"ok": False, "error": str(e), "icc": colorprofile.status()}
     return {"ok": True, "icc": colorprofile.status()}
-
-
-@routes.get("/api/display")
-def display() -> dict:
-    """From a user-session service (Wayland), by its socket: root never
-    resolves the user's $HOME."""
-    return displayd.call({"op": "status"})
-
-
-@routes.post("/api/display")
-def set_display(payload: Payload = None) -> dict:
-    keys = ("mode", "params", "reset")
-    return displayd.call({"op": "set", **{k: payload[k] for k in keys
-                                          if payload and k in payload}})

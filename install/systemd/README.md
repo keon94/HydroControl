@@ -23,16 +23,12 @@ and does each of its jobs as a service inside the one process
 One that fails to start is logged and the rest run.
 `curl -s 127.0.0.1:8781/api/services` shows each one.
 
-`hydroc-display` is a user unit, not a system one: it drives Hyprland's colour
-matrix, which belongs to the user's session.
-
 ## Install
 
 `sudo make install` deploys the checkout to `/opt/hydrocontrol` (root-owned;
 `install/deploy.py`) and renders these from there, `@INSTALL_DIR@` becoming
 that copy, never the checkout:
-`hydroc-server` into `/etc/systemd/system`, enabled and restarted;
-`hydroc-display` into `/etc/systemd/user`. It disables and removes the units
+`hydroc-server` into `/etc/systemd/system`, enabled and restarted. It disables and removes the units
 of older installs (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`). Don't copy
 the units by hand: unrendered, they point nowhere. A drop-in that sets
 `WorkingDirectory` or `PYTHONPATH` elsewhere overrides the unit, and the

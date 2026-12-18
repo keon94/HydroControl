@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """
 hydroc.cli — the command line: inspect and apply the machine's state, check
-the install, and the display's colour, profile and the lock keys.
+the install, the panel's colour profile, the profile and the lock keys.
 
     python3 -m hydroc.cli status              what is available
     python3 -m hydroc.cli state               actual hardware state

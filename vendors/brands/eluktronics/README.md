@@ -61,7 +61,6 @@ What the code did on the G1 before its support was retired:
 | **Graphics mode** | Dynamic · dGPU only · iGPU only — a real firmware switch, applied at the next reboot |
 | **Platform toggles** | Fn lock, Super key, touchpad hotkey, AC auto-boot, USB powershare |
 | **Factory colour profile** | your panel's own factory calibration, fetched as Control Center does and applied through hyprmoncfg — see [the README](../../../README.md#factory-colour-profile) |
-| **Display colour modes** | Standard · Gaming · Video · Read · Custom, on top of the factory calibration — see [the README](../../../README.md#display-colour-modes) |
 | **Lock keys** | Num Lock and Caps Lock on the built-in keyboard: set now, restored at boot, resume and login |
 
 **Not yet:** battery calibration, display refresh-rate switching and the cooling
