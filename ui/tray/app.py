@@ -76,11 +76,15 @@ class Tray:
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def set_preset(self, pid: str) -> None:
-        """Put `pid` in force; the daemon announces it, the tray a refusal."""
+        """Put `pid` in force; the daemon announces it, the tray a refusal,
+        or that it had no answer in time (the service may still finish)."""
         def done(reply: dict | None) -> None:
-            if not reply or not reply.get("ok", True):
-                why = (reply or {}).get("error") or view.NOT_RUNNING
-                self._tell("Preset not put in force", why)
+            if reply is None:
+                self._tell("Preset not put in force", view.NOT_RUNNING)
+            elif reply.get("ok", True) is None:
+                self._tell("Preset still being put in force?", reply["error"])
+            elif not reply.get("ok", True):
+                self._tell("Preset not put in force", reply.get("error") or "refused")
             self._refresh()
         self._run(lambda: self._client.post("/api/preset", {"preset": pid, "via": "tray"}), done)
 

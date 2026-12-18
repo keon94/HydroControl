@@ -15,9 +15,9 @@ CATALOG = [{"id": "cpu_temp", "group": "CPU", "label": "Temp", "needs": ""},
            {"id": "gpu_core", "group": "GPU", "label": "Core", "needs": "gpu"},
            {"id": "battery_pct", "group": "Power", "label": "Battery", "needs": ""}]
 LISTING = {"applied": "mine", "power_now": "battery",
-           "presets": [{"id": "beast", "name": "🚀 Beast", "base": "beast"},
-                       {"id": "mine", "name": "🚀 Mine", "base": "beast"},
-                       {"id": "office", "name": "🍃 Office", "base": "office"}],
+           "presets": [{"id": "mine", "name": "🚀 Mine", "base": "beast"},
+                       {"id": "beast", "name": "🚀 Beast", "base": "beast", "builtin": True},
+                       {"id": "office", "name": "🍃 Office", "base": "office", "builtin": True}],
            "native": [{"id": "beast", "name": "🚀 Beast", "refused_on": ["battery"]},
                       {"id": "office", "name": "🍃 Office", "refused_on": []}],
            "cooling": {"now": "water", "kinds": [{"id": "air", "name": "💨 Air"},
@@ -67,8 +67,9 @@ class Menu(unittest.TestCase):
     def test_a_submenu_per_mode_the_refused_greyed(self):
         beast, office = self.entry("Set preset").children
         self.assertEqual((beast.label, beast.enabled), ("🚀 Beast — not on battery", False))
-        self.assertEqual([(p.label, p.toggle) for p in office.children], [("🍃 Office", RADIO)])
-        self.assertEqual([p.on for p in beast.children], [False, True])
+        self.assertEqual([(p.label, p.toggle) for p in office.children], [("Default", RADIO)])
+        self.assertEqual([(p.label, p.on) for p in beast.children],
+                         [("Default", False), ("🚀 Mine", True)])
         office.children[0].run()
         self.assertEqual(CLICKS, ["office"])
 
@@ -104,6 +105,31 @@ class Menu(unittest.TestCase):
         self.assertEqual(MenuItem(label="x", toggle=RADIO, on=True).properties(),
                          {"label": "x", "enabled": True, "toggle-type": "radio", "toggle-state": 1})
         self.assertEqual(self.entry("Set preset").properties()["children-display"], "submenu")
+
+
+class Client(unittest.TestCase):
+    """A write waits as long as a preset takes, and no answer in time is
+    not the service being down."""
+
+    def test_a_write_waits_longer_than_a_read(self):
+        from ui.tray import client
+        waited = []
+
+        def urlopen(req, timeout):
+            waited.append(timeout)
+            raise TimeoutError
+        with mock.patch.object(client.urllib.request, "urlopen", urlopen):
+            c = client.DaemonClient()
+            self.assertIsNone(c.get("/api/stats"))           # read as the daemon down
+            self.assertEqual(c.post("/api/preset", {"preset": "x"}),
+                             {"ok": None, "error": "no answer in 30 s"})
+        self.assertEqual(waited, [3.0, 30.0])
+
+    def test_unreachable_is_none(self):
+        from ui.tray import client
+        refused = client.urllib.error.URLError(ConnectionRefusedError())
+        with mock.patch.object(client.urllib.request, "urlopen", side_effect=refused):
+            self.assertIsNone(client.DaemonClient().get("/api/stats"))
 
 
 class Prefs(unittest.TestCase):

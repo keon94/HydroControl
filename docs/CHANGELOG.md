@@ -41,6 +41,12 @@
   the service was down and it had nothing under it. A menu whose shape
   changes now comes under ids never used before, so Plasma makes every
   entry, and its submenu, afresh.
+- In Set preset, each mode's own settings read **Default**, first, not the
+  mode's name again (🍃 Office ▸ Default, 🍃 Low Power).
+- Setting a preset from the tray said "Preset not put in force — the
+  service isn't running" though it had been: a preset (the mode, its fan
+  tables) takes about 8 s, and the tray gave up at 3. It now waits up to
+  30 s for a write, and one with no answer in time says just that.
 
 ### The battery between the EC's reports
 

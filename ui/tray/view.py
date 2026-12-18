@@ -19,6 +19,7 @@ NOT_RUNNING = "the service isn't running"
 NONE_CHOSEN = "No figures chosen"
 WAITING = "Waiting for the service"
 POWER_NAMES = {"ac": "the power brick", "usbc": "USB-C", "battery": "battery"}
+DEFAULT = "Default"          # a mode's own settings, under the mode's name
 
 
 @dataclass(frozen=True)
@@ -68,13 +69,16 @@ def refusal(mode: dict, power: str | None) -> str:
 
 
 def presets_menu(listing: dict, act: Actions) -> MenuItem:
-    """Set preset ▸ a submenu per mode, its presets in it; a mode the
-    firmware refuses on this power source greyed, saying why."""
+    """Set preset ▸ a submenu per mode, its presets in it, the mode's own
+    first as Default; a mode the firmware refuses on this power source
+    greyed, saying why."""
     modes = []
     for mode in listing.get("native", []):
-        mine = [p for p in listing.get("presets", []) if p.get("base") == mode["id"]]
+        mine = sorted((p for p in listing.get("presets", []) if p.get("base") == mode["id"]),
+                      key=lambda p: not p.get("builtin"))
         why = refusal(mode, listing.get("power_now"))
-        kids = tuple(MenuItem(label=p["name"], toggle=RADIO, on=p["id"] == listing.get("applied"),
+        kids = tuple(MenuItem(label=DEFAULT if p.get("builtin") else p["name"], toggle=RADIO,
+                              on=p["id"] == listing.get("applied"),
                               run=lambda pid=p["id"]: act.set_preset(pid))
                      for p in mine)
         modes.append(MenuItem(label=f"{mode['name']} — {why}" if why else mode["name"],

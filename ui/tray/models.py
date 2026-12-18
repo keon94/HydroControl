@@ -42,6 +42,15 @@ class MenuItem:
 SEPARATOR = MenuItem(separator=True)
 
 
+@dataclass(frozen=True)
+class Timeouts:
+    """How long the tray waits for the daemon's answer, in seconds. A read
+    is quick; a write is answered once it's done, and a preset (a mode, its
+    fan tables) measured 8 s on the HYDROC-16 G2."""
+    read: float = 3.0
+    write: float = 30.0
+
+
 @dataclass
 class TrayPrefs:
     """What the tray shows, kept per user (~/.config/hydroc/tray.json):
