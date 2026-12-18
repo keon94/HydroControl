@@ -101,3 +101,55 @@ export interface Choice {
   readonly title?: string;
   readonly refused?: string;
 }
+
+/** Which part of the keyboard a key is in, for selecting by region. */
+export type KeyRegion = "frow" | "wasd" | "arrows" | "mods" | "main" | "numpad";
+
+/**
+ * A key as the per-key editor draws it. `id` is the visual id the daemon
+ * maps to the keyboard's matrix (`f3`, `m2_5`, `p0_1`); `row` the visual row
+ * (null on the function row); `grid` where it sits on the quarter-unit grid
+ * (null on the function row, which is a plain row of equal keys).
+ */
+export interface KeyCap {
+  readonly id: string;
+  readonly label: string;
+  readonly region: KeyRegion;
+  readonly row: number | null;
+  readonly grid: { readonly column: string; readonly row: string } | null;
+}
+
+/** How a click on a key changes the selection: just it, it added or taken out, or its whole row. */
+export type KeyClick = "only" | "toggle" | "row";
+
+/** The keyboard's view in the Lighting section. */
+export type KeyboardTab = "static" | "effect" | "perkey" | "off";
+
+/**
+ * What the keyboard's views send, as picked so far. `speed` and the
+ * brightness are the page's scale (higher is faster); `effectColor` is the
+ * firmware's colour slot.
+ */
+export interface KeyboardDraft {
+  readonly brightness: number;
+  readonly save: boolean;
+  readonly correct: boolean;
+  readonly staticColor: string;
+  readonly effect: string;
+  readonly effectColor: number;
+  readonly speed: number;
+}
+
+/** The chin bar as shown: its mode, colour, brightness and speed (the page's scale: higher is faster). */
+export interface ChinDraft {
+  readonly mode: string;
+  readonly color: string;
+  readonly brightness: number;
+  readonly speed: number;
+}
+
+/** The dock's light as shown: "system", "off" or one of its effects, and the colour for one. */
+export interface DockLightDraft {
+  readonly effect: string;
+  readonly color: string;
+}

@@ -12,6 +12,8 @@
   import { readSession } from "./lib/session";
 
   import Battery from "./battery/Battery.svelte";
+  import Lighting from "./lighting/Lighting.svelte";
+  import { LightingPage } from "./lighting/lighting.svelte";
   import Overview from "./overview/Overview.svelte";
   import Banners from "./shell/Banners.svelte";
   import HealthBox from "./shell/HealthBox.svelte";
@@ -27,6 +29,9 @@
   let section: SectionId = $state("overview");
   const prefs = new Prefs();
   const daemon = new Daemon(session);
+  // Kept here, not in the section: the keyboard can't be read back, so what
+  // was painted and picked lives only in the page, and outlives a visit.
+  const lighting = new LightingPage(daemon);
   // The GPU's figures are asked for only while one of its graphs is in view:
   // reading them can wake it. The stream is opened again when that changes,
   // and closed with the page.
@@ -54,6 +59,8 @@
           <Overview {daemon} {prefs} />
         {:else if section === "batt"}
           <Battery {daemon} />
+        {:else if section === "light"}
+          <Lighting {daemon} page={lighting} />
         {:else if section === "sys"}
           <System {daemon} />
         {:else}
