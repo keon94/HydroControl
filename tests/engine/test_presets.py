@@ -449,7 +449,9 @@ class ServerStub(Base):
         self.addCleanup(p.stop)
         self.profile: dict = {}
         self.cooling, self.kinds = daemon.cooling_now, daemon.coolings
-        saved = SimpleNamespace(load=lambda: (dict(self.profile), None), save=self._save)
+        saved = SimpleNamespace(load=lambda: (dict(self.profile), None), save=self._save,
+                                update=lambda change: self._save(change(dict(self.profile))),
+                                adopt_legacy=lambda: False, where="p")
         self.d = Daemon(hw=Hardware(), profiles=saved, gate=Gate(),
                         cooling=lambda: self.cooling(), kinds=lambda: self.kinds())
 

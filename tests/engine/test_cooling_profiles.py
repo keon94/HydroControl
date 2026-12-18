@@ -119,7 +119,8 @@ class DockProfileService(unittest.TestCase):
         self.adapter = DOCK
         self.svc = DockProfiles(adapter=lambda: self.adapter,
                                 load=lambda: (dict(self.profile), None),
-                                save=self._save, send=self.send, refs=self.refs)
+                                update=lambda change: self._save(change(dict(self.profile))),
+                                send=self.send, refs=self.refs)
 
     def _save(self, prof):
         self.profile = dict(prof)

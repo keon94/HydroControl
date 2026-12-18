@@ -124,10 +124,11 @@ class ChargeSamples:
     profile's (PROFILE_KEY) within `limits`, else the default."""
 
     def __init__(self, *, estimator: ChargeEstimator, load: Callable[[], tuple[dict, str | None]],
-                 save: Callable[[dict], str], limits: SampleBounds | None = None) -> None:
+                 update: Callable[[Callable[[dict], dict]], object],
+                 limits: SampleBounds | None = None) -> None:
         self._estimator = estimator
         self._load = load
-        self._save = save
+        self._update = update
         self._bounds = limits or bounds()
 
     def start(self) -> None:
@@ -148,10 +149,9 @@ class ChargeSamples:
         n, b = body.get("samples"), self._bounds
         if not b.holds(n):
             return {"ok": False, "error": f"samples: a whole number, {b.min} to {b.max}"}, 400
-        profile, _ = self._load()
-        was = self.samples(profile)
-        profile[PROFILE_KEY] = n
-        self._save(profile)
+        was = self.samples(self._load()[0])
+        self._update(lambda kept: {**kept, PROFILE_KEY: n})
+        profile = {PROFILE_KEY: n}             # all status() reads
         self._estimator.set_samples(n)
         if n != was:
             log.info("battery estimate: averaged over %d steps (was %d)", n, was)

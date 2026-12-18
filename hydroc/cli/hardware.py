@@ -48,7 +48,7 @@ def drift(profile_path: ProfilePath = None, as_json: AsJson = False) -> None:
     """The hardware vs the saved profile.
 
     Exit status 1 if they differ."""
-    profile, src = profile_store.load_profile(profile_path)
+    profile, src = profile_store.open_profile_store(profile_path).load()
     d = Hardware().drift(profile)
     if as_json:
         typer.echo(json.dumps(d, indent=2))
@@ -63,7 +63,8 @@ def drift(profile_path: ProfilePath = None, as_json: AsJson = False) -> None:
 
 def write_default_profile(profile_path: ProfilePath = None) -> None:
     """Write the built-in default profile."""
-    typer.echo(f"wrote {profile_store.save_profile(profile_store.DEFAULT_PROFILE, profile_path)}")
+    kept = profile_store.open_profile_store(profile_path).save(profile_store.DEFAULT_PROFILE)
+    typer.echo(f"wrote {kept}")
 
 
 def apply(profile_path: ProfilePath = None, as_json: AsJson = False,
@@ -80,7 +81,7 @@ def apply(profile_path: ProfilePath = None, as_json: AsJson = False,
     if not dry_run:
         _check_gate()
     from hydroc.apply import apply_saved
-    profile, src = profile_store.load_profile(profile_path)
+    profile, src = profile_store.open_profile_store(profile_path).load()
     r = apply_saved(Hardware(), profile, src, reason, dry_run=dry_run)
     if as_json:
         typer.echo(json.dumps([c.__dict__ for c in r.changes], indent=2))

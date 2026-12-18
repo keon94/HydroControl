@@ -13,6 +13,7 @@ from vendors.protocols import DockAdapter
 from hydroc.lpp import events as lpp_events
 from hydroc.support import bluez
 from hydroc.support.models import BtDevice
+from hydroc.storage.jsonfile import JsonFileSection
 
 
 class StubDock(DockAdapter):
@@ -85,10 +86,10 @@ class CoolingWatchTest(unittest.TestCase):
     def test_saved_address(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "lpp.json")
-            self.assertIsNone(lpp_events.saved_address(p))
+            self.assertIsNone(lpp_events.saved_address(JsonFileSection(p)))
             with open(p, "w") as f:
                 json.dump({"address": "eb:e8:ba:43:ba:17"}, f)
-            self.assertEqual(lpp_events.saved_address(p), "EB:E8:BA:43:BA:17")
+            self.assertEqual(lpp_events.saved_address(JsonFileSection(p)), "EB:E8:BA:43:BA:17")
 
 
 class BluezTest(unittest.TestCase):

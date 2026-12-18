@@ -67,16 +67,6 @@ def _refs(key: str) -> ProfileRefs:
                        lambda p, old, new, c: preset_cooling.renamed(p, key, old, new, c))
 
 
-class ProfileFile:
-    """The saved profile (hydroc.core.profile_store), the command line's too."""
-
-    def load(self) -> tuple[dict, str | None]:
-        return profile_store.load_profile()
-
-    def save(self, profile: dict) -> str:
-        return profile_store.save_profile(profile)
-
-
 class UiBuild:
     """A fingerprint of the page served, so an open window can tell the
     page it runs is no longer the one served, and reload: a window open
@@ -111,25 +101,26 @@ class Daemon:
     """The hardware, the saved profile, and every service this process
     runs. Each part can be given (a test's stand-in); the rest are built."""
 
-    def __init__(self, *, hw: Hardware | None = None, profiles: ProfileFile | None = None,
+    def __init__(self, *, hw: Hardware | None = None,
+                 profiles: profile_store.ProfileStore | None = None,
                  gate: FirmwareGate | None = None, ui_dir: str = UI_DIR,
                  cooling: Callable[[], str] = cooling_now,
                  kinds: Callable[[], list] = coolings) -> None:
         self.hw = hw or Hardware()
-        self.profiles = profiles or ProfileFile()
+        self.profiles = profiles or profile_store.open_profile_store()
         self.gate = gate or FirmwareGate(machine.current)
         self.ui_dir = ui_dir
         self.ui = UiBuild(ui_dir)
         self.cooling_now, self.coolings = cooling, kinds
         self.tokens = apitoken.TokenKeeper()
         self.dock = DockService()
-        self.fans = FanService(hw=self.hw, load=self.load, save=self.save,
+        self.fans = FanService(hw=self.hw, load=self.load, update=self.update,
                                cooling_now=cooling, coolings=kinds,
                                refs=_refs(preset_list.FAN))
         self.dock_profiles = DockProfiles(adapter=lpp_events.dock, load=self.load,
-                                          save=self.save, send=self.lpp,
+                                          update=self.update, send=self.lpp,
                                           refs=_refs(preset_list.DOCK))
-        self.presets = PresetService(hw=self.hw, load=self.load, save=self.save,
+        self.presets = PresetService(hw=self.hw, load=self.load, update=self.update,
                                      fans=self.fans, dock=self.dock_profiles,
                                      cooling_now=cooling, coolings=kinds,
                                      power_now=lambda: battery_events.power_source.state)
@@ -138,7 +129,7 @@ class Daemon:
         self.light = dimming.BatteryLighting(rgb.keyboard_brightness, _kbd_set,
                                              rgb.apply_chinbar_profile)
         self.power = PowerWatcher(light=self.light, saver=powersaver.PowerSaver(),
-                                  load=self.load, save=self.save)
+                                  load=self.load, update=self.update)
         dgpu = gpu_device.find_dgpu()
         self.rtx = gpu_device.RtxWatch(dgpu)
         # The readings, shared by every window, each source at its own
@@ -147,11 +138,12 @@ class Daemon:
         self.kernel_telemetry = Sampled(self.hw.kernel_telemetry)
         self.ec_telemetry = Sampled(self.hw.ec_telemetry)
         self.charge = ChargeEstimator(samples=estimate.FALLBACK.default)
-        self.charge_samples = ChargeSamples(estimator=self.charge, load=self.load, save=self.save)
+        self.charge_samples = ChargeSamples(estimator=self.charge, load=self.load,
+                                            update=self.update)
         reader = GpuReadings(dgpu)
         self.gpu_telemetry = Sampled(lambda: dataclasses.asdict(reader.read()))
         self.monitoring = MonitoringService(
-            load=self.load, save=self.save,
+            load=self.load, update=self.update,
             samplers={monitoring.EC: [self.ec_telemetry],
                       monitoring.KERNEL: [self.kernel_telemetry, self.gpu_telemetry]})
         self.services = Services()
@@ -161,8 +153,13 @@ class Daemon:
         return self.profiles.load()
 
     def save(self, profile: dict) -> str:
-        """Keep the profile; the path written."""
+        """Keep the profile whole; where it went."""
         return self.profiles.save(profile)
+
+    def update(self, change: Callable[[dict], dict]) -> str:
+        """Change the saved profile in one step, nothing else writing in
+        between (ProfileStore.update); where it's kept."""
+        return self.profiles.update(change)
 
     def readings(self, *, gpu: bool = False) -> dict:
         """The kernel's and the EC's readings, each as fresh as its interval,
@@ -204,19 +201,30 @@ class Daemon:
     def _upgrade(self) -> None:
         """The saved profile as kept before presets named what cools,
         upgraded once, before anything reads it (preset_cooling.upgrade);
-        and with tools as they're kept now (tools.upgrade)."""
+        and with tools as they're kept now (tools.upgrade). First the file
+        it was kept in before the store, taken in once."""
+        if self.profiles.adopt_legacy():
+            log.info("profile taken into %s", self.profiles.where)
         profile, _ = self.load()
+        if self._upgraded(profile, []) == profile:
+            return                               # nothing to upgrade: nothing written
+        notes: list[str] = []
+        self.update(lambda p: self._upgraded(p, notes))
+        for note in notes:
+            log.warning("profile upgraded: %s", note)
+
+    def _upgraded(self, profile: dict, notes: list[str]) -> dict:
+        """`profile` upgraded, with a note in `notes` for each step taken."""
         adapter = lpp_events.dock()
         out = preset_cooling.upgrade(
             profile, [k.id for k in self.coolings()], adapter=adapter,
             dock_now=saved_curves(adapter) if adapter is not None else None)
         if out != profile:
-            self.save(out)
-            log.info("profile upgraded: fan profiles by cooling, presets name them")
+            notes.append("fan profiles by cooling, presets name them")
         kept = tools.upgrade(out)
         if kept is not out:
-            self.save(kept)
-            log.warning("profile upgraded: shell scripts dropped, tools kept as lists")
+            notes.append("shell scripts dropped, tools kept as lists")
+        return kept
 
     def _apply_saved(self, reason: str):
         """The saved profile into the hardware, through this process's own

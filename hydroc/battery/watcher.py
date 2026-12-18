@@ -49,12 +49,13 @@ class PowerWatcher:
     RESUME_RETRY_S = 30
 
     def __init__(self, *, light: dimming.BatteryLighting, saver: powersaver.PowerSaver,
-                 load: Callable[[], tuple[dict, str | None]], save: Callable[[dict], object],
+                 load: Callable[[], tuple[dict, str | None]],
+                 update: Callable[[Callable[[dict], dict]], object],
                  hub: events.Hub = events.hub) -> None:
         self._light = light
         self._saver_ = saver
         self._load = load
-        self._save = save
+        self._update = update
         self._hub = hub
         self.last: dict = {}
         self.saver_last: dict = {}
@@ -131,10 +132,14 @@ class PowerWatcher:
 
     def _saved(self, key: str, mode: str) -> dict | str:
         """The profile with `key` set and saved, or why it couldn't be."""
-        profile, _ = self._load()
-        profile[key] = mode
+        profile: dict = {}
+
+        def chosen(kept: dict) -> dict:
+            profile.update(kept, **{key: mode})
+            return profile
+
         try:
-            self._save(profile)
+            self._update(chosen)
         except OSError as e:
             return str(e)
         return profile

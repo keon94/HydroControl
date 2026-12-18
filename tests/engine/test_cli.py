@@ -112,5 +112,46 @@ class Display(unittest.TestCase):
         self.assertIn("'sepia' is not a mode", got.output)
 
 
+class ProfileFile(unittest.TestCase):
+    """export and import, against a JSON file standing in for the store."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.kept = os.path.join(d.name, "kept.json")
+        self.file = os.path.join(d.name, "backup.json")
+
+    def write(self, path: str, text: str) -> None:
+        with open(path, "w") as fh:
+            fh.write(text)
+
+    def test_export_writes_the_saved_profile(self):
+        self.write(self.kept, json.dumps({"fn_lock": True}))
+        got = run("profile", "export", self.file, "-p", self.kept)
+        self.assertEqual(got.exit_code, 0, got.output)
+        with open(self.file) as fh:
+            self.assertEqual(json.load(fh), {"fn_lock": True})
+        out = run("profile", "export", "-p", self.kept)
+        self.assertEqual(json.loads(out.output), {"fn_lock": True})
+
+    def test_import_replaces_the_saved_profile(self):
+        self.write(self.kept, json.dumps({"fn_lock": True}))
+        self.write(self.file, json.dumps({"fn_lock": False}))
+        got = run("profile", "import", self.file, "-p", self.kept)
+        self.assertEqual(got.exit_code, 0, got.output)
+        with open(self.kept) as fh:
+            self.assertEqual(json.load(fh), {"fn_lock": False})
+
+    def test_import_refuses_what_isnt_a_profile(self):
+        self.write(self.kept, json.dumps({"fn_lock": True}))
+        for bad in ("{not json", "[1, 2]", "{}"):
+            self.write(self.file, bad)
+            got = run("profile", "import", self.file, "-p", self.kept)
+            self.assertEqual(got.exit_code, 1, bad)
+        self.assertEqual(run("profile", "import", self.file + "x", "-p", self.kept).exit_code, 1)
+        with open(self.kept) as fh:
+            self.assertEqual(json.load(fh), {"fn_lock": True})
+
+
 if __name__ == "__main__":
     unittest.main()

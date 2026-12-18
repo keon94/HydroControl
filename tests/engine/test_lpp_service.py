@@ -15,6 +15,7 @@ from vendors.models import Cooling, DockLight, DockLightEffect, DockStep, Readin
 from vendors.protocols import DockAdapter
 
 from hydroc.lpp import service as daemon
+from hydroc.storage.jsonfile import JsonFileSection
 
 MODES = ("low", "medium", "high", "max")
 FAN = {"points": [[30, 20], [50, 40], [70, 80]], "hysteresis_c": 3}
@@ -72,7 +73,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         d = tempfile.mkdtemp()
         self.state = os.path.join(d, "lpp.json")
-        p = mock.patch.object(daemon, "STATE_PATH", self.state)
+        p = mock.patch.object(daemon, "open_state", lambda: JsonFileSection(self.state))
         p.start()
         self.addCleanup(p.stop)
         self.temps = Sensors()

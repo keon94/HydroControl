@@ -53,6 +53,6 @@ class Timeouts:
 
 @dataclass
 class TrayPrefs:
-    """What the tray shows, kept per user (~/.config/hydroc/tray.json):
+    """What the tray shows, kept per user (ui.tray.prefs):
     the figures in its tooltip, by id; None for the default set."""
     items: list[str] | None = None

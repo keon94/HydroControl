@@ -40,7 +40,7 @@ class SaverTimingTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         w = PowerWatcher(light=FakeLight(), saver=saver, load=lambda: self.load(),
-                         save=lambda prof: "/x", hub=events.Hub())
+                         update=lambda change: "/x", hub=events.Hub())
         self.addCleanup(lambda: w._timer and w._timer.cancel())
         return w
 
@@ -103,7 +103,7 @@ class SubscribesTest(unittest.TestCase):
     def test_power_source_and_resume_and_devices(self):
         hub = events.Hub()
         w = PowerWatcher(light=FakeLight(), saver=FakeSaver(), load=lambda: ({}, None),
-                         save=lambda prof: None, hub=hub)
+                         update=lambda change: None, hub=hub)
         with mock.patch.object(battery_events, "power_source",
                                battery_events.PowerSource("/nonexistent")) as src:
             w.start()

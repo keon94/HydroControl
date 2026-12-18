@@ -110,7 +110,7 @@ class Sources(unittest.TestCase):
         kernel = Sampled(lambda: read("kernel"), clock=lambda: now[0])
         d = make_daemon()
         d.ec_telemetry, d.kernel_telemetry = ec, kernel
-        svc = monitoring.MonitoringService(load=d.load, save=d.save,
+        svc = monitoring.MonitoringService(load=d.load, update=d.update,
                                            samplers={"ec": [ec], "kernel": [kernel]})
         svc.set({"ec": 2000, "kernel": 250})
         c = client(d)

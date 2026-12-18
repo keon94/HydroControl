@@ -27,7 +27,7 @@ import subprocess
 from . import install
 from .platform import Abort, Platform, bad, ok, step, warn
 
-from hydroc.core.profile_store import load_profile  # noqa: E402
+from hydroc.core.profile_store import open_profile_store  # noqa: E402
 from hydroc.support.health import (REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD,  # noqa: E402
                                    diagnose)
 from hydroc.core.hardware import Hardware  # noqa: E402
@@ -80,7 +80,7 @@ def reload_driver() -> None:
     ok("driver reloaded; host control re-armed")
     # Re-arming host control leaves the EC at its defaults, so put the saved
     # profile back rather than leaving the user at the firmware's.
-    profile, _ = load_profile()
+    profile, _ = open_profile_store().load()
     changes = Hardware().apply(profile)
     failed = [c for c in changes if not c.ok]
     if failed:

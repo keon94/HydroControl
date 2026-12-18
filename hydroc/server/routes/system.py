@@ -157,12 +157,9 @@ def _persist(d, desired: dict, changes: list) -> str:
     """What the hardware took, as it holds it (an odd PL4 would read back
     different forever), into the saved profile; the path, or why not."""
     failed = {c.setting for c in changes if not c.ok}
-    profile, _ = d.load()
-    for k, v in d.hw.normalize(desired or {}).items():
-        if k not in failed:
-            profile[k] = v
+    took = {k: v for k, v in d.hw.normalize(desired or {}).items() if k not in failed}
     try:
-        return d.save(profile)
+        return d.update(lambda profile: {**profile, **took})
     except OSError as e:
         return f"failed: {e}"
 

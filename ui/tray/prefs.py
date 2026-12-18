@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """
-ui.tray.prefs — what the tray shows, kept per user in
-~/.config/hydroc/tray.json: the figures in its tooltip.
+ui.tray.prefs — what the tray shows, kept in the user's store (its
+"tray" section; ~/.config/hydroc/tray.json before): the figures in its
+tooltip.
 
 The default leaves out the GPU's figures: reading them asks the driver, and
 asking can keep a sleeping dGPU awake on battery. One that can't be read is
@@ -10,36 +11,38 @@ the default.
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 
-from hydroc.core.files import write_json
+from hydroc.storage import consts_storage, stores
+from hydroc.storage.base import Section
 from ui.tray.models import TrayPrefs
 
 log = logging.getLogger("hydroc.tray")
 
 GPU_NEED = "gpu"                     # a figure's `needs` when it asks the GPU (/api/stats/catalog)
+SECTION = "tray"
 
 
-def path() -> str:
-    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return os.path.join(base, "hydroc", "tray.json")
+def open_prefs() -> Section:
+    """The tray's section of this user's store."""
+    return stores.open_user_section(
+        SECTION, legacy=stores.user_config_path(consts_storage.LEGACY_TRAY))
 
 
-def load() -> TrayPrefs:
+def load(kept: Section | None = None) -> TrayPrefs:
+    """The choices kept; the default if none are, or they can't be read."""
     try:
-        with open(path()) as f:
-            items = json.load(f).get("items")
-    except (OSError, ValueError, AttributeError):
+        items = (kept or open_prefs()).read().get("items")
+    except OSError as e:
+        log.warning("tray: choices not read: %s", e)
         return TrayPrefs()
     ok = isinstance(items, list) and all(isinstance(i, str) for i in items)
     return TrayPrefs(items=items if ok else None)
 
 
-def save(prefs: TrayPrefs) -> None:
+def save(prefs: TrayPrefs, kept: Section | None = None) -> None:
     try:
-        write_json(path(), {"items": prefs.items})
+        (kept or open_prefs()).write({"items": prefs.items})
     except OSError as e:
         log.warning("tray: choices not kept: %s", e)
 

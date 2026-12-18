@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import os
 
-from hydroc.core import files
+from hydroc.storage import files
 from hydroc.lighting.keyboard import BRIGHTNESS_MAX as KEYBOARD_MAX
 
 MODES = ("keep", "dim", "off")

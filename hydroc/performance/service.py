@@ -39,14 +39,14 @@ class PresetService:
     window sees a change made elsewhere."""
 
     def __init__(self, *, hw: Hardware, load: Callable[[], tuple[dict, str | None]],
-                 save: Callable[[dict], object], fans: FanService,
+                 update: Callable[[Callable[[dict], dict]], object], fans: FanService,
                  dock: DockProfiles | None = None,
                  cooling_now: Callable[[], str], coolings: Callable[[], list],
                  power_now: Callable[[], str | None] = lambda: None) -> None:
         self._hw = hw
         self._power_now = power_now
         self._load = load
-        self._save = save
+        self._update = update
         self._fans = fans
         self._dock = dock
         self._cooling_now = cooling_now
@@ -122,14 +122,16 @@ class PresetService:
         failed = {c.setting for c in changes if not c.ok}
         # A tool that failed is still the preset's: kept, to run again at
         # boot and to show what it said beside it.
-        self._record(profile, settings, failed - set(tools.TOOLS))
-        self._record_fans(profile, p.fan_profile, failed)
-        profile[presets.LAST_KEY] = p.id
-        profile = presets.activate(profile, p)
-        self._save_quietly(profile)
+        def recorded(now: dict) -> dict:
+            self._record(now, settings, failed - set(tools.TOOLS))
+            self._record_fans(now, p.fan_profile, failed)
+            now[presets.LAST_KEY] = p.id
+            return presets.activate(now, p)
+
+        self._keep_quietly(recorded)
         if cooling != AIR.id and self._dock is not None:
             self._dock.put(p.dock_profile)
-            profile, _ = self._load()          # with the dock profile now in force
+        profile, _ = self._load()              # as kept, the dock profile in force too
         state = self._hw.read_state()
         return {"ok": not failed, "preset": p.id, "cooling": cooling,
                 **self.reply(m, profile, state),
@@ -187,11 +189,10 @@ class PresetService:
         changes = self._hw.apply(settings)
         log_changes(log, f"mode {name}", changes)
         failed = {c.setting for c in changes if not c.ok}
-        if "native_mode" not in failed:
-            profile["native_mode"] = name
+        took = {} if "native_mode" in failed else {"native_mode": name}
         if boost is not None and "fan_boost" not in failed:
-            profile["fan_boost"] = bool(boost)
-        self._save_quietly(profile)
+            took["fan_boost"] = bool(boost)
+        self._keep_quietly(lambda now: {**now, **took})
         state = self._hw.read_state()
         return {"ok": not failed, "native_mode": name,
                 "active": state.get("native_mode"),
@@ -206,30 +207,39 @@ class PresetService:
         preset a change to mains or battery puts in force. Only the profile
         changes; nothing is applied."""
         m = machine.get()
-        profile, _ = self._load()
-        pid = payload.get("id")
+        done: dict = {"id": payload.get("id")}
+
+        def edited(profile: dict) -> dict:
+            profile, done["id"] = self._edited(m, profile, op, payload)
+            done["profile"] = profile
+            return profile
+
         try:
-            if op == "save":
-                profile, pid = self._saved(m, profile, payload)
-            elif op == "activate":
-                p = presets.find(m, profile, pid or "")
-                if p is None:
-                    raise presets.PresetError(f"unknown preset {pid!r}")
-                profile = presets.activate(profile, p)
-            elif op == "rename":
-                profile = presets.rename(m, profile, pid, payload.get("name"))
-            elif op == "on-power":
-                profile = presets.set_on_power(m, profile, payload.get("source"), pid)
-            else:
-                profile = presets.delete(profile, pid)
+            self._update(edited)
         except presets.PresetError as e:
             return {"ok": False, "error": str(e)}, 400
-        try:
-            self._save(profile)
         except OSError as e:
             return {"ok": False, "error": str(e)}, 500
-        log.info("preset %s: %s", op, pid)
-        return {"ok": True, "id": pid, **self.reply(m, profile, self._hw.read_state())}, 200
+        log.info("preset %s: %s", op, done["id"])
+        return {"ok": True, "id": done["id"],
+                **self.reply(m, done["profile"], self._hw.read_state())}, 200
+
+    def _edited(self, m, profile: dict, op: str, payload: dict) -> tuple[dict, str | None]:
+        """`profile` with `op` done, and the id of the preset it was done
+        to. PresetError if it can't be."""
+        pid = payload.get("id")
+        if op == "save":
+            return self._saved(m, profile, payload)
+        if op == "activate":
+            p = presets.find(m, profile, pid or "")
+            if p is None:
+                raise presets.PresetError(f"unknown preset {pid!r}")
+            return presets.activate(profile, p), pid
+        if op == "rename":
+            return presets.rename(m, profile, pid, payload.get("name")), pid
+        if op == "on-power":
+            return presets.set_on_power(m, profile, payload.get("source"), pid), pid
+        return presets.delete(profile, pid), pid
 
     def _saved(self, m, profile: dict, payload: dict) -> tuple[dict, str]:
         """A preset saved, and its id. The coolings it's for: `variants`,
@@ -325,8 +335,7 @@ class PresetService:
         profile, _ = self._load()
         seen = profile.get(presets.POWER_SEEN_KEY)
         if seen != now:
-            profile[presets.POWER_SEEN_KEY] = now
-            self._save_quietly(profile)
+            self._keep_quietly(lambda kept: {**kept, presets.POWER_SEEN_KEY: now})
         if was is None:
             if seen not in presets.SOURCES or seen == now:
                 return
@@ -338,11 +347,11 @@ class PresetService:
             return
         self.apply(pid, cause=cause)
 
-    def _save_quietly(self, profile: dict) -> None:
-        """Save; a failure is logged, not raised: the hardware has already
-        changed, and the reply should say what it did."""
+    def _keep_quietly(self, change: Callable[[dict], dict]) -> None:
+        """Change the profile; a failure is logged, not raised: the hardware
+        has already changed, and the reply should say what it did."""
         try:
-            self._save(profile)
+            self._update(change)
         except OSError as e:
             log.warning("the profile was not saved: %s", e)
 

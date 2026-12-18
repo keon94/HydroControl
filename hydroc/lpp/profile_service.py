@@ -31,11 +31,11 @@ class DockProfiles:
 
     def __init__(self, *, adapter: Callable[[], object | None],
                  load: Callable[[], tuple[dict, str | None]],
-                 save: Callable[[dict], object], send: Callable[[dict], dict],
+                 update: Callable[[Callable[[dict], dict]], object], send: Callable[[dict], dict],
                  refs: ProfileRefs = NO_REFS) -> None:
         self._adapter = adapter
         self._load = load
-        self._save = save
+        self._update = update
         self._send = send
         self.refs = refs
 
@@ -60,15 +60,19 @@ class DockProfiles:
         a = self._adapter()
         if a is None:
             return {"ok": False, "error": "this machine has no dock in config/"}, 400
-        profile, _ = self._load()
+        done: dict = {}
+
+        def edited(profile: dict) -> dict:
+            done["profile"], done["name"] = self._edited(a, profile, op, payload)
+            return done["profile"]
+
         try:
-            profile, name = self._edited(a, profile, op, payload)
+            self._update(edited)
         except CurveError as e:
             return {"ok": False, "error": str(e)}, 400
-        try:
-            self._save(profile)
         except OSError as e:
             return {"ok": False, "error": str(e)}, 500
+        profile, name = done["profile"], done["name"]
         log.info("dock profile %s: %s", op, name)
         out = {"ok": True, "name": name}
         if op == "save" and profile.get(profiles.LAST_KEY) == name:
@@ -111,12 +115,15 @@ class DockProfiles:
                         reply.get("error") or reply.get("why") or "the dock's link isn't running")
             return False
         log.info("dock profile %s in force", name or profiles.SYSTEM)
-        if name is None or name == profiles.SYSTEM:
-            profile.pop(profiles.LAST_KEY, None)
-        else:
-            profile[profiles.LAST_KEY] = name
+        def in_force(kept: dict) -> dict:
+            if name is None or name == profiles.SYSTEM:
+                kept.pop(profiles.LAST_KEY, None)
+            else:
+                kept[profiles.LAST_KEY] = name
+            return kept
+
         try:
-            self._save(profile)
+            self._update(in_force)
         except OSError as e:
             log.warning("the profile was not saved: %s", e)
         return True

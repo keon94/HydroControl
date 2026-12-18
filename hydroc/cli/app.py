@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import typer
 
-from hydroc.cli import display, doctor, hardware, icc, locks
+from hydroc.cli import display, doctor, hardware, icc, locks, profile
 
 COMMANDS = {
     "status": hardware.status,
@@ -21,7 +21,7 @@ COMMANDS = {
     "locks": locks.locks,
     "display": display.display,
 }
-GROUPS = {"icc": icc.app}
+GROUPS = {"icc": icc.app, "profile": profile.app}
 
 
 def build() -> typer.Typer:

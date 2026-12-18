@@ -22,18 +22,17 @@ dock's cooling, and the one in force follows it).
 
 from __future__ import annotations
 
-import json
-
 from vendors.compat import override
 from vendors.models import Cooling
 from vendors.protocols import DockAdapter
 
 from hydroc.core.events import Watch
+from hydroc.lpp.state import open_state
+from hydroc.storage.base import Section
 from hydroc.support import bluez
 from hydroc.support.models import BtDevice
 
 AIR = Cooling("air", "Air", "💨")
-DOCK_STATE = "/etc/hydroc/lpp.json"      # hydroc.lpp.service's: the address it found
 
 
 def dock() -> DockAdapter | None:
@@ -50,11 +49,11 @@ def kinds(adapter: DockAdapter | None) -> list[Cooling]:
     return [AIR] + ([adapter.cooling] if adapter is not None else [])
 
 
-def saved_address(path: str = DOCK_STATE) -> str | None:
+def saved_address(kept: Section | None = None) -> str | None:
+    """The address hydroc.lpp.service last found the dock at, if any."""
     try:
-        with open(path) as fh:
-            a = json.load(fh).get("address")
-    except (OSError, ValueError, AttributeError):
+        a = (kept or open_state()).read().get("address")
+    except OSError:
         return None
     return a.upper() if isinstance(a, str) and a else None
 

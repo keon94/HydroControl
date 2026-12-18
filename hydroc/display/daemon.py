@@ -18,8 +18,8 @@ Stdlib only. The Wayland wire format is small enough that a binding library
 would be the bigger dependency: a 32-bit object id, a 16-bit size and 16-bit
 opcode, then 4-byte-aligned arguments.
 
-State -- the active mode and each mode's sliders -- lives in
-~/.config/hydroc/display.json, owned by the user, never touched by root.
+State -- the active mode and each mode's sliders -- is kept in the user's
+store (its "display" section), owned by the user, never touched by root.
 """
 
 from __future__ import annotations
@@ -32,13 +32,15 @@ import struct
 import sys
 
 from hydroc.display import colormodes as displaymode, colorprofile
+from hydroc.storage import consts_storage, stores
+from hydroc.storage.base import Section
 
 CTM_IFACE = "hyprland_ctm_control_manager_v1"
 # serve()'s exit when the compositor isn't one this can drive: it won't
 # become one, so the unit's RestartPreventExitStatus keeps systemd from
 # retrying it every few seconds for the whole session.
 NOT_SUPPORTED = 2
-STATE_PATH = os.path.expanduser("~/.config/hydroc/display.json")
+SECTION = "display"                    # the user's store: the mode and its matrices
 
 
 def control_socket_path() -> str:
@@ -197,21 +199,23 @@ class CtmClient:
 
 # --- the service -----------------------------------------------------------------
 
-def load_state(path: str = STATE_PATH) -> dict:
+def open_state() -> Section:
+    """The display's section of this user's store; read from
+    ~/.config/hydroc/display.json until first written."""
+    return stores.open_user_section(
+        SECTION, legacy=stores.user_config_path(consts_storage.LEGACY_DISPLAY))
+
+
+def load_state(kept: Section | None = None) -> dict:
+    """The display modes kept; new ones if none are, or they can't be read."""
     try:
-        with open(path) as fh:
-            return displaymode.normalise_state(json.load(fh))
-    except (OSError, ValueError):
+        return displaymode.normalise_state((kept or open_state()).read())
+    except OSError:
         return displaymode.new_state()
 
 
-def save_state(state: dict, path: str = STATE_PATH) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(state, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, path)
+def save_state(state: dict, kept: Section | None = None) -> None:
+    (kept or open_state()).write(state)
 
 
 class Service:

@@ -44,7 +44,6 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import dataclasses
-import json
 import logging
 import os
 import subprocess
@@ -54,13 +53,13 @@ import time
 from vendors.models import DockLight, DockStep
 from vendors.protocols import DockAdapter
 
-from hydroc.core import files, machine
+from hydroc.core import machine
 from hydroc.core.hardware import reader
 from hydroc.core.services import Service
 from hydroc.lpp import curves, light
 from hydroc.lpp.models import DockCurves
-
-STATE_PATH = "/etc/hydroc/lpp.json"
+from hydroc.lpp.state import open_state
+from hydroc.storage.base import Section
 
 SCAN_TIMEOUT = 8.0
 KEEPALIVE_SECONDS = 30.0
@@ -73,13 +72,12 @@ OFF_VALUES = ("off", "0", "no", "false")      # HYDROC_LPP: the link not started
 
 
 def saved_curves(proto: DockAdapter) -> DockCurves:
-    """The curves the state file holds for the dock, read without a link:
-    what it runs at on its next connect. Both the system's if there are
-    none, or none that fit."""
+    """The curves kept for the dock, read without a link: what it runs at
+    on its next connect. Both the system's if there are none, or none that
+    fit."""
     try:
-        with open(STATE_PATH) as fh:
-            saved = json.load(fh)
-    except (OSError, ValueError):
+        saved = open_state().read()
+    except OSError:
         return DockCurves()
     got, _ = curves.from_state(saved, proto.fan_range, proto.pump_modes,
                                proto.pump_mode_of, proto.pump_off)
@@ -94,13 +92,14 @@ class DockLink:
     """The BLE link and the intent we want the dock to be in.
 
     The dock forgets its settings when it loses power, exactly like the EC
-    forgets its power limits -- so the state file here is *intent*, and it is
+    forgets its power limits -- so the state kept here is *intent*, and it is
     re-sent on every successful connect. That is the same split the rest of
     the project draws between a saved profile and live hardware.
     """
 
-    def __init__(self, proto: DockAdapter) -> None:
+    def __init__(self, proto: DockAdapter, *, kept: Section | None = None) -> None:
         self.proto = proto
+        self._kept = kept or open_state()
         self.client = None
         self.connected = False
         self.address: str | None = None
@@ -136,9 +135,9 @@ class DockLink:
 
     def _load_state(self) -> None:
         try:
-            with open(STATE_PATH) as fh:
-                saved = json.load(fh)
-        except (OSError, ValueError):
+            saved = self._kept.read()
+        except OSError as e:
+            log(f"{self._kept.where}: {e}; left to the system")
             return
         addr = saved.get("address")
         if isinstance(addr, str) and addr:
@@ -153,11 +152,11 @@ class DockLink:
             self.proto.pump_off)
         self.light, light_problems = light.from_state(saved, self.proto.light_effects_of(self.unit))
         for p in problems + light_problems:
-            log(f"{STATE_PATH}: {p}; left to the system")
+            log(f"{self._kept.where}: {p}; left to the system")
 
     def _save_state(self) -> None:
         try:
-            files.write_json(STATE_PATH, {
+            self._kept.write({
                 "address": self.address, "unit": self.unit, "held": self.held,
                 **curves.to_state(self.curves), "light": light.as_dict(self.light)})
         except OSError as e:

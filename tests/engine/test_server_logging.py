@@ -192,8 +192,9 @@ class RequestLogTest(unittest.TestCase):
         self.assertIn("Traceback", cm.output[0])
 
     def test_an_unreadable_profile_is_a_500_not_a_silent_hangup(self):
-        self.d.profiles.load = mock.Mock(
-            side_effect=SystemExit("/etc/hydroc/profile.json: bad"))
+        bad = SystemExit("/etc/hydroc/profile.json: bad")
+        self.d.profiles.load = mock.Mock(side_effect=bad)
+        self.d.profiles.update = mock.Mock(side_effect=bad)
         with self.assertLogs("hydroc.server", "ERROR"):
             status, body = self.request("/api/presets/delete", {"id": "user-x"})
         self.assertEqual(status, 500)

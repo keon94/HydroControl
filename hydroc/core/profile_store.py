@@ -1,21 +1,24 @@
 # SPDX-License-Identifier: MIT
 """
-hydroc.core.profile_store — the saved profile: where it's kept, what it
-holds until the user sets anything, and reading and writing it whole.
+hydroc.core.profile_store — the saved profile: what it holds until the
+user sets anything, and ProfileStore, which reads, writes and changes it
+over any Section (hydroc.storage).
 
-The daemon, the command line and the apply at boot all read the one file;
-the first of PROFILE_PATHS that exists.
+open_profile_store() is the one the service, the command line and the
+apply at boot share: the "profile" section of the machine's store. Given a
+path (the command line's --profile), a JSON file stands in for it.
 """
 
 from __future__ import annotations
 
-import json
-import os
+from collections.abc import Callable
 
-from hydroc.core import files
+from hydroc.storage import consts_storage, stores
+from hydroc.storage.base import Section, StoreError
+from hydroc.storage.jsonfile import JsonFileSection
 
-PROFILE_PATHS = ["/etc/hydroc/profile.json",
-                 os.path.expanduser("~/.config/hydroc/profile.json")]
+SECTION = "profile"
+DEFAULTS = "(built-in defaults)"
 
 DEFAULT_PROFILE = {
     # One of the machine's own performance modes (its `modes`), which hands
@@ -78,30 +81,61 @@ def migrate_profile(profile: dict) -> tuple[dict, bool]:
     return profile, changed
 
 
-def load_profile(path: str | None = None) -> tuple[dict, str]:
-    """The profile at `path`, else the first of PROFILE_PATHS that exists,
-    with renamed keys folded in (and the file healed); the built-in
-    defaults if there is none. Returns (profile, where it came from).
-    SystemExit if a file is there but can't be read."""
-    for p in ([path] if path else PROFILE_PATHS):
-        if p and os.path.exists(p):
-            try:
-                with open(p) as fh:
-                    profile = json.load(fh)
-            except (OSError, ValueError) as e:
-                raise SystemExit(f"{p}: {e}")
-            profile, changed = migrate_profile(profile)
-            if changed:
-                try:
-                    save_profile(profile, p)     # heal the file in place
-                except OSError:
-                    pass                          # in-memory migration still applies
-            return profile, p
-    return dict(DEFAULT_PROFILE), "(built-in defaults)"
+class ProfileStore:
+    """The saved profile, kept in a Section: the defaults until anything is
+    kept there, renamed keys folded in as it's read."""
+
+    def __init__(self, section: Section) -> None:
+        self._section = section
+
+    @property
+    def where(self) -> str:
+        return self._section.where
+
+    def load(self) -> tuple[dict, str]:
+        """The profile and where it came from. SystemExit if it is there
+        but can't be read."""
+        try:
+            profile = self._section.read()
+        except StoreError as e:
+            raise SystemExit(str(e))
+        if not profile:
+            return dict(DEFAULT_PROFILE), DEFAULTS
+        profile, changed = migrate_profile(profile)
+        if changed:
+            self._heal(profile)
+        return profile, self.where
+
+    def save(self, profile: dict) -> str:
+        """Keep `profile` whole. Returns where. OSError if it can't be."""
+        return self._section.write(profile)
+
+    def update(self, change: Callable[[dict], dict]) -> str:
+        """Change the profile in one step: `change` is handed it (the
+        defaults if nothing is kept) and what it returns is kept, with
+        nothing else writing in between. Returns where. OSError if it
+        can't be kept."""
+        self._section.update(lambda old: change(
+            migrate_profile(old)[0] if old else dict(DEFAULT_PROFILE)))
+        return self.where
+
+    def adopt_legacy(self) -> bool:
+        """Take the file from before the store in, once (the service's,
+        at start: it's root). True if it was."""
+        return self._section.adopt()
+
+    def _heal(self, profile: dict) -> None:
+        """Write the migrated profile back, if allowed: a user reading
+        root's profile still gets it migrated in memory."""
+        try:
+            self._section.write(profile)
+        except OSError:
+            pass
 
 
-def save_profile(profile: dict, path: str | None = None) -> str:
-    """Persist the profile, whole or not at all: a reader at the same moment
-    (an open window polling while a power change saves) finds the old file
-    or the new one. Returns the path written."""
-    return files.write_json(path or PROFILE_PATHS[0], profile)
+def open_profile_store(path: str | None = None) -> ProfileStore:
+    """The saved profile; the JSON file at `path` instead, if given."""
+    if path:
+        return ProfileStore(JsonFileSection(path))
+    return ProfileStore(stores.open_machine_section(SECTION,
+                                                    legacy=consts_storage.LEGACY_PROFILE))

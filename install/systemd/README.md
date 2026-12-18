@@ -40,11 +40,16 @@ installer names it.
 
 ## Profile
 
-Settings live in `/etc/hydroc/profile.json`. Create it from the defaults:
+Settings live in `/var/lib/hydroc/hydroc.db` (SQLite), set from the app.
+Until something is saved there the defaults apply. To edit by hand, export
+the profile as JSON, edit it, and import it:
 
-    sudo python3 -m hydroc.cli write-default-profile
+    python3 -m hydroc.cli profile export profile.json
+    sudo python3 -m hydroc.cli profile import profile.json
+    sudo python3 -m hydroc.cli apply
 
-Then edit. `apply` only writes settings that differ from actual hardware state,
+An older install's `/etc/hydroc/profile.json` is taken in on the service's
+first start and kept as `profile.json.bak`. `apply` only writes settings that differ from actual hardware state,
 and verifies every EC write by reading it back.
 
 ## Check

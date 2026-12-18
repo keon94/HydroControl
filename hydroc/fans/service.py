@@ -38,11 +38,11 @@ class FanService:
     `id` and a `name`); `refs`, what names a profile."""
 
     def __init__(self, *, hw: Hardware, load: Callable[[], tuple[dict, str | None]],
-                 save: Callable[[dict], object], cooling_now: Callable[[], str],
+                 update: Callable[[Callable[[dict], dict]], object], cooling_now: Callable[[], str],
                  coolings: Callable[[], list], refs: ProfileRefs = NO_REFS) -> None:
         self._hw = hw
         self._load = load
-        self._save = save
+        self._update = update
         self._cooling_now = cooling_now
         self._coolings = coolings
         self.refs = refs
@@ -75,16 +75,21 @@ class FanService:
         spec, why = fan_spec(machine.get())
         if spec is None:
             return {"ok": False, "error": why or "no fan curves here"}, 400
-        profile, _ = self._load()
-        try:
+        done: dict = {}
+
+        def edited(profile: dict) -> dict:
             cooling = self._cooling(payload.get("cooling") or self._cooling_now())
-            profile, name = self._edited(spec, profile, op, payload, cooling)
+            profile, done["name"] = self._edited(spec, profile, op, payload, cooling)
+            done["cooling"], done["profile"] = cooling, profile
+            return profile
+
+        try:
+            self._update(edited)
         except CurveError as e:
             return {"ok": False, "error": str(e)}, 400
-        try:
-            self._save(profile)
         except OSError as e:
             return {"ok": False, "error": str(e)}, 500
+        profile, name, cooling = done["profile"], done["name"], done["cooling"]
         log.info("fan profile %s: %s (%s)", op, name, cooling)
         out = {"ok": True, "name": name, "cooling_edited": cooling}
         if op == "save" and self._in_force(profile, name, cooling):
@@ -146,10 +151,8 @@ class FanService:
             notify.notify(f"Fan profile {name}: not all of it took",
                           "; ".join(f"{c.setting}: {c.error}" for c in bad))
         failed = {c.setting for c in bad}
-        for k, v in self._hw.normalize(settings).items():
-            if k not in failed:
-                profile[k] = v
-        self._save_quietly(profile)
+        took = {k: v for k, v in self._hw.normalize(settings).items() if k not in failed}
+        self._keep_quietly(lambda now: {**now, **took})
         return not failed
 
     def _cooling(self, cooling) -> str:
@@ -158,10 +161,10 @@ class FanService:
             raise CurveError(f"{cooling!r} isn't a cooling this machine has")
         return cooling
 
-    def _save_quietly(self, profile: dict) -> None:
-        """Save; a failure is logged, not raised: the fans have already
-        changed, and the reply should say what was done."""
+    def _keep_quietly(self, change: Callable[[dict], dict]) -> None:
+        """Change the profile; a failure is logged, not raised: the fans
+        have already changed, and the reply should say what was done."""
         try:
-            self._save(profile)
+            self._update(change)
         except OSError as e:
             log.warning("the profile was not saved: %s", e)

@@ -251,13 +251,13 @@ the first. On a G2's LCT22002 the first layer alone ran an effect on one of its 
 lights while the other only took the colour (2026-12-17), so an effect goes on both,
 after the second is cleared. `layered_units` names the units that have it; the dock
 link reads the unit's advertised name from BlueZ on connect (`bluetoothctl info`) and
-keeps it in `lpp.json`, and only such a unit is offered or sent the second layer.
+keeps it in the dock's state (`hydroc/lpp/state.py`), and only such a unit is offered or sent the second layer.
 LibreLPP's keepalive, `FE 33 00 …`, is that layer off, so it stopped any effect within
 30 s: the keepalive asks the flow meter (`FE 32`) instead, as watercooler-manager does.
 The connect sequence still sends LibreLPP's frames as they were, and what the user chose
 follows it. All of this is documented by watercooler-manager and Uniwill Control Utility,
 facts only; the two layers were seen on the G2's dock, the frames otherwise not yet
-measured here. The user's choice (`hydroc/lpp/light.py`) is kept in `lpp.json` as `{"effect", "color"}`: `system`
+measured here. The user's choice (`hydroc/lpp/light.py`) is kept in the dock's state as `{"effect", "color"}`: `system`
 sends nothing beyond the connect sequence; anything else is sent when set and again
 after every connect, so it can be chosen while the dock is away. Handing it back sends
 the default once, as the curves do. The Lighting page sets it (`POST /api/lpp/light`).
@@ -499,7 +499,7 @@ As built:
 | `hydroc-display` (`hydroc/display/daemon.py`) | user unit | Holds Hyprland's colour matrix for the display modes. |
 | desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
 | tray icon (`ui/tray/`) | user, XDG autostart | A StatusNotifierItem with a `com.canonical.dbusmenu` menu, over Gio alone (no toolkit): the figures in its tooltip and, live, in its menu (changed in place by ItemsPropertiesUpdated; `enabled` always sent, as Plasma applies only the properties sent), the presets in its menu, through the daemon's API. One per session (`com.eluktronics.HydroControl.Tray` on the session bus). |
-| `hydroc.cli` (`hydroc/cli/`, on Typer) | either | status · state · telemetry · drift · apply · doctor · locks · display · icc; a module per concept, the root app built from a table of commands (`hydroc/cli/app.py`). The service never imports it. |
+| `hydroc.cli` (`hydroc/cli/`, on Typer) | either | status · state · telemetry · drift · apply · doctor · locks · display · icc · profile; a module per concept, the root app built from a table of commands (`hydroc/cli/app.py`). The service never imports it. |
 
 **One process, separate services.** What the server does on its own is a `Service`
 (`hydroc/core/services.py`), started in order, stopped in reverse, and reported at
@@ -518,10 +518,9 @@ As built:
 
 **The HTTP surface.** `hydroc/server/` is a FastAPI app over one `Daemon`
 (`daemon.py`): the hardware, the saved profile and every service, built once
-by `main.py` and given to each route. The files it keeps (the profile,
-the dock's state, the battery lighting's, the last capture) are written
-whole or not at all (`hydroc/core/files.py`: beside the file, then moved
-over it), since a route may read one while an event saves it. The routes
+by `main.py` and given to each route. What it keeps is in the machine's
+store (below), each change in one transaction, since a route may change
+the profile while an event does too. The routes
 are thin, a module per part
 of the machine in `routes/`; what they do is in the services (`FanService`,
 `PresetService`, `PowerWatcher`, the dock's link), so the button, the events
@@ -544,6 +543,44 @@ if it stops reading; the log never waits for it. The id names the server's run,
 since the sequence restarts with it. The route is gated like a POST (Host/Origin
 and the app token): the log names devices, paths and errors. The token goes in its
 header, so the page reads the stream with `fetch()`, not `EventSource`.
+
+**Where it's kept.** `hydroc/storage/` is how the app keeps things, apart
+from what it keeps. A `Store` hands out `Section`s by name; a section is a
+set of keys with JSON values, read whole and changed by `update(change)`:
+the change gets what is kept and returns what to keep, with nothing else
+writing in between (`base.py`). Behind them: SQLite (`sqlite.py`), a JSON
+file (`jsonfile.py`: a command's `--profile`, and the files from before the
+store) and memory (tests). Each concept has its own class or functions
+over a section and doesn't know which it has: the profile
+(`core/profile_store.py`), the dock's state (`lpp/state.py`), the firmware
+the owner accepted (`core/gate.py`), the boot capture (`core/found.py`),
+the tray's figures (`ui/tray/prefs.py`), the display's modes
+(`display/daemon.py`).
+
+| Store | File | Written by | Sections |
+|---|---|---|---|
+| the machine's | `/var/lib/hydroc/hydroc.db`, 0644 | the service, as root | profile, dock, accepted_firmware, found_at_boot |
+| each user's | `$XDG_STATE_HOME/hydroc/user.db` (`~/.local/state`) | that user | tray, display |
+
+One table, `entries(section, key, value)`, the value JSON; a change
+writes only the keys that changed. A write is `BEGIN IMMEDIATE`, so two
+processes changing one section take turns (a 5 s busy timeout). The
+journal is SQLite's rollback journal, not WAL: a WAL reader writes the
+`-shm` file beside the database, which a user can't in root's folder, and
+users read the machine's file (the CLI's drift, locks, export) through a
+read-only URI. The schema is `storage/schema.py`: ordered steps, the file's
+`PRAGMA user_version` the number applied, the rest applied in the first
+write's own transaction; a file from a newer version is refused, not
+written. What a concept keeps changes shape in that concept's code
+(`migrate_profile`, `Daemon._upgrade`). A section that was a JSON file
+before the store reads that file until it's first written, which takes the
+file in and renames it `.bak` (`storage/migrate.py`).
+
+What stays a file: `/run/hydroc` (the EC lock, the token, the mark that
+the settings were applied this boot, Power Saver's and the battery
+lighting's state, all for this boot only), the panel's colour profiles in
+`/var/lib/hydroc/icc/`, the desktop's palette in `~/.config/hydroc`, and
+the page's layout in the browser's localStorage.
 
 They were separate units until 2026-12-16 (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`).
 The split bought nothing the packages don't already give, and cost a second owner of

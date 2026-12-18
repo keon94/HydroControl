@@ -91,7 +91,7 @@ class ResumeTest(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         w = PowerWatcher(light=light, saver=mock.Mock(), load=lambda: ({}, "/x"),
-                         save=lambda prof: "/x", hub=events.Hub())
+                         update=lambda change: "/x", hub=events.Hub())
         w.reconcile = lambda force=False: None
         w._after = mock.Mock()
         return w

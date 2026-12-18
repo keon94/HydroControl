@@ -26,18 +26,18 @@ can be unreadable for a moment at boot.
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-import tempfile
 import threading
 from collections.abc import Callable
 
-from hydroc.core.consts_paths import ACCEPTED_FIRMWARE_PATH
 from hydroc.core.models import FirmwareAsk
+from hydroc.storage import consts_storage, stores
+from hydroc.storage.base import Section, StoreError
 from vendors.models import PARTS, Detected
 
 log = logging.getLogger("hydroc.gate")
+
+SECTION = "accepted_firmware"        # {variant: {part: [versions]}}
 
 OPEN, ASK, UNSUPPORTED, UNCHECKED = "open", "ask", "unsupported", "unchecked"
 IGNORE, IGNORE_ONCE, EXIT = "ignore", "ignore-once", "exit"
@@ -48,9 +48,9 @@ class FirmwareGate:
     settled (the module docstring has the states)."""
 
     def __init__(self, detect: Callable[[], Detected], *,
-                 path: str = ACCEPTED_FIRMWARE_PATH) -> None:
+                 kept: Section | None = None) -> None:
         self._detect = detect
-        self._path = path
+        self._kept = kept or open_accepted()
         self._lock = threading.Lock()
         self._state: str | None = None
         self._ask: FirmwareAsk | None = None
@@ -137,10 +137,9 @@ class FirmwareGate:
 
     def _read(self) -> dict:
         try:
-            with open(self._path, encoding="utf-8") as fh:
-                saved = json.load(fh)
-            return saved if isinstance(saved, dict) else {}
-        except (OSError, ValueError):
+            return self._kept.read()
+        except StoreError as e:
+            log.warning("firmware: what the owner accepted can't be read: %s", e)
             return {}
 
     def _accepted(self, ask: FirmwareAsk) -> bool:
@@ -148,18 +147,21 @@ class FirmwareGate:
         return all(v in mine.get(p, []) for p, v in ask.running.items())
 
     def _accept(self, ask: FirmwareAsk) -> None:
-        """Keep the versions as accepted, written whole or not at all."""
-        saved = self._read()
-        mine = saved.setdefault(ask.variant, {})
-        for p, v in ask.running.items():
-            if v not in mine.setdefault(p, []):
-                mine[p].append(v)
+        """Keep the versions as accepted, with those accepted before."""
+        def accepted(saved: dict) -> dict:
+            mine = saved.setdefault(ask.variant, {})
+            for p, v in ask.running.items():
+                if v not in mine.setdefault(p, []):
+                    mine[p].append(v)
+            return saved
+
         try:
-            os.makedirs(os.path.dirname(self._path), exist_ok=True)
-            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self._path))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(saved, fh, indent=2)
-            os.replace(tmp, self._path)
+            self._kept.update(accepted)
         except OSError as e:
             log.error("firmware: couldn't keep the answer in %s (%s); "
-                      "it holds until the service restarts", self._path, e)
+                      "it holds until the service restarts", self._kept.where, e)
+
+
+def open_accepted() -> Section:
+    """Where the firmware the owner accepted is kept: the machine's store."""
+    return stores.open_machine_section(SECTION, legacy=consts_storage.LEGACY_ACCEPTED_FIRMWARE)

@@ -52,10 +52,9 @@ def set_lock(d: DaemonDep, body: Lock):
         result = lockkeys.set_lock(body.lock, body.on)
         if not result["ok"]:
             return {**result, "locks": _locks(d)}
-    profile, _ = d.load()
-    profile[lockkeys.LOCKS[body.lock].profile_key] = body.on
+    key = lockkeys.LOCKS[body.lock].profile_key
     try:
-        result["persisted"] = d.save(profile)
+        result["persisted"] = d.update(lambda profile: {**profile, key: body.on})
     except OSError as e:
         result["persisted"] = f"failed: {e}"
     return {**result, "locks": _locks(d)}

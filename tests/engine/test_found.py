@@ -26,6 +26,7 @@ import unittest
 from unittest import mock
 
 from hydroc.core import found
+from hydroc.storage.jsonfile import JsonFileSection
 
 
 class DifferencesTest(unittest.TestCase):
@@ -90,33 +91,33 @@ class PersistenceTest(unittest.TestCase):
 
     def test_round_trip(self):
         rec = found.record({"cpu_pl1": 35}, {"cpu_pl1": 45}, "boot")
-        self.assertEqual(found.write(rec, self.path), self.path)
-        back = found.read(self.path)
+        self.assertEqual(found.write(rec, JsonFileSection(self.path)), self.path)
+        back = found.read(JsonFileSection(self.path))
         self.assertEqual(back["differences"][0]["setting"], "cpu_pl1")
 
     def test_write_is_atomic_and_leaves_no_temp_files(self):
-        found.write(found.record({}, {}, "boot"), self.path)
+        found.write(found.record({}, {}, "boot"), JsonFileSection(self.path))
         leftovers = [f for f in os.listdir(os.path.dirname(self.path))
                      if f.endswith(".tmp")]
         self.assertEqual(leftovers, [])
 
     def test_unwritable_location_returns_none_rather_than_raising(self):
         self.assertIsNone(found.write(found.record({}, {}, "boot"),
-                                      "/proc/nope/found.json"))
+                                      JsonFileSection("/proc/nope/found.json")))
 
     def test_missing_file_reads_as_none(self):
-        self.assertIsNone(found.read(os.path.join(self.tmp.name, "absent")))
+        self.assertIsNone(found.read(JsonFileSection(os.path.join(self.tmp.name, "absent"))))
 
     def test_corrupt_file_reads_as_none(self):
         with open(self.path.replace("/sub", ""), "w") as fh:
             fh.write("{not json")
-        self.assertIsNone(found.read(self.path.replace("/sub", "")))
+        self.assertIsNone(found.read(JsonFileSection(self.path.replace("/sub", ""))))
 
     def test_a_json_list_is_not_a_record(self):
         p = os.path.join(self.tmp.name, "list.json")
         with open(p, "w") as fh:
             json.dump([1, 2, 3], fh)
-        self.assertIsNone(found.read(p))
+        self.assertIsNone(found.read(JsonFileSection(p)))
 
 
 class CaptureTest(unittest.TestCase):
@@ -132,7 +133,7 @@ class CaptureTest(unittest.TestCase):
         hw = mock.Mock()
         hw.read_state.return_value = {"charge_profile": "high_capacity"}
         rec = found.capture(hw, {"charge_profile": "stationary"}, "boot",
-                            self.path)
+                            JsonFileSection(self.path))
         self.assertEqual(rec["found"]["charge_profile"], "high_capacity")
         self.assertEqual(rec["differences"][0]["setting"], "charge_profile")
         self.assertEqual(rec["saved_to"], self.path)
@@ -140,7 +141,7 @@ class CaptureTest(unittest.TestCase):
     def test_a_failing_read_does_not_raise(self):
         hw = mock.Mock()
         hw.read_state.side_effect = RuntimeError("EC unavailable")
-        rec = found.capture(hw, {"cpu_pl1": 35}, "boot", self.path)
+        rec = found.capture(hw, {"cpu_pl1": 35}, "boot", JsonFileSection(self.path))
         self.assertEqual(rec["found"], {})
         self.assertEqual(rec["differences"], [])
 
@@ -148,7 +149,7 @@ class CaptureTest(unittest.TestCase):
         """The difference is worth reporting even when it cannot be saved."""
         hw = mock.Mock()
         hw.read_state.return_value = {"cpu_pl1": 20}
-        rec = found.capture(hw, {"cpu_pl1": 35}, "boot", "/proc/nope/x.json")
+        rec = found.capture(hw, {"cpu_pl1": 35}, "boot", JsonFileSection("/proc/nope/x.json"))
         self.assertIsNone(rec["saved_to"])
         self.assertEqual(rec["differences"][0]["found"], 20)
 

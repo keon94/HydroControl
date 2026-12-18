@@ -13,6 +13,8 @@ from unittest import mock
 from hydroc.core.gate import (ASK, EXIT, IGNORE, IGNORE_ONCE, OPEN, UNCHECKED, UNSUPPORTED,
                               FirmwareGate)
 from vendors.models import Detected, Firmware, FirmwareStatus
+from hydroc.storage.jsonfile import JsonFileSection
+from hydroc.storage.memory import MemoryStore
 
 KEY = "acme/rocket/r1"
 
@@ -38,7 +40,7 @@ class Gate(unittest.TestCase):
         self.opened = []
 
     def gate(self, d: Detected) -> FirmwareGate:
-        g = FirmwareGate(lambda: self.d, path=self.path)
+        g = FirmwareGate(lambda: self.d, kept=JsonFileSection(self.path))
         self.d = d
         g.start(lambda: self.opened.append(True))
         return g
@@ -155,7 +157,8 @@ class Server(unittest.TestCase):
     def setUp(self):
         from hydroc.server.daemon import Daemon
         from tests.engine.daemon_stub import MemoryProfile, client
-        self.gate = FirmwareGate(lambda: detected(ec="unverified"), path=os.devnull + "/x")
+        self.gate = FirmwareGate(lambda: detected(ec="unverified"),
+                                 kept=MemoryStore().section("accepted"))
         self.opened = []
         self.gate.start(lambda: self.opened.append(True))
         self.client = client(Daemon(gate=self.gate, profiles=MemoryProfile()))

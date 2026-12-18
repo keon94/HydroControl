@@ -54,10 +54,11 @@ class MonitoringService:
     shared readings; `load` and `save` the profile."""
 
     def __init__(self, *, load: Callable[[], tuple[dict, str | None]],
-                 save: Callable[[dict], str], samplers: dict[str, list[Sampled]],
+                 update: Callable[[Callable[[dict], dict]], object],
+                 samplers: dict[str, list[Sampled]],
                  limits: dict[str, MonitorBounds] | None = None) -> None:
         self._load = load
-        self._save = save
+        self._update = update
         self._samplers = samplers
         self._bounds = limits or bounds()
 
@@ -88,10 +89,15 @@ class MonitoringService:
             if not b.holds(ms):
                 return {"ok": False, "error": f"{src}: a whole number of ms, "
                                               f"{b.min_ms} to {b.max_ms}"}, 400
-        profile, _ = self._load()
-        was = self.intervals(profile)
-        profile.update({KEYS[src]: ms for src, ms in picked.items()})
-        self._save(profile)
+        was = self.intervals(self._load()[0])
+        chosen = {KEYS[src]: ms for src, ms in picked.items()}
+        profile: dict = {}
+
+        def with_chosen(kept: dict) -> dict:
+            profile.update(kept, **chosen)
+            return profile
+
+        self._update(with_chosen)
         self._put(self.intervals(profile))
         for src, ms in picked.items():
             if ms != was[src]:

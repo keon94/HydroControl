@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Settings kept in SQLite, not loose JSON files
+
+- What the service keeps is in one SQLite file, `/var/lib/hydroc/hydroc.db`:
+  the profile (was `/etc/hydroc/profile.json`), the dock's state (was
+  `/etc/hydroc/lpp.json`), the firmware the owner accepted and the last
+  capture taken at boot (were beside it in `/var/lib/hydroc`). What each
+  user keeps is in `~/.local/state/hydroc/user.db` (`$XDG_STATE_HOME`):
+  the tray's figures and the display's colour modes (were in
+  `~/.config/hydroc`). The page's layout stays in the browser.
+- Nothing to do on upgrade: each old file is read until its part is first
+  written, then taken in and renamed `.bak`; the profile on the service's
+  first start.
+- Every change to the profile is one transaction: a preset saved from the
+  page while the power source changed no longer loses one of the two.
+- Users read the machine's file without writing to it, so `hydroc drift`,
+  `hydroc locks` and `hydroc profile export` work without root.
+- **`hydroc profile export [FILE]`** and **`hydroc profile import FILE`**:
+  the profile as JSON, for a backup or to edit by hand, since it's no
+  longer a file. Import needs root; `hydroc apply` puts it in force.
+- `write-default-profile` and `--profile FILE` work as before; with
+  `--profile` a command reads or writes that JSON file, not the store.
+
 ### GPU power among the figures
 
 - **GPU · Power**, the card's draw in W (nvidia-smi's, as the Overview

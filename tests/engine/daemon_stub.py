@@ -37,6 +37,14 @@ class MemoryProfile:
         self.saves += 1
         return "memory"
 
+    def update(self, change) -> str:
+        return self.save(change(dict(self.profile)))
+
+    def adopt_legacy(self) -> bool:
+        return False
+
+    where = "memory"
+
 
 class Gate:
     """The firmware gate: open unless `held`."""

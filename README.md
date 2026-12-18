@@ -442,7 +442,7 @@ hl.exec_cmd("sh -c 'systemctl --user import-environment WAYLAND_DISPLAY XDG_RUNT
 
 The desktop app also starts it when it opens. Only one program can hold the
 colour matrix — if **hyprsunset** is running, the card says so; stop one.
-Settings are saved per user in `~/.config/hydroc/display.json`.
+Settings are saved per user, in `~/.local/state/hydroc/user.db`.
 
 ---
 
@@ -499,7 +499,8 @@ sudo systemctl restart hydroc-server
 ```
 
 Already using LibreLPP? Your settings migrate as a file copy — HydroControl
-reads its `state.json` format directly:
+reads its `state.json` format directly, from this path until it first
+keeps the dock's state of its own (then it takes the file in):
 
 ```bash
 sudo install -Dm644 ~/.config/lpp/state.json /etc/hydroc/lpp.json

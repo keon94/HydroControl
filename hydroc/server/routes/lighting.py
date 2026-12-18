@@ -86,11 +86,10 @@ def chin_bar(d: DaemonDep, body: ChinBar) -> dict:
     result = rgb.chinbar(body.mode, hexcol=body.color, brightness=body.brightness,
                          speed=body.speed)
     if result.get("ok"):
-        profile, _ = d.load()
-        profile.update({"chin_mode": body.mode, "chin_color": body.color,
-                        "chin_brightness": body.brightness, "chin_speed": body.speed})
+        chosen = {"chin_mode": body.mode, "chin_color": body.color,
+                  "chin_brightness": body.brightness, "chin_speed": body.speed}
         try:
-            result["persisted"] = d.save(profile)
+            result["persisted"] = d.update(lambda profile: {**profile, **chosen})
         except OSError as e:
             result["persisted"] = f"failed: {e}"
     return result
@@ -101,10 +100,7 @@ def _remember_brightness(d: Daemon, result: dict, value: int | None) -> None:
     back: the keyboard's own readback can't be trusted (hydroc.battery.dimming)."""
     if value is None or not result.get("ok") or not 0 <= value <= dimming.KEYBOARD_MAX:
         return
-    profile, _ = d.load()
-    if profile.get("kb_brightness") != value:
-        profile["kb_brightness"] = value
-        try:
-            d.save(profile)
-        except OSError:
-            pass
+    try:
+        d.update(lambda profile: {**profile, "kb_brightness": value})
+    except OSError:
+        pass

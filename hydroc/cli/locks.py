@@ -44,7 +44,7 @@ def locks(lock: Annotated[Lock | None, typer.Argument(show_default=False)] = Non
 
 def _show(profile_path: str | None, as_json: bool) -> None:
     st = lockkeys.state()
-    profile, _ = profile_store.load_profile(profile_path)
+    profile, _ = profile_store.open_profile_store(profile_path).load()
     st["defaults"] = {lock: profile.get(spec.profile_key)
                       for lock, spec in lockkeys.LOCKS.items()}
     if as_json:
@@ -64,17 +64,15 @@ def _set(lock: str, setting: Setting, profile_path: str | None) -> None:
     if os.geteuid() != 0:
         fail("setting a lock needs root: it writes to the keyboard's input device")
     key = lockkeys.LOCKS[lock].profile_key
-    profile, _ = profile_store.load_profile(profile_path)
+    kept = profile_store.open_profile_store(profile_path)
     if setting is Setting.default:
-        profile[key] = None
         typer.echo(f"{lock} lock: no default (saved to "
-                   f"{profile_store.save_profile(profile, profile_path)})")
+                   f"{kept.update(lambda p: {**p, key: None})})")
         return
     on = setting is Setting.on
     r = lockkeys.set_lock(lock, on)
     if not r["ok"]:
         fail(f"{lock} lock: FAILED -- {r['error']}")
-    profile[key] = on
-    dest = profile_store.save_profile(profile, profile_path)
+    dest = kept.update(lambda p: {**p, key: on})
     typer.echo(f"{lock} lock: {'on' if on else 'off'}"
                f"{'' if r['changed'] else ' (already)'} -- default saved to {dest}")

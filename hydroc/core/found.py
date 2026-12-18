@@ -26,11 +26,12 @@ ones should be *read* rather than applied, the way GPU mode already is.
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 
-from hydroc.core import files
-from hydroc.core.consts_paths import FOUND_PATH
+from hydroc.storage import consts_storage, stores
+from hydroc.storage.base import Section
+
+SECTION = "found_at_boot"
 
 # Keys that are live readings rather than settings. Comparing them against
 # stored intent would report a difference on every boot and teach everyone to
@@ -69,29 +70,33 @@ def record(found: dict, intent: dict, reason: str) -> dict:
     }
 
 
-def write(rec: dict, path: str = FOUND_PATH) -> str | None:
-    """Persist atomically. Returns the path, or None if it could not be saved.
+def open_found() -> Section:
+    """Where the last capture is kept: the machine's store."""
+    return stores.open_machine_section(SECTION, legacy=consts_storage.LEGACY_FOUND)
+
+
+def write(rec: dict, kept: Section | None = None) -> str | None:
+    """Keep the capture, replacing the last. Returns where, or None if it
+    could not be kept.
 
     Never raises. This runs immediately before the boot-time apply, and a
     diagnostic that cannot be written must not stop settings being restored.
     """
     try:
-        return files.write_json(path, rec)
+        return (kept or open_found()).write(rec)
     except OSError:
         return None
 
 
-def read(path: str = FOUND_PATH) -> dict | None:
+def read(kept: Section | None = None) -> dict | None:
     """The last capture, or None. Never raises."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            rec = json.load(fh)
-        return rec if isinstance(rec, dict) else None
-    except (OSError, ValueError):
+        return (kept or open_found()).read() or None
+    except OSError:
         return None
 
 
-def capture(hw, intent: dict, reason: str, path: str = FOUND_PATH) -> dict:
+def capture(hw, intent: dict, reason: str, kept: Section | None = None) -> dict:
     """Read the hardware and save what it was holding. Never raises.
 
     Returns the record even when it could not be written, so a caller can still
@@ -102,5 +107,5 @@ def capture(hw, intent: dict, reason: str, path: str = FOUND_PATH) -> dict:
     except Exception:                                    # noqa: BLE001
         found = {}
     rec = record(found, intent, reason)
-    rec["saved_to"] = write(rec, path)
+    rec["saved_to"] = write(rec, kept)
     return rec

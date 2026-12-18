@@ -515,7 +515,7 @@ section's range (nothing changed) or adding a patch.
 | no variant matches, or refused | "This device is not supported", then closes | held |
 | couldn't decide: config/ or a class broken, the chassis unreadable | what went wrong, Try again | held |
 
-- **Ignore** keeps the answer in `/var/lib/hydroc/accepted-firmware.json`,
+- **Ignore** keeps the answer in the machine's store (`/var/lib/hydroc/hydroc.db`),
   for this variant and the unverified versions only. A later firmware asks
   again. The owner takes responsibility for what is written.
 - **Ignore Once** runs it until the service restarts.
