@@ -133,6 +133,12 @@ export const CURVE_T_MAX = 100;
 export const CURVE_T_TICKS: readonly number[] = [30, 40, 50, 60, 70, 80, 90, 100];
 export const CURVE_Y_TICKS: readonly number[] = [0, 25, 50, 75, 100];
 
+/**
+ * How long the dock's fill routine runs, in seconds, said before it starts:
+ * the daemon's status carries the length only while it runs (`priming`).
+ */
+export const DOCK_FILL_S_DEFAULT = 68;
+
 /** The tooltip on a profile of the machine's or the dock's own. */
 export const BUILTIN_TIP = "The machine's own: read-only. Right-click to add a profile of your own from it.";
 

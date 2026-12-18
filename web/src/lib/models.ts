@@ -4,7 +4,7 @@
  * daemon says (those shapes are the generated client's, `$client`).
  * The TypeScript counterpart of a Python `models.py`.
  */
-import type { LogEvent, Telemetry } from "$client";
+import type { FanCurve, LogEvent, PumpCurve, Telemetry } from "$client";
 
 /** What the page was opened with: the window's token, and whether to skip motion. */
 export interface Session {
@@ -152,6 +152,16 @@ export interface ChinDraft {
 export interface DockLightDraft {
   readonly effect: string;
   readonly color: string;
+}
+
+/**
+ * Changes to a dock profile, not saved yet: its fan and pump curves, each
+ * null for the system's (nothing sent).
+ */
+export interface DockDraft {
+  name: string;
+  fan: FanCurve | null;
+  pump: PumpCurve | null;
 }
 
 /** Where the statistics pane sits: under the title bar, or under everything. */

@@ -13,6 +13,8 @@
   import { statsQuery, statsShown } from "./lib/stats";
 
   import Battery from "./battery/Battery.svelte";
+  import Dock from "./dock/Dock.svelte";
+  import { DockPage } from "./dock/dock.svelte";
   import Lighting from "./lighting/Lighting.svelte";
   import { LightingPage } from "./lighting/lighting.svelte";
   import Fans from "./fans/Fans.svelte";
@@ -45,6 +47,11 @@
   let sideWidth = $state(0);
   // A page that edits keeps its draft while another section is shown.
   const fans = new FansPage(daemon);
+  const dock = new DockPage(daemon);
+  // The dock's section is listed while its link runs: it goes when the link does.
+  $effect(() => {
+    if (section === "lpp" && !daemon.dockRunning) section = "overview";
+  });
   // The GPU's figures are asked for only while one of its graphs is in view:
   // reading them can wake it. The statistics pane's figures, while it shows
   // them. The stream is opened again when either changes, and closed with the page.
@@ -79,6 +86,8 @@
           <Lighting {daemon} page={lighting} />
         {:else if section === "fans"}
           <Fans {daemon} page={fans} />
+        {:else if section === "lpp"}
+          <Dock {daemon} page={dock} />
         {:else if section === "sys"}
           <System {daemon} />
         {:else if section === "settings"}
