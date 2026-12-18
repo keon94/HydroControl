@@ -148,36 +148,6 @@ class InForce(unittest.TestCase):
         self.assertEqual(fp.active(SPEC, prof, two(CURVE_L), "air"), "Mine")
 
 
-class Upgrade(unittest.TestCase):
-    """Those saved across coolings ("fan_profiles"), split into each."""
-
-    def test_each_cooling_gets_its_curves_under_the_same_name(self):
-        prof = {fp.LEGACY_KEY: {"Hush": {"cooling": {"air": two(HUSH), "water": two(CALM)}},
-                                "Flat": two(HUSH),
-                                "AirOnly": {"cooling": {"air": two(CALM)}}},
-                fp.LEGACY_FOR_KEY: {"water": "Hush"}, "x": 1}
-        out = fp.upgrade(prof, BOTH)
-        self.assertNotIn(fp.LEGACY_KEY, out)
-        self.assertEqual(out[fp.LEGACY_FOR_KEY], {"water": "Hush"})   # the presets' to take
-        self.assertEqual(out[fp.KEY]["air"], {"Hush": two(HUSH), "Flat": two(HUSH),
-                                              "AirOnly": two(CALM)})
-        self.assertEqual(out[fp.KEY]["water"], {"Hush": two(CALM), "Flat": two(HUSH),
-                                                "AirOnly": two(CALM)})
-        self.assertEqual(out["x"], 1)
-        self.assertIn(fp.LEGACY_KEY, prof)
-
-    def test_one_already_in_a_cooling_is_kept(self):
-        prof = {fp.KEY: {"air": {"Hush": two(CALM)}},
-                fp.LEGACY_KEY: {"Hush": two(HUSH)}}
-        out = fp.upgrade(prof, BOTH)
-        self.assertEqual(out[fp.KEY], {"air": {"Hush": two(CALM)},
-                                       "water": {"Hush": two(HUSH)}})
-
-    def test_nothing_to_upgrade_is_the_same_profile(self):
-        prof = hush_calm()
-        self.assertIs(fp.upgrade(prof, BOTH), prof)
-
-
 class Status(unittest.TestCase):
 
     def test_fan_status_lists_each_coolings_and_names_the_one_in_force(self):

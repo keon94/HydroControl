@@ -213,10 +213,6 @@ class Lpp(DockAdapter):
         return frame(CMD_LIGHT, LIGHT_ON, *light.rgb, code)
 
     @override
-    def pump_mode_of(self, code: int) -> str | None:
-        return self._names.get(code)
-
-    @override
     def describe(self, f: bytes) -> str:
         if len(f) != FRAME_LEN or f[0] != FRAME_START:
             return f.hex(" ")

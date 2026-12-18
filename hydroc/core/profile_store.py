@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from hydroc.storage import consts_storage, stores
+from hydroc.storage import stores
 from hydroc.storage.base import Section, StoreError
 from hydroc.storage.jsonfile import JsonFileSection
 
@@ -62,28 +62,9 @@ DEFAULT_PROFILE = {
 }
 
 
-# Settings that were renamed. A profile written before the rename keeps the old
-# key, and because nothing writes the old key back it becomes permanent phantom
-# drift: the UI reports a difference no action can resolve.
-LEGACY_KEYS = {"cpu_power_limit": "cpu_pl1"}
-
-
-def migrate_profile(profile: dict) -> tuple[dict, bool]:
-    """Fold renamed keys into their replacements. Returns (profile, changed)."""
-    changed = False
-    for old, new in LEGACY_KEYS.items():
-        if old not in profile:
-            continue
-        if new not in profile and profile[old] is not None:
-            profile[new] = profile[old]
-        del profile[old]
-        changed = True
-    return profile, changed
-
-
 class ProfileStore:
     """The saved profile, kept in a Section: the defaults until anything is
-    kept there, renamed keys folded in as it's read."""
+    kept there."""
 
     def __init__(self, section: Section) -> None:
         self._section = section
@@ -101,9 +82,6 @@ class ProfileStore:
             raise SystemExit(str(e))
         if not profile:
             return dict(DEFAULT_PROFILE), DEFAULTS
-        profile, changed = migrate_profile(profile)
-        if changed:
-            self._heal(profile)
         return profile, self.where
 
     def save(self, profile: dict) -> str:
@@ -115,27 +93,12 @@ class ProfileStore:
         defaults if nothing is kept) and what it returns is kept, with
         nothing else writing in between. Returns where. OSError if it
         can't be kept."""
-        self._section.update(lambda old: change(
-            migrate_profile(old)[0] if old else dict(DEFAULT_PROFILE)))
+        self._section.update(lambda old: change(old or dict(DEFAULT_PROFILE)))
         return self.where
-
-    def adopt_legacy(self) -> bool:
-        """Take the file from before the store in, once (the service's,
-        at start: it's root). True if it was."""
-        return self._section.adopt()
-
-    def _heal(self, profile: dict) -> None:
-        """Write the migrated profile back, if allowed: a user reading
-        root's profile still gets it migrated in memory."""
-        try:
-            self._section.write(profile)
-        except OSError:
-            pass
 
 
 def open_profile_store(path: str | None = None) -> ProfileStore:
     """The saved profile; the JSON file at `path` instead, if given."""
     if path:
         return ProfileStore(JsonFileSection(path))
-    return ProfileStore(stores.open_machine_section(SECTION,
-                                                    legacy=consts_storage.LEGACY_PROFILE))
+    return ProfileStore(stores.open_machine_section(SECTION))

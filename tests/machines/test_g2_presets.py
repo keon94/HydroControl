@@ -26,8 +26,7 @@ class G2Presets(unittest.TestCase):
         self.m = machine.get()
         self.profile: dict = {}
         saved = SimpleNamespace(load=lambda: (dict(self.profile), None), save=self._save,
-                                update=lambda change: self._save(change(dict(self.profile))),
-                                adopt_legacy=lambda: False, where="p")
+                                update=lambda change: self._save(change(dict(self.profile))), where="p")
         self.d = Daemon(hw=hardware.Hardware(), profiles=saved, gate=Gate())
         p = mock.patch.object(hardware.gpumode, "status", return_value={})
         p.start()

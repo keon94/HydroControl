@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from hydroc.storage.memory import MemoryStore
 from ui.tray import prefs, view
 from ui.tray.models import CHECKMARK, RADIO, MenuItem, TrayPrefs
 
@@ -136,10 +137,8 @@ class Prefs(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp,
-                                     "XDG_STATE_HOME": os.path.join(self.tmp, "state")}).start()
+        mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.path.join(self.tmp, "state")}).start()
         self.addCleanup(mock.patch.stopall)
-        self.legacy = os.path.join(self.tmp, "hydroc", "tray.json")
 
     def test_the_default_leaves_the_gpu_asleep(self):
         self.assertEqual(prefs.shown(prefs.load(), CATALOG), ["cpu_temp", "battery_pct"])
@@ -156,21 +155,11 @@ class Prefs(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.tmp, "state", "hydroc", "user.db")))
         self.assertEqual(prefs.load(), TrayPrefs(items=["cpu_temp"]))
 
-    def test_the_old_file_is_taken_in(self):
-        os.makedirs(os.path.dirname(self.legacy))
-        with open(self.legacy, "w") as f:
-            f.write('{"items": ["gpu_core"]}')
-        self.assertEqual(prefs.load(), TrayPrefs(items=["gpu_core"]))
-        prefs.save(prefs.toggled(prefs.load(), CATALOG, "cpu_temp"))
-        self.assertFalse(os.path.exists(self.legacy))
-        self.assertEqual(prefs.load(), TrayPrefs(items=["gpu_core", "cpu_temp"]))
-
-    def test_a_bad_file_is_the_default(self):
-        os.makedirs(os.path.dirname(self.legacy))
-        for bad in ("{", '{"items": [1]}', "[]"):
-            with open(self.legacy, "w") as f:
-                f.write(bad)
-            self.assertEqual(prefs.load(), TrayPrefs())
+    def test_bad_choices_are_the_default(self):
+        kept = MemoryStore().section("tray")
+        for bad in ({"items": [1]}, {"items": "cpu_temp"}):
+            kept.write(bad)
+            self.assertEqual(prefs.load(kept), TrayPrefs())
 
 
 @unittest.skipUnless(importlib.util.find_spec("gi"), "PyGObject isn't installed")

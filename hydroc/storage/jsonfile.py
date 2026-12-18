@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 """
 hydroc.storage.jsonfile — a Section that is one JSON file: the command
-line's --profile, and each file the app kept before the store, read until
-it is taken in (hydroc.storage.migrate).
+line's --profile, and a profile exported or imported.
 
 Written whole (hydroc.storage.files), so a reader finds the old file or
 the new one. A change holds a lock in this process only: two processes
@@ -35,12 +34,9 @@ class JsonFileSection(Section):
     def where(self) -> str:
         return self.path
 
-    def exists(self) -> bool:
-        return os.path.exists(self.path)
-
     @override
     def read(self) -> dict:
-        if not self.exists():
+        if not os.path.exists(self.path):
             return {}
         try:
             with open(self.path, encoding="utf-8") as fh:
@@ -60,8 +56,3 @@ class JsonFileSection(Section):
             except OSError as e:
                 raise StoreError(f"{self.path}: {e}") from e
         return new
-
-    def retire(self, suffix: str) -> str:
-        """Move the file aside, to its name + `suffix`. Returns where."""
-        os.replace(self.path, self.path + suffix)
-        return self.path + suffix

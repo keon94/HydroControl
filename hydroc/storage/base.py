@@ -5,9 +5,8 @@ from how: a Store hands out Sections by name, and a Section is a set of
 keys with JSON values, read whole and changed in one step.
 
 The implementations: sqlite (the machine's file and each user's),
-jsonfile (one JSON file: the command line's --profile, and the files from
-before the store), memory (tests); and migrate, a section read from its
-old JSON file until it is first written. What a concept keeps -- the profile,
+jsonfile (one JSON file: the command line's --profile, a profile exported
+or imported), memory (tests). What a concept keeps -- the profile,
 the dock's state -- is a class of its own over a Section, and doesn't know
 which it has.
 """
@@ -46,11 +45,6 @@ class Section(ABC):
         """Replace it with `data`. Returns where it's kept."""
         self.update(lambda _old: data)
         return self.where
-
-    def adopt(self) -> bool:
-        """Take in what it was kept in before the store, if anything
-        (hydroc.storage.migrate). True if something was."""
-        return False
 
 
 class Store(ABC):

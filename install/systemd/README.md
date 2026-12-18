@@ -48,8 +48,8 @@ the profile as JSON, edit it, and import it:
     sudo python3 -m hydroc.cli profile import profile.json
     sudo python3 -m hydroc.cli apply
 
-An older install's `/etc/hydroc/profile.json` is taken in on the service's
-first start and kept as `profile.json.bak`. `apply` only writes settings that differ from actual hardware state,
+An older install's `/etc/hydroc/profile.json` is not read: import it once
+as above. `apply` only writes settings that differ from actual hardware state,
 and verifies every EC write by reading it back.
 
 ## Check

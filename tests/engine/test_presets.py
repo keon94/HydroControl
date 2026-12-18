@@ -42,8 +42,13 @@ CURVE_L = [list(p) for p in CURVE]
 C, G = [{"name": "False", "args": ""}], [{"name": "Echo", "args": "x"}]
 
 
-def mine(**over) -> dict:
-    return {"id": "user-cool", "label": "Cool", "base": "quiet", **over}
+def mine(*, cooling=None, **over) -> dict:
+    """The user's preset "Cool", its id, label and base as `over` gives
+    them; the rest of `over` are its air settings, unless `cooling` gives
+    each cooling's."""
+    head = {k: over.pop(k) for k in ("id", "label", "base") if k in over}
+    return {"id": "user-cool", "label": "Cool", "base": "quiet", **head,
+            "cooling": cooling if cooling is not None else {"air": over}}
 
 
 class Base(unittest.TestCase):
@@ -290,11 +295,6 @@ class Coolings(Base):
         self.assertEqual((air.cooling, wet.cooling), ("air", "water"))
         self.assertEqual((air.id, air.base), (wet.id, wet.base))
 
-    def test_a_preset_from_before_coolings_has_its_settings_in_each(self):
-        prof = {presets.KEY: [mine(gpu_ctgp_offset=7)]}
-        for c in BOTH:
-            self.assertEqual(presets.find(self.m, prof, "user-cool", c).gpu_ctgp_offset, 7)
-
     def test_a_cooling_it_has_none_for_takes_its_air_settings(self):
         prof = {presets.KEY: [mine(cooling={"air": {"gpu_ctgp_offset": 5}})]}
         self.assertEqual(presets.find(self.m, prof, "user-cool", "water").gpu_ctgp_offset, 5)
@@ -333,14 +333,12 @@ class Coolings(Base):
         self.assertEqual(blocks["air"], {"gpu_ctgp_offset": 5})
         self.assertEqual(p.cooling, "water")
 
-    def test_saving_an_old_preset_keeps_its_settings_in_the_rest(self):
+    def test_saving_one_cooling_keeps_the_rest(self):
         prof = {presets.KEY: [mine(gpu_ctgp_offset=7)]}
         prof, _ = presets.save(self.m, prof, "Cool", "quiet", None, 12,
                                pid="user-cool", cooling="water", coolings=BOTH)
-        r = prof[presets.KEY][0]
-        self.assertEqual(r["cooling"], {"air": {"gpu_ctgp_offset": 7},
-                                        "water": {"gpu_ctgp_offset": 12}})
-        self.assertNotIn("gpu_ctgp_offset", r, "the flat settings were kept as well")
+        self.assertEqual(prof[presets.KEY][0]["cooling"],
+                         {"air": {"gpu_ctgp_offset": 7}, "water": {"gpu_ctgp_offset": 12}})
 
     def test_a_new_preset_has_every_cooling(self):
         prof, _ = presets.save(self.m, {}, "New", "fast", None, 8, coolings=BOTH)
@@ -450,8 +448,7 @@ class ServerStub(Base):
         self.profile: dict = {}
         self.cooling, self.kinds = daemon.cooling_now, daemon.coolings
         saved = SimpleNamespace(load=lambda: (dict(self.profile), None), save=self._save,
-                                update=lambda change: self._save(change(dict(self.profile))),
-                                adopt_legacy=lambda: False, where="p")
+                                update=lambda change: self._save(change(dict(self.profile))), where="p")
         self.d = Daemon(hw=Hardware(), profiles=saved, gate=Gate(),
                         cooling=lambda: self.cooling(), kinds=lambda: self.kinds())
 

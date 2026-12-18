@@ -55,9 +55,6 @@ class StubDock(DockAdapter):
     def init_frames(self):
         return ()
 
-    def pump_mode_of(self, code):
-        return {2: "low"}.get(code)
-
 
 class Sensors:
     def __init__(self):
@@ -245,15 +242,6 @@ class PumpOffTest(Base):
         out = self.go(daemon.dispatch(self.link(), {"op": "curves", "pump": [[30, "off"]]}))
         self.assertFalse(out["ok"])
         self.assertEqual(out["pump_off"], "off")
-
-
-class StateTest(Base):
-
-    def test_a_fixed_fan_and_pump_of_old_keep_the_dock_as_it_was(self):
-        d = self.link({"fan": 25, "pump": "low", "address": "AA"})
-        self.go(d.reapply())
-        self.assertEqual(d.sent, ["fan 25", "pump low"])
-        self.assertEqual(d.address, "AA")
 
 
 class DispatchTest(Base):

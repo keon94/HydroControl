@@ -33,10 +33,9 @@ from hydroc.keyboard import lockkeys
 from hydroc.lighting import rgb
 from hydroc.lpp import events as lpp_events
 from hydroc.lpp.profile_service import DockProfiles
-from hydroc.lpp.service import DockService, saved_curves
+from hydroc.lpp.service import DockService
 from hydroc.performance import cooling as preset_cooling
 from hydroc.performance import presets as preset_list
-from hydroc.performance import tools
 from hydroc.performance.button import ProfileButton
 from hydroc.performance.service import PresetService
 from hydroc.security import apitoken
@@ -184,7 +183,6 @@ class Daemon:
         when the hub first reads."""
         hub = events.hub
         self.services.add(
-            Simple("profile-upgrade", self._upgrade),
             Simple("fan-curves", self._watch_fan_curves),
             ApplyService(hub, self._apply_saved),
             Simple("tokens", self.tokens.start, self.tokens.stop),
@@ -197,34 +195,6 @@ class Daemon:
             self.dock,
             Simple("events", hub.start, hub._stop_monitor, hub.status),
         )
-
-    def _upgrade(self) -> None:
-        """The saved profile as kept before presets named what cools,
-        upgraded once, before anything reads it (preset_cooling.upgrade);
-        and with tools as they're kept now (tools.upgrade). First the file
-        it was kept in before the store, taken in once."""
-        if self.profiles.adopt_legacy():
-            log.info("profile taken into %s", self.profiles.where)
-        profile, _ = self.load()
-        if self._upgraded(profile, []) == profile:
-            return                               # nothing to upgrade: nothing written
-        notes: list[str] = []
-        self.update(lambda p: self._upgraded(p, notes))
-        for note in notes:
-            log.warning("profile upgraded: %s", note)
-
-    def _upgraded(self, profile: dict, notes: list[str]) -> dict:
-        """`profile` upgraded, with a note in `notes` for each step taken."""
-        adapter = lpp_events.dock()
-        out = preset_cooling.upgrade(
-            profile, [k.id for k in self.coolings()], adapter=adapter,
-            dock_now=saved_curves(adapter) if adapter is not None else None)
-        if out != profile:
-            notes.append("fan profiles by cooling, presets name them")
-        kept = tools.upgrade(out)
-        if kept is not out:
-            notes.append("shell scripts dropped, tools kept as lists")
-        return kept
 
     def _apply_saved(self, reason: str):
         """The saved profile into the hardware, through this process's own

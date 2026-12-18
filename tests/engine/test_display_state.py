@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""The display modes kept in the user's store, from display.json before."""
+"""The display modes kept in the user's store."""
 
-import json
 import os
 import tempfile
 import unittest
@@ -15,8 +14,7 @@ class DisplayStateTest(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp,
-                                     "XDG_STATE_HOME": os.path.join(self.tmp, "state")}).start()
+        mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.path.join(self.tmp, "state")}).start()
         self.addCleanup(mock.patch.stopall)
 
     def test_nothing_kept_is_a_new_state(self):
@@ -30,16 +28,11 @@ class DisplayStateTest(unittest.TestCase):
         daemon.save_state(state, kept)
         self.assertEqual(daemon.load_state(kept), state)
 
-    def test_the_old_file_is_read_then_taken_in(self):
+    def test_kept_in_the_users_store(self):
         state = colormodes.new_state()
         state["mode"] = next(m for m in colormodes.MODES if m != state["mode"])
-        legacy = os.path.join(self.tmp, "hydroc", "display.json")
-        os.makedirs(os.path.dirname(legacy))
-        with open(legacy, "w") as fh:
-            json.dump(state, fh)
-        self.assertEqual(daemon.load_state(), state)
         daemon.save_state(state)
-        self.assertFalse(os.path.exists(legacy))
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "state", "hydroc", "user.db")))
         self.assertEqual(daemon.load_state(), state)
 
 

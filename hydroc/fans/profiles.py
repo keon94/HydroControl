@@ -15,9 +15,7 @@ force puts it in force. The fans left to the system are no profile.
 The user's live in the profile under "fan_profiles_by_cooling":
 {cooling id: {name: {fan: [[up, down, duty], ...]}}}. Every one is checked
 against the machine's limits when saved and again when read: one that
-doesn't fit isn't offered. Those saved before each cooling had its own
-("fan_profiles": {name: {"cooling": {cooling id: curves}}}) are split by
-upgrade(), one in each cooling, under the same name.
+doesn't fit isn't offered.
 
 Which profile is in force is worked out from the curves in force, never
 from a remembered name alone: a point dragged is a profile no longer. The
@@ -32,8 +30,6 @@ from vendors.models import FanCurves
 
 KEY = "fan_profiles_by_cooling"   # profile: {cooling id: {name: curves}}
 LAST_KEY = "fan_profile"          # profile: the one last put in force
-LEGACY_KEY = "fan_profiles"       # profile: one set across coolings, before
-LEGACY_FOR_KEY = "fan_profile_for"  # profile: {cooling id: name}, before presets chose
 NAME_MAX = 40
 
 Curves = dict[str, list[list[int]]]          # {fan: [[up, down, duty], ...]}
@@ -151,31 +147,3 @@ def delete(profile: dict, name: str, *, cooling: str) -> dict:
         raise CurveError("only your own fan profiles can be deleted")
     del saved[name]
     return _with(profile, cooling, saved)
-
-
-def _legacy_in(raw: dict, cooling: str):
-    """A profile saved across coolings: its curves in `cooling`, else its
-    air ones, else the flat ones saved before there were coolings."""
-    blocks = raw.get("cooling") if isinstance(raw.get("cooling"), dict) else {}
-    for c in (cooling, "air"):
-        if isinstance(blocks.get(c), dict):
-            return blocks[c]
-    return raw
-
-
-def upgrade(profile: dict, coolings: list[str]) -> dict:
-    """`profile` with the fan profiles saved across coolings split into one
-    in each of `coolings`, under the same name: each the curves it had
-    there. Unchanged if there are none. Which was chosen for a cooling
-    (LEGACY_FOR_KEY) is left for the presets to take up."""
-    legacy = profile.get(LEGACY_KEY)
-    if not isinstance(legacy, dict):
-        return profile
-    out = {k: v for k, v in profile.items() if k != LEGACY_KEY}
-    for c in coolings:
-        mine = _saved(out, c)
-        for name, raw in legacy.items():
-            if isinstance(raw, dict) and name not in mine:
-                mine[name] = _legacy_in(raw, c)
-        out = _with(out, c, mine)
-    return out

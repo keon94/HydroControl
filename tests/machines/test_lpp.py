@@ -118,12 +118,6 @@ class PumpModeTest(unittest.TestCase):
         self.assertEqual(dock().pump_frame("low")[4], 2)
         self.assertEqual(dock().pump_frame("high")[4], 0)
 
-    def test_codes_read_back_to_names(self):
-        d = dock()
-        for name, code in self.codes().items():
-            self.assertEqual(d.pump_mode_of(code), name)
-        self.assertIsNone(d.pump_mode_of(9))
-
     def test_unknown_mode_is_rejected(self):
         with self.assertRaises(ValueError):
             dock().pump_frame("turbo")

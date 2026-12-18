@@ -31,7 +31,7 @@ import threading
 from collections.abc import Callable
 
 from hydroc.core.models import FirmwareAsk
-from hydroc.storage import consts_storage, stores
+from hydroc.storage import stores
 from hydroc.storage.base import Section, StoreError
 from vendors.models import PARTS, Detected
 
@@ -164,4 +164,4 @@ class FirmwareGate:
 
 def open_accepted() -> Section:
     """Where the firmware the owner accepted is kept: the machine's store."""
-    return stores.open_machine_section(SECTION, legacy=consts_storage.LEGACY_ACCEPTED_FIRMWARE)
+    return stores.open_machine_section(SECTION)

@@ -71,19 +71,6 @@ _log = logging.getLogger("hydroc.lpp")
 OFF_VALUES = ("off", "0", "no", "false")      # HYDROC_LPP: the link not started
 
 
-def saved_curves(proto: DockAdapter) -> DockCurves:
-    """The curves kept for the dock, read without a link: what it runs at
-    on its next connect. Both the system's if there are none, or none that
-    fit."""
-    try:
-        saved = open_state().read()
-    except OSError:
-        return DockCurves()
-    got, _ = curves.from_state(saved, proto.fan_range, proto.pump_modes,
-                               proto.pump_mode_of, proto.pump_off)
-    return got
-
-
 def log(msg: str) -> None:
     _log.info("%s", msg)
 
@@ -145,11 +132,8 @@ class DockLink:
         self.held = saved.get("held") is True
         if isinstance(saved.get("unit"), str):
             self.unit = saved["unit"]
-        # A file from before the curves holds a fixed fan and pump: each is
-        # read as a flat curve, so the dock runs as it did.
         self.curves, problems = curves.from_state(
-            saved, self.proto.fan_range, self.proto.pump_modes, self.proto.pump_mode_of,
-            self.proto.pump_off)
+            saved, self.proto.fan_range, self.proto.pump_modes, self.proto.pump_off)
         self.light, light_problems = light.from_state(saved, self.proto.light_effects_of(self.unit))
         for p in problems + light_problems:
             log(f"{self._kept.where}: {p}; left to the system")

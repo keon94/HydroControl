@@ -172,30 +172,5 @@ class Run(unittest.TestCase):
         self.assertEqual(runs.last(), {})
 
 
-class Upgrade(unittest.TestCase):
-    def test_the_scripts_tools_replaced_are_dropped_everywhere(self):
-        profile = {"cpu_script_system": False, "cpu_script": "x", "gpu_script_system": True,
-                   "native_mode": "quiet",
-                   "presets": [{"id": "user-a", "cooling": {"air": {"gpu_script": "y",
-                                                                    "cpu_power_w": {"a": 1}}}},
-                               {"id": "user-b", "cpu_script": "z"}]}
-        self.assertEqual(tools.upgrade(profile), {
-            "native_mode": "quiet",
-            "presets": [{"id": "user-a", "cooling": {"air": {"cpu_power_w": {"a": 1}}}},
-                        {"id": "user-b"}]})
-
-    def test_a_parts_one_tool_becomes_its_list(self):
-        one = {"name": "LACT", "args": "profile set A"}
-        profile = {"gpu_tool_system": False, "gpu_tool": one, "cpu_tool_system": True,
-                   "presets": [{"id": "user-a", "cooling": {"air": {"gpu_tool": one}}}]}
-        self.assertEqual(tools.upgrade(profile), {
-            "gpu_tools_system": False, "gpu_tools": [one], "cpu_tools_system": True,
-            "presets": [{"id": "user-a", "cooling": {"air": {"gpu_tools": [one]}}}]})
-
-    def test_a_profile_as_kept_now_is_the_same_one(self):
-        profile = {"native_mode": "quiet", "gpu_tools_system": True, "presets": [{"id": "user-a"}]}
-        self.assertIs(tools.upgrade(profile), profile)
-
-
 if __name__ == "__main__":
     unittest.main()

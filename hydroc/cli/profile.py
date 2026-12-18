@@ -53,7 +53,6 @@ def import_(file: File, profile_path: ProfilePath = None) -> None:
         fail(str(e))
     if not profile:
         fail(f"{file}: no profile there")
-    profile, _ = profile_store.migrate_profile(profile)
     kept = profile_store.open_profile_store(profile_path)
     try:
         kept.save(profile)

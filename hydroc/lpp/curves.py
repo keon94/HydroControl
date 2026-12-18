@@ -172,19 +172,13 @@ def as_dict(curve: Curve | None) -> dict | None:
 
 
 def from_state(saved: dict, fan_range: Sequence[int], modes: Sequence[str],
-               pump_mode_of=lambda code: None,
                pump_off: str | None = None) -> tuple[DockCurves, list[str]]:
-    """The curves the state file holds, and what in it was refused (each
-    refused one is the system's).
-
-    A file from before there were curves holds a fixed "fan" and "pump":
-    each becomes a curve flat at that value, so the dock runs as it did."""
+    """The curves the dock's state holds, and what in it was refused (each
+    refused one is the system's)."""
     problems: list[str] = []
 
-    def one(key, legacy, check, flat):
+    def one(key, check):
         raw = saved.get(key)
-        if raw is None and key not in saved and legacy is not None:
-            raw = [[TEMP_MIN_C, flat(legacy)]] if flat(legacy) is not None else None
         if raw is None:
             return None
         try:
@@ -193,16 +187,8 @@ def from_state(saved: dict, fan_range: Sequence[int], modes: Sequence[str],
             problems.append(str(e))
             return None
 
-    def flat_pump(v):
-        if v in modes:
-            return v
-        return pump_mode_of(v) if isinstance(v, int) else None   # a raw code, older still
-
-    def flat_fan(v):
-        return max(fan_range[0], min(fan_range[1], v)) if isinstance(v, int) else None
-
-    fan = one(FAN_KEY, saved.get("fan"), lambda r: check_fan(r, fan_range), flat_fan)
-    pump = one(PUMP_KEY, saved.get("pump"), lambda r: check_pump(r, modes, pump_off), flat_pump)
+    fan = one(FAN_KEY, lambda r: check_fan(r, fan_range))
+    pump = one(PUMP_KEY, lambda r: check_pump(r, modes, pump_off))
     return DockCurves(fan, pump), problems
 
 

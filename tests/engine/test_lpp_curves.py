@@ -6,7 +6,7 @@ import unittest
 from vendors.models import Reading
 
 from hydroc.lpp import curves
-from hydroc.lpp.models import Curve, CurvePoint, DockCurves
+from hydroc.lpp.models import CurvePoint, DockCurves
 
 MODES = ("low", "medium", "high", "max")
 FAN = [[30, 20], [60, 50], [80, 100]]
@@ -150,24 +150,15 @@ class Following(unittest.TestCase):
 class State(unittest.TestCase):
 
     def load(self, saved):
-        return curves.from_state(saved, (0, 100), MODES, {2: "low"}.get)
+        return curves.from_state(saved, (0, 100), MODES)
 
     def test_round_trip(self):
         d = DockCurves(curves.check_fan({"points": FAN, "hysteresis_c": 5}), None)
         got, problems = self.load(curves.to_state(d))
         self.assertEqual((got, problems), (d, []))
 
-    def test_a_fixed_fan_and_pump_of_old_become_flat_curves(self):
-        got, _ = self.load({"fan": 25, "pump": "low", "address": "x"})
-        self.assertEqual(got.fan, Curve((CurvePoint(30, 25),), curves.HYSTERESIS_C))
-        self.assertEqual(got.pump.points, (CurvePoint(30, "low"),))
-
-    def test_a_raw_pump_code_older_still(self):
-        got, _ = self.load({"pump": 2})
-        self.assertEqual(got.pump.points, (CurvePoint(30, "low"),))
-
     def test_saved_as_the_systems_stays_so(self):
-        got, _ = self.load({"fan": 25, "fan_curve": None, "pump_curve": None})
+        got, _ = self.load({"fan_curve": None, "pump_curve": None})
         self.assertEqual(got, DockCurves())
 
     def test_a_bad_curve_is_the_systems_and_said(self):

@@ -373,10 +373,6 @@ class DockAdapter(ABC):
         default, `name` holds what it advertises as, in any case."""
         return bool(name) and self.name.casefold() in name.casefold()
 
-    def pump_mode_of(self, code: int) -> str | None:
-        """A pump mode's name from its raw code (saved by older versions)."""
-        return None
-
     def describe(self, frame: bytes) -> str:
         """A frame, for logs."""
         return frame.hex(" ")

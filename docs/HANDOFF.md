@@ -237,8 +237,9 @@ entries long after a peripheral goes silent. The LPP dock stops advertising once
 connected-then-dropped, so `bleak` can never rediscover it — attach via BlueZ's
 existing D-Bus object instead.
 
-**Renaming a setting key produces permanent phantom drift.** Add renames to
-`LEGACY_KEYS`; never alias them in `read_state`.
+**Renaming a setting key produces permanent phantom drift.** A saved profile
+is read as it is, with no upgrade step, so the old key stays and the new one
+is never set. Don't rename a key; never alias one in `read_state`.
 
 **Only zero-current battery voltage readings are meaningful.** Under charge,
 `voltage_now` reports the charger's applied voltage.
@@ -281,7 +282,7 @@ uv run python -m unittest discover -s tests -t .
 ```
 
 They pin the things that have already caused real bugs rather than chasing
-coverage: the half-scale PL4 quantiser, renamed keys becoming phantom drift, the
+coverage: the half-scale PL4 quantiser, the
 LPP pump codes that are deliberately *not* in speed order, presets staying
 applicable (an odd PL4 can never be matched after it is applied), and the two
 rules that were learned the hard way — an unprivileged dependency check is

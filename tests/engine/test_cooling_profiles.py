@@ -210,43 +210,6 @@ class PresetsNameThem(unittest.TestCase):
         self.assertNotIn(presets.KEY, pc.renamed({}, presets.DOCK, "Cool", "Chill"))
 
 
-class Upgrade(unittest.TestCase):
-    """cooling.upgrade: kept as before, the machine runs as it did."""
-
-    def legacy(self) -> dict:
-        return {fp.LEGACY_KEY: {"Hush": {"cooling": {"air": two(HUSH), "water": two(CALM)}}},
-                fp.LEGACY_FOR_KEY: {"water": "Hush"},
-                presets.KEY: [mine(cooling={"air": {}, "water": {"fan_profile": "Mine"}}),
-                              mine(id="user-b", label="B", cooling={"air": {}})]}
-
-    def test_the_chosen_fan_profile_is_the_presets_in_that_cooling(self):
-        out = pc.upgrade(self.legacy(), ["air", "water"])
-        self.assertNotIn(fp.LEGACY_KEY, out)
-        self.assertNotIn(fp.LEGACY_FOR_KEY, out)
-        self.assertEqual(out[fp.KEY]["water"]["Hush"], two(CALM))
-        a, b = out[presets.KEY]
-        self.assertEqual(a["cooling"], {"air": {}, "water": {"fan_profile": "Mine"}})
-        self.assertEqual(b["cooling"], {"air": {}})       # no water settings, none named
-        self.assertNotIn(dp.KEY, out)
-
-    def test_the_docks_curves_become_a_profile_the_presets_name(self):
-        now = DockCurves(check_fan(FAN), None)
-        out = pc.upgrade(self.legacy(), ["air", "water"], adapter=DOCK, dock_now=now)
-        self.assertEqual(out[dp.KEY], {pc.UPGRADED_DOCK: {"fan": FAN, "pump": None}})
-        self.assertEqual(out[dp.LAST_KEY], pc.UPGRADED_DOCK)
-        a, b = out[presets.KEY]
-        self.assertEqual(a["cooling"]["water"], {"fan_profile": "Mine",
-                                                 "dock_profile": pc.UPGRADED_DOCK})
-        self.assertNotIn("dock_profile", a["cooling"]["air"])
-
-    def test_the_systems_dock_or_profiles_already_nothing_more(self):
-        prof = {dp.KEY: {}, presets.KEY: []}
-        now = DockCurves(check_fan(FAN), None)
-        self.assertIs(pc.upgrade(prof, ["air", "water"], adapter=DOCK, dock_now=now), prof)
-        self.assertEqual(pc.upgrade({}, ["air", "water"], adapter=DOCK,
-                                    dock_now=DockCurves()), {})
-
-
 class Driven(ServerStub):
     """The daemon with a dock: presets put the fan and dock profiles in
     force; the pages only make and change them."""
@@ -412,21 +375,6 @@ class Driven(ServerStub):
         self.assertEqual((got["cooling"]["water"]["fan_profile"],
                           got["cooling"]["water"]["dock_profile"]), ("Calm", "Cool"))
         self.assertIn("dock: Cool", got["cooling"]["water"]["desc"])
-
-    # -- the upgrade, once at start --------------------------------------------
-
-    def test_the_daemon_upgrades_the_profile_once(self):
-        self.profile = Upgrade().legacy()
-        now = DockCurves(check_fan(FAN), None)
-        with mock.patch("hydroc.server.daemon.saved_curves", return_value=now):
-            self.d._upgrade()
-            upgraded = self.profile
-            self.d._upgrade()
-        self.assertIs(self.profile, upgraded, "saved again with nothing to upgrade")
-        self.assertNotIn(fp.LEGACY_KEY, self.profile)
-        self.assertEqual(self.profile[dp.LAST_KEY], pc.UPGRADED_DOCK)
-        self.assertEqual(self.profile[fp.KEY]["air"]["Hush"], two(HUSH))
-
 
 if __name__ == "__main__":
     unittest.main()

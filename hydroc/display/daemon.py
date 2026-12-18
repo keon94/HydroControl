@@ -32,7 +32,7 @@ import struct
 import sys
 
 from hydroc.display import colormodes as displaymode, colorprofile
-from hydroc.storage import consts_storage, stores
+from hydroc.storage import stores
 from hydroc.storage.base import Section
 
 CTM_IFACE = "hyprland_ctm_control_manager_v1"
@@ -200,10 +200,8 @@ class CtmClient:
 # --- the service -----------------------------------------------------------------
 
 def open_state() -> Section:
-    """The display's section of this user's store; read from
-    ~/.config/hydroc/display.json until first written."""
-    return stores.open_user_section(
-        SECTION, legacy=stores.user_config_path(consts_storage.LEGACY_DISPLAY))
+    """The display's section of this user's store."""
+    return stores.open_user_section(SECTION)
 
 
 def load_state(kept: Section | None = None) -> dict:

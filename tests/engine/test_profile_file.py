@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The saved profile (ProfileStore): the defaults until anything is kept,
-renamed keys folded in, the file from before the store read until it is
-taken in, and a JSON file written whole where one is given (--profile)."""
+each change one update, and a JSON file written whole where one is given
+(--profile)."""
 
 import json
 import os
@@ -15,7 +15,6 @@ from hydroc.core.profile_store import DEFAULT_PROFILE, DEFAULTS, ProfileStore
 from hydroc.storage import files
 from hydroc.storage.jsonfile import JsonFileSection
 from hydroc.storage.memory import MemoryStore
-from hydroc.storage.migrate import MigratingSection
 
 
 class Base(unittest.TestCase):
@@ -25,13 +24,7 @@ class Base(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.dir = d.name
         self.section = MemoryStore().section("profile")
-        self.legacy_path = os.path.join(d.name, "profile.json")
-        self.kept = ProfileStore(MigratingSection(self.section,
-                                                  JsonFileSection(self.legacy_path)))
-
-    def write_legacy(self, data: dict) -> None:
-        with open(self.legacy_path, "w") as fh:
-            json.dump(data, fh)
+        self.kept = ProfileStore(self.section)
 
 
 class ProfileStoreTest(Base):
@@ -43,35 +36,22 @@ class ProfileStoreTest(Base):
         self.kept.save({"native_mode": "beast"})
         self.assertEqual(self.kept.load(), ({"native_mode": "beast"}, "memory#profile"))
 
-    def test_a_renamed_key_is_folded_in_and_healed(self):
-        self.section.write({"cpu_power_limit": 45})
-        self.assertEqual(self.kept.load()[0], {"cpu_pl1": 45})
-        self.assertEqual(self.section.read(), {"cpu_pl1": 45})
-
     def test_an_update_starts_from_the_defaults_when_nothing_is_kept(self):
         self.kept.update(lambda p: {**p, "native_mode": "beast"})
         self.assertEqual(self.section.read(), {**DEFAULT_PROFILE, "native_mode": "beast"})
 
-    def test_an_update_folds_renamed_keys_in(self):
-        self.section.write({"cpu_power_limit": 45})
+    def test_an_update_starts_from_what_is_kept(self):
+        self.section.write({"cpu_pl1": 45})
         self.kept.update(lambda p: {**p, "x": 1})
         self.assertEqual(self.section.read(), {"cpu_pl1": 45, "x": 1})
 
-    def test_the_old_file_is_read_until_it_is_taken_in(self):
-        self.write_legacy({"native_mode": "office"})
-        self.assertEqual(self.kept.load(), ({"native_mode": "office"}, "memory#profile"))
-        self.assertTrue(os.path.exists(self.legacy_path))
-        self.assertTrue(self.kept.adopt_legacy())
-        self.assertEqual(self.kept.load(), ({"native_mode": "office"}, "memory#profile"))
-        self.assertFalse(os.path.exists(self.legacy_path))
-        self.assertFalse(self.kept.adopt_legacy())
-
     def test_an_unreadable_profile_is_a_system_exit(self):
-        with open(self.legacy_path, "w") as fh:
+        path = os.path.join(self.dir, "profile.json")
+        with open(path, "w") as fh:
             fh.write("{bad")
         with self.assertRaises(SystemExit) as caught:
-            self.kept.load()
-        self.assertIn(self.legacy_path, str(caught.exception))
+            ProfileStore(JsonFileSection(path)).load()
+        self.assertIn(path, str(caught.exception))
 
     def test_a_path_given_is_that_json_file(self):
         path = os.path.join(self.dir, "mine.json")

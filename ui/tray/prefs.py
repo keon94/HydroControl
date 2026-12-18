@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: MIT
 """
 ui.tray.prefs — what the tray shows, kept in the user's store (its
-"tray" section; ~/.config/hydroc/tray.json before): the figures in its
-tooltip.
+"tray" section): the figures in its tooltip.
 
 The default leaves out the GPU's figures: reading them asks the driver, and
 asking can keep a sleeping dGPU awake on battery. One that can't be read is
@@ -13,7 +12,7 @@ from __future__ import annotations
 
 import logging
 
-from hydroc.storage import consts_storage, stores
+from hydroc.storage import stores
 from hydroc.storage.base import Section
 from ui.tray.models import TrayPrefs
 
@@ -25,8 +24,7 @@ SECTION = "tray"
 
 def open_prefs() -> Section:
     """The tray's section of this user's store."""
-    return stores.open_user_section(
-        SECTION, legacy=stores.user_config_path(consts_storage.LEGACY_TRAY))
+    return stores.open_user_section(SECTION)
 
 
 def load(kept: Section | None = None) -> TrayPrefs:

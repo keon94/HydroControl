@@ -237,9 +237,9 @@ the same lesson as the chin bar and the TDP latch, for the third time.
 
 Two operational notes. `bleak` must be importable **by root**: the server runs
 under systemd, so a `--user` install is invisible to it (DESIGN.md §4.4). And
-`DockLink._load_state` accepts LibreLPP's own `state.json` verbatim — its `pump` is
-a raw device code, which the "older file" compatibility path already handles —
-so migrating a user's existing settings is a file copy.
+`DockLink._load_state` reads only its own state (curves, light, the dock's
+address): LibreLPP's `state.json`, a fixed fan and pump, is not taken in, so
+its settings are set again on the Cooling page.
 
 **The light: the system's, off, or an effect.** The family's `dock.light` lists the
 effects, each with its first-layer `code` and, for a unit with a second layer, its
@@ -549,8 +549,7 @@ from what it keeps. A `Store` hands out `Section`s by name; a section is a
 set of keys with JSON values, read whole and changed by `update(change)`:
 the change gets what is kept and returns what to keep, with nothing else
 writing in between (`base.py`). Behind them: SQLite (`sqlite.py`), a JSON
-file (`jsonfile.py`: a command's `--profile`, and the files from before the
-store) and memory (tests). Each concept has its own class or functions
+file (`jsonfile.py`: a command's `--profile`) and memory (tests). Each concept has its own class or functions
 over a section and doesn't know which it has: the profile
 (`core/profile_store.py`), the dock's state (`lpp/state.py`), the firmware
 the owner accepted (`core/gate.py`), the boot capture (`core/found.py`),
@@ -571,10 +570,10 @@ users read the machine's file (the CLI's drift, locks, export) through a
 read-only URI. The schema is `storage/schema.py`: ordered steps, the file's
 `PRAGMA user_version` the number applied, the rest applied in the first
 write's own transaction; a file from a newer version is refused, not
-written. What a concept keeps changes shape in that concept's code
-(`migrate_profile`, `Daemon._upgrade`). A section that was a JSON file
-before the store reads that file until it's first written, which takes the
-file in and renames it `.bak` (`storage/migrate.py`).
+written. What a concept keeps has no upgrade step: it's read as it is, and
+a key the code no longer knows is left alone. The files kept before the
+store (`/etc/hydroc/profile.json`, `lpp.json`, `~/.config/hydroc`) aren't
+read; `hydroc profile import` takes a profile in.
 
 What stays a file: `/run/hydroc` (the EC lock, the token, the mark that
 the settings were applied this boot, Power Saver's and the battery
@@ -720,8 +719,7 @@ name. The engine's own `EC` object writes nothing. See
      printed is served only by `/api/tools/runs`, a GET that needs the token
      (`hydroc/server/guard.py`), as it's a root program's output. The
      change's error, which an apply's status shows openly, is just the exit
-     status. Profiles that held one tool a part (`gpu_tool`) are upgraded
-     to its list at start.
+     status.
    - What cools is part of a preset. Each cooling's settings name a fan
      profile of that cooling (`fan_profile`) and, in a dock's cooling, a
      dock profile (`dock_profile`); either left out is the system's, and a
@@ -750,12 +748,6 @@ name. The engine's own `EC` object writes nothing. See
      are the system's are the saved ones, to edit), only where it has the
      fans while it does. Every profile can be picked and changed whatever
      is in force.
-   - A profile kept before this (`fan_profiles` across coolings, with
-     `fan_profile_for` per cooling, and the dock's curves in its state file)
-     is upgraded once at start (`Daemon._upgrade`): each fan profile becomes
-     one per cooling under the same name, each user preset names the one
-     chosen for its cooling, and dock curves that weren't the system's
-     become the dock profile `Saved`, named by each dock cooling.
 4. **One owner per device.** Two processes writing the chin bar produced the
    original intermittency. The daemon owns the hardware, and clients talk only to
    the daemon.

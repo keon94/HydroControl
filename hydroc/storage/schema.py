@@ -9,8 +9,7 @@ only ever added at the end and never changed once released. A file whose
 version is past the last step came from a newer app and is refused.
 
 The table is generic -- sections of keys with JSON values -- so a change to
-what a concept keeps is no step here: its own class reshapes its section
-(e.g. hydroc.core.profile_store.migrate_profile).
+what a concept keeps is no step here.
 """
 
 from __future__ import annotations

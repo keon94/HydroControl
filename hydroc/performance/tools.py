@@ -48,10 +48,6 @@ MAX_TOOLS = 8               # per part
 MAX_ARGS = 1000             # characters
 TIMEOUT_S = 60
 OUTPUT_LINES = 20           # of what a tool prints, logged
-# What the scripts these replaced kept in the profile and in presets.
-OLD_KEYS = ("cpu_script", "gpu_script", "cpu_script_system", "gpu_script_system")
-# One tool per part, as kept before a part had a list: {old key: new key}.
-SINGLE = {"cpu_tool": "cpu_tools", "gpu_tool": "gpu_tools"}
 
 
 class ToolError(ValueError):
@@ -234,31 +230,3 @@ class ToolRuns:
         shows it."""
         return {k: [{"name": r.name, "args": r.args, "ok": r.ok, "said": r.said} for r in rs]
                 for k, rs in self._last.items() if rs}
-
-
-def upgrade(profile: dict) -> dict:
-    """`profile` (a copy if changed) as tools keep it now, in it and in its
-    presets: without the shell scripts tools replaced, which never run
-    again, and with a part's one tool of before as its list."""
-    def clean(d):
-        if not isinstance(d, dict):
-            return d
-        out = {k: v for k, v in d.items() if k not in OLD_KEYS and k not in SINGLE
-               and k.removesuffix("_system") not in SINGLE}
-        for old, new in SINGLE.items():
-            if isinstance(d.get(old), dict) and new not in d:
-                out[new] = [d[old]]
-            if f"{old}_system" in d and f"{new}_system" not in d:
-                out[f"{new}_system"] = d[f"{old}_system"]
-        return out
-
-    def clean_preset(raw):
-        out = clean(raw)
-        if isinstance(out, dict) and isinstance(out.get("cooling"), dict):
-            out["cooling"] = {c: clean(b) for c, b in out["cooling"].items()}
-        return out
-
-    out = clean(profile)
-    if isinstance(out.get("presets"), list):
-        out["presets"] = [clean_preset(r) for r in out["presets"]]
-    return out if out != profile else profile

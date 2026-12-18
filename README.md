@@ -498,14 +498,6 @@ sudo systemctl edit hydroc-server     # add, under [Service]: Environment=HYDROC
 sudo systemctl restart hydroc-server
 ```
 
-Already using LibreLPP? Your settings migrate as a file copy — HydroControl
-reads its `state.json` format directly, from this path until it first
-keeps the dock's state of its own (then it takes the file in):
-
-```bash
-sudo install -Dm644 ~/.config/lpp/state.json /etc/hydroc/lpp.json
-```
-
 **One owner per device.** If you already run [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP),
 stop it first — two processes cannot hold the same BLE connection:
 

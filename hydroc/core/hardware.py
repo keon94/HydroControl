@@ -49,8 +49,7 @@ from vendors.protocols import MachineError, MachineProtocol, Unsupported
 #
 # The GROUPS below are not among them: they sit on top of whichever mode is
 # in force, each with its own switch back to the system's.
-NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4",
-                "cpu_power_limit")
+NATIVE_OWNED = ("custom_profile", "cpu_pl1", "cpu_pl2", "cpu_pl4")
 
 # What the user can take over from the firmware, a group at a time, in the
 # order apply() writes them: after the mode (which may reset them), CPU
@@ -75,7 +74,7 @@ FEATURE_KEYS = {
     "fan_boost": ("fan_boost",),
     # The G1's, which no class has: kept so a saved profile's are dropped.
     "custom_profile": ("custom_profile",),
-    "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4", "cpu_power_limit"),
+    "power_limits": ("cpu_pl1", "cpu_pl2", "cpu_pl4"),
     "tcc_offset": ("cpu_tcc_enable", "cpu_tcc_offset"),
     **{g.capability: (g.switch, *g.keys) for g in GROUPS},
 }
@@ -578,8 +577,7 @@ class Hardware:
         read_state() reports what the hardware holds, drift() compares it
         against the request, and no amount of re-applying makes them agree.
         No capability needs snapping today; this is where one would, so that
-        writing, comparing and persisting all see the same value. Same
-        failure mode as a renamed key (see LEGACY_KEYS).
+        writing, comparing and persisting all see the same value.
         """
         return dict(desired)
 

@@ -24,8 +24,7 @@ own, and a dock's while one is connected (hydroc.lpp.events). They're the
 same preset, in the same category, active or not as one; which settings
 are in force follows the cooling. A built-in's are the system's in every
 cooling. The user's are stored under "cooling", by cooling id; one with
-none for a cooling uses its air settings, and one saved before there were
-any (flat "cpu_power_w" / "gpu_ctgp_offset") uses those for all.
+none for a cooling uses its air settings.
 A cooling's settings are the SETTINGS keys, each left out while it's the
 system's.
 
@@ -222,13 +221,13 @@ def _blocks(raw: dict) -> dict:
 
 
 def _block(raw: dict, cooling: str) -> Mapping:
-    """A saved preset's settings in `cooling`: its own, else its air
-    ones, else the flat ones saved before there were coolings."""
+    """A saved preset's settings in `cooling`: its own, else its air ones,
+    else none (all the system's)."""
     blocks = _blocks(raw)
     for c in (cooling, AIR.id):
         if isinstance(blocks.get(c), dict):
             return blocks[c]
-    return raw
+    return {}
 
 
 def _from_profile(m, raw, cooling: str = AIR.id) -> Preset | None:

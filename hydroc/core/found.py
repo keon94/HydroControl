@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from hydroc.storage import consts_storage, stores
+from hydroc.storage import stores
 from hydroc.storage.base import Section
 
 SECTION = "found_at_boot"
@@ -72,7 +72,7 @@ def record(found: dict, intent: dict, reason: str) -> dict:
 
 def open_found() -> Section:
     """Where the last capture is kept: the machine's store."""
-    return stores.open_machine_section(SECTION, legacy=consts_storage.LEGACY_FOUND)
+    return stores.open_machine_section(SECTION)
 
 
 def write(rec: dict, kept: Section | None = None) -> str | None:

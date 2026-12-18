@@ -6,7 +6,9 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
+from hydroc.storage import stores
 from hydroc.storage.jsonfile import JsonFileSection
 from hydroc.storage.memory import MemoryStore
 from hydroc.storage.sqlite import SqliteStore
@@ -103,6 +105,15 @@ class StoresTest(unittest.TestCase):
                 store.section("dock").write({"a": 2})
                 self.assertEqual(store.section("profile").read(), {"a": 1})
                 self.assertEqual(store.section("dock").read(), {"a": 2})
+
+    def test_the_users_file_is_under_xdg_state_home(self):
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/x/state"}):
+            self.assertEqual(stores.user_path(), "/x/state/hydroc/user.db")
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "", "HOME": "/home/u"}):
+            self.assertEqual(stores.user_path(), "/home/u/.local/state/hydroc/user.db")
+
+    def test_the_machines_file_is_under_var_lib(self):
+        self.assertEqual(stores.open_machine_store().path, "/var/lib/hydroc/hydroc.db")
 
 
 if __name__ == "__main__":

@@ -11,9 +11,11 @@
   user keeps is in `~/.local/state/hydroc/user.db` (`$XDG_STATE_HOME`):
   the tray's figures and the display's colour modes (were in
   `~/.config/hydroc`). The page's layout stays in the browser.
-- Nothing to do on upgrade: each old file is read until its part is first
-  written, then taken in and renamed `.bak`; the profile on the service's
-  first start.
+- The old files aren't read: the service starts from the defaults. Take
+  your profile in once with
+  `sudo hydroc profile import /etc/hydroc/profile.json`, then
+  `sudo hydroc apply`. The dock's state, the tray's figures and the
+  display's modes start afresh.
 - Every change to the profile is one transaction: a preset saved from the
   page while the power source changed no longer loses one of the two.
 - Users read the machine's file without writing to it, so `hydroc drift`,
@@ -23,6 +25,17 @@
   longer a file. Import needs root; `hydroc apply` puts it in force.
 - `write-default-profile` and `--profile FILE` work as before; with
   `--profile` a command reads or writes that JSON file, not the store.
+
+### Older settings are no longer upgraded
+
+- A saved profile is read as it is. What earlier versions upgraded at
+  start is gone: `cpu_power_limit` renamed `cpu_pl1`, fan profiles shared
+  across coolings, presets without their cooling's settings (flat
+  `cpu_power_w` / `gpu_ctgp_offset`), and one tool a part (`cpu_tool`,
+  or `cpu_script` before it) rather than a list. A profile saved by this
+  year's versions is already in the current shape.
+- The dock's state is its curves: a fixed fan and pump (LibreLPP's
+  `state.json`, or this app's before curves) is not read.
 
 ### GPU power among the figures
 

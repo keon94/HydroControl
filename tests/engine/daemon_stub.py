@@ -40,9 +40,6 @@ class MemoryProfile:
     def update(self, change) -> str:
         return self.save(change(dict(self.profile)))
 
-    def adopt_legacy(self) -> bool:
-        return False
-
     where = "memory"
 
 
