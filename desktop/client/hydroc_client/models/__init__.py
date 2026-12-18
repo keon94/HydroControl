@@ -113,6 +113,7 @@ from .monitoring_set import MonitoringSet
 from .native_applied import NativeApplied
 from .native_choice import NativeChoice
 from .native_mode import NativeMode
+from .native_mode_cpu_power_w_type_0 import NativeModeCpuPowerWType0
 from .notification import Notification
 from .on_power import OnPower
 from .panel import Panel
@@ -298,6 +299,7 @@ __all__ = (
     "NativeApplied",
     "NativeChoice",
     "NativeMode",
+    "NativeModeCpuPowerWType0",
     "Notification",
     "OnPower",
     "Panel",

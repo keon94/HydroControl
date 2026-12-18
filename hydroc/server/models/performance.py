@@ -71,7 +71,8 @@ class Current(PresetSettings):
 
 
 class NativeMode(ApiModel):
-    """One of the machine's own modes, and the power sources it's refused on."""
+    """One of the machine's own modes, the power sources it's refused on,
+    and the CPU limits its built-in preset holds (None: the firmware's)."""
 
     id: str
     name: str
@@ -79,6 +80,7 @@ class NativeMode(ApiModel):
     icon: str
     desc: str
     refused_on: list[str]
+    cpu_power_w: dict[str, int] | None = None
 
 
 class Button(ApiModel):

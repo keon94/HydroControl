@@ -7066,6 +7066,20 @@
             },
             "type": "array",
             "title": "Refused On"
+          },
+          "cpu_power_w": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Power W"
           }
         },
         "additionalProperties": false,
@@ -7079,7 +7093,7 @@
           "refused_on"
         ],
         "title": "NativeMode",
-        "description": "One of the machine's own modes, and the power sources it's refused on."
+        "description": "One of the machine's own modes, the power sources it's refused on,\nand the CPU limits its built-in preset holds (None: the firmware's)."
       },
       "Notification": {
         "properties": {

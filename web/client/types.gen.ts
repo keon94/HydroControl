@@ -2167,7 +2167,8 @@ export type NativeChoice = {
 /**
  * NativeMode
  *
- * One of the machine's own modes, and the power sources it's refused on.
+ * One of the machine's own modes, the power sources it's refused on,
+ * and the CPU limits its built-in preset holds (None: the firmware's).
  */
 export type NativeMode = {
     /**
@@ -2194,6 +2195,12 @@ export type NativeMode = {
      * Refused On
      */
     refused_on: Array<string>;
+    /**
+     * Cpu Power W
+     */
+    cpu_power_w?: {
+        [key: string]: number;
+    } | null;
 };
 
 /**

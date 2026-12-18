@@ -31,6 +31,7 @@ from hydroc.performance.modes import describe as modes_of
 from hydroc.performance.models import ToolRun
 from hydroc.server import daemon
 from hydroc.server.daemon import Daemon
+from tests.engine import daemon_stub
 from tests.engine.daemon_stub import Gate
 from tests.engine.test_tools import listed
 from tests.engine import stub_machine
@@ -797,6 +798,14 @@ class BuiltinLimits(ServerStub):
 
     def test_the_mode_without_them_is_custom(self):
         self.assertEqual(presets.match(self.m, {}, {"native_mode": "even"}), presets.CUSTOM)
+
+    def test_the_listing_route_names_them(self):
+        """The page draws a preset of the user's from its mode's limits; the
+        reply's model must carry them, or the route fails outright."""
+        reply = daemon_stub.client(self.d).get("/api/presets")
+        self.assertEqual(reply.status_code, 200, reply.text)
+        got = {n["id"]: n["cpu_power_w"] for n in reply.json()["native"]}
+        self.assertEqual(got, {"fast": None, "even": self.EVEN, "quiet": None})
 
     def test_a_machine_without_cpu_power_leaves_them(self):
         bare = StubMachine()
