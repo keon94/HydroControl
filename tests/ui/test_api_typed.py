@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Every request and reply the daemon's API has is a declared shape: no
 free-form object, no array of unknown items, no list of lists. What the
-clients are generated from (ui/clients) is only as typed as this."""
+clients are generated from (web/client, desktop/client) is only as typed as this."""
 
 import unittest
 

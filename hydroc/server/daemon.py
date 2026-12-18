@@ -45,9 +45,9 @@ from hydroc.support.sampled import Sampled
 
 log = logging.getLogger("hydroc.server")
 
-# The page the daemon serves: ui/web/ in the checkout (or bundle) hydroc/ sits in.
+# The page the daemon serves: web/ in the checkout (or bundle) hydroc/ sits in.
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "ui", "web")
+    os.path.abspath(__file__)))), "web")
 
 
 def cooling_now() -> str:

@@ -24,7 +24,7 @@ narrow JSON surface (FastAPI, served by uvicorn):
 
 and the rest, a module each in routes/: lighting, battery, the cooling dock,
 the lock keys and the colour profile. Every request and reply is a model
-in models/ (ui/clients/openapi.json is built from them): a request with a
+in models/ (api/openapi.json is built from them): a request with a
 key its route doesn't take, or a value of the wrong type, is refused.
 
 Every POST needs the X-HydroControl-Token header (hydroc/security/apitoken.py)

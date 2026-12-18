@@ -135,12 +135,13 @@ class Boundary(unittest.TestCase):
         them through hydroc, never from vendors/ directly. vendors.compat,
         which knows no machine, is the exception."""
         bad = []
-        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "ui")):
-            for name in files:
-                if name.endswith(".py"):
-                    path = os.path.join(top, name)
-                    if vendor_imports(path) - {"vendors.compat"}:
-                        bad.append(os.path.relpath(path, REPO_ROOT))
+        for tree in ("desktop", "api"):
+            for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, tree)):
+                for name in files:
+                    if name.endswith(".py"):
+                        path = os.path.join(top, name)
+                        if vendor_imports(path) - {"vendors.compat"}:
+                            bad.append(os.path.relpath(path, REPO_ROOT))
         self.assertEqual(bad, [])
 
     def test_the_check_sees_each_form(self):

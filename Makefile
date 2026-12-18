@@ -6,7 +6,7 @@
 #                   an unchanged driver isn't rebuilt (REBUILD=1 forces it)
 #   make repair     fix what doctor finds broken (asks for sudo)
 #   make doctor     check the install and the hardware, change nothing (asks for sudo)
-#   make clients    regenerate the daemon's API clients (ui/clients) if its
+#   make clients    regenerate the daemon's API clients (web/client, desktop/client) if its
 #                   routes changed; never as root (install runs it first)
 #
 # The distribution is detected from /etc/os-release. To override it:
@@ -27,7 +27,7 @@ install: clients
 # The clients come from npm and PyPI generators, so they are made as you, not
 # root: under `sudo make install` this hands back to the user sudo came from,
 # in a login shell (theirs: their PATH, with uv on it). Unchanged routes make
-# it a no-op (ui/clients/generate.py). A tree that isn't a checkout (a bundle)
+# it a no-op (api/generate.py). A tree that isn't a checkout (a bundle)
 # or has no uv uses the clients it has: the suite keeps them current.
 ifeq ($(shell id -u),0)
 clients:
@@ -38,7 +38,7 @@ else
 clients:
 	@if [ ! -e .git ]; then echo "clients: not a git checkout; using the ones this tree has"; \
 	elif ! command -v uv >/dev/null; then echo "clients: uv isn't installed; using the ones this tree has"; \
-	else uv run -q --group clients python -m ui.clients.generate; fi
+	else uv run -q --group clients python -m api.generate; fi
 endif
 
 check:

@@ -155,7 +155,7 @@ class OriginTest(unittest.TestCase):
 
 
 class StaticFileContainmentTest(unittest.TestCase):
-    """The page is served from ui/web/, and nothing beside it: not a sibling
+    """The page is served from web/, and nothing beside it: not a sibling
     directory whose name starts the same (web_secret, which a startswith
     check lets through), nor anything up a "..", spelt out or escaped."""
 

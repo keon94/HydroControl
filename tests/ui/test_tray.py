@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The tray icon (ui/tray): its tooltip and menu from what the daemon
+"""The tray icon (desktop/tray): its tooltip and menu from what the daemon
 serves, the figures it shows kept per user, and its D-Bus menu."""
 
 import importlib.util
@@ -9,8 +9,8 @@ import unittest
 from unittest import mock
 
 from hydroc.storage.memory import MemoryStore
-from ui.tray import prefs, view
-from ui.tray.models import CHECKMARK, RADIO, MenuItem, TrayPrefs
+from desktop.tray import prefs, view
+from desktop.tray.models import CHECKMARK, RADIO, MenuItem, TrayPrefs
 
 CATALOG = [{"id": "cpu_temp", "group": "CPU", "label": "Temp", "needs": ""},
            {"id": "gpu_core", "group": "GPU", "label": "Core", "needs": "gpu"},
@@ -113,7 +113,7 @@ class Client(unittest.TestCase):
     not the service being down."""
 
     def test_a_write_waits_longer_than_a_read(self):
-        from ui.tray import client
+        from desktop.tray import client
         waited = []
 
         def urlopen(req, timeout):
@@ -127,7 +127,7 @@ class Client(unittest.TestCase):
         self.assertEqual(waited, [3.0, 30.0])
 
     def test_unreachable_is_none(self):
-        from ui.tray import client
+        from desktop.tray import client
         refused = client.urllib.error.URLError(ConnectionRefusedError())
         with mock.patch.object(client.urllib.request, "urlopen", side_effect=refused):
             self.assertIsNone(client.DaemonClient().get("/api/stats"))
@@ -166,7 +166,7 @@ class Prefs(unittest.TestCase):
 class DBusMenuLayout(unittest.TestCase):
 
     def test_numbered_depth_first_with_their_properties(self):
-        from ui.tray.dbusmenu import DBusMenu
+        from desktop.tray.dbusmenu import DBusMenu
         bus = mock.Mock()
         menu = DBusMenu(bus, "/MenuBar")
         menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
@@ -180,7 +180,7 @@ class DBusMenuLayout(unittest.TestCase):
     def test_the_panel_told_only_when_what_it_shows_changes(self):
         """It rebuilds the menu each time; a submenu caught mid-rebuild
         shows greyed. The figures' refresh changes nothing in the menu."""
-        from ui.tray.dbusmenu import DBusMenu
+        from desktop.tray.dbusmenu import DBusMenu
         bus = mock.Mock()
         menu = DBusMenu(bus, "/MenuBar")
         for _ in range(3):
@@ -193,7 +193,7 @@ class DBusMenuLayout(unittest.TestCase):
     def test_a_figure_that_moved_is_a_property_update_not_a_rebuild(self):
         """An open menu's figures change in place; the layout's revision
         holds, so the panel never rebuilds it under the pointer."""
-        from ui.tray.dbusmenu import DBusMenu
+        from desktop.tray.dbusmenu import DBusMenu
         bus = mock.Mock()
         menu = DBusMenu(bus, "/MenuBar")
         rows = lambda t: [{"id": "cpu_temp", "group": "CPU", "label": "Temp", "text": t}]
@@ -210,7 +210,7 @@ class DBusMenuLayout(unittest.TestCase):
     def test_a_greyed_entry_comes_back_enabled_in_the_layout(self):
         """Plasma, refreshing, sets only the properties sent: `enabled`
         has to be there when it's true again (the service back up)."""
-        from ui.tray.dbusmenu import DBusMenu
+        from desktop.tray.dbusmenu import DBusMenu
         menu = DBusMenu(mock.Mock(), "/MenuBar")
         menu.set(view.menu(None, catalog=CATALOG, chosen=[], act=ACT))
         menu.set(view.menu(LISTING, catalog=CATALOG, chosen=[], act=ACT))
@@ -224,7 +224,7 @@ class DBusMenuLayout(unittest.TestCase):
         the service down (no presets under it), stayed without one. So a
         menu whose shape changed comes under new ids, and Plasma makes
         every entry afresh."""
-        from ui.tray.dbusmenu import DBusMenu
+        from desktop.tray.dbusmenu import DBusMenu
         menu = DBusMenu(mock.Mock(), "/MenuBar")
         menu.set(view.menu(None, catalog=CATALOG, chosen=[], act=ACT))
         before = set(menu._items)
@@ -237,7 +237,7 @@ class DBusMenuLayout(unittest.TestCase):
     def test_an_id_no_longer_there_has_nothing_under_it(self):
         """Not the whole menu, which a panel asking for an old submenu
         would show inside it."""
-        from ui.tray.dbusmenu import DBusMenu
+        from desktop.tray.dbusmenu import DBusMenu
         menu = DBusMenu(mock.Mock(), "/MenuBar")
         menu.set(view.menu(None, catalog=CATALOG, chosen=[], act=ACT))
         gone = max(menu._items)

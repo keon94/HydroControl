@@ -495,9 +495,9 @@ As built:
 
 | Piece | Runs as | What it does |
 |---|---|---|
-| `hydroc-server` (`hydroc/server/`) | root, systemd, enabled at boot | The one process that touches the hardware: EC, hidraw, libusb, driver sysfs and the dock's BLE link. Serves the UI (`ui/web/index.html`) and a loopback API on `127.0.0.1:8781` (FastAPI on uvicorn). Its jobs are services inside it, below. |
-| desktop app (`ui/app/desktop.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
-| tray icon (`ui/tray/`) | user, XDG autostart | A StatusNotifierItem with a `com.canonical.dbusmenu` menu, over Gio alone (no toolkit): the figures in its tooltip and, live, in its menu (changed in place by ItemsPropertiesUpdated; `enabled` always sent, as Plasma applies only the properties sent), the presets in its menu, through the daemon's API. One per session (`com.eluktronics.HydroControl.Tray` on the session bus). |
+| `hydroc-server` (`hydroc/server/`) | root, systemd, enabled at boot | The one process that touches the hardware: EC, hidraw, libusb, driver sysfs and the dock's BLE link. Serves the UI (`web/index.html`) and a loopback API on `127.0.0.1:8781` (FastAPI on uvicorn). Its jobs are services inside it, below. |
+| desktop app (`desktop/window.py`) | user | A GTK4 + WebKitGTK window on the same UI. Starts or repairs the daemon through pkexec. |
+| tray icon (`desktop/tray/`) | user, XDG autostart | A StatusNotifierItem with a `com.canonical.dbusmenu` menu, over Gio alone (no toolkit): the figures in its tooltip and, live, in its menu (changed in place by ItemsPropertiesUpdated; `enabled` always sent, as Plasma applies only the properties sent), the presets in its menu, through the daemon's API. One per session (`com.eluktronics.HydroControl.Tray` on the session bus). |
 | `hydroc.cli` (`hydroc/cli/`, on Typer) | either | status · state · telemetry · drift · apply · doctor · locks · icc · profile; a module per concept, the root app built from a table of commands (`hydroc/cli/app.py`). The service never imports it. |
 
 **One process, separate services.** What the server does on its own is a `Service`
@@ -552,7 +552,7 @@ file (`jsonfile.py`: a command's `--profile`) and memory (tests). Each concept h
 over a section and doesn't know which it has: the profile
 (`core/profile_store.py`), the dock's state (`lpp/state.py`), the firmware
 the owner accepted (`core/gate.py`), the boot capture (`core/found.py`),
-the tray's figures (`ui/tray/prefs.py`), the display's modes
+the tray's figures (`desktop/tray/prefs.py`), the display's modes
 (`display/daemon.py`).
 
 | Store | File | Written by | Sections |
@@ -592,10 +592,13 @@ button), `fans` (fan curves and their profiles per cooling), `gpu`, `battery`,
 `lighting`, `keyboard`, `display`, `lpp`; plus `core` (which machine, the
 settings surface; the saved profile in `core/profile_store.py`), `security` and `support` (the doctor's
 checks in `support/health.py`). `hydroc/cli/` and `hydroc/server/` stay at the top: they
-serve every feature. `ui/` holds the interfaces — `ui/web` (the page the
-daemon serves), `ui/app` (the desktop window, `python -m ui.app`, and the
-shell plugins in `ui/app/plugins/`) and `ui/tray` (the tray icon,
-`python -m ui.tray`); `ui/consts_shell.py` holds what the last two share. `install/` installs all of it, the units
+serve every feature. The interfaces sit beside it, one language each:
+`web/` (the page the daemon serves, and its TypeScript client in
+`web/client/`) and `desktop/` (the window, `python -m desktop`; the tray
+icon, `python -m desktop.tray`; the shell plugins in `desktop/plugins/`;
+its Python client in `desktop/client/`; `desktop/consts_shell.py` holds
+what the window and the tray share). `api/` is what both clients are made
+from: the OpenAPI document and its generator (`make clients`). `install/` installs all of it, the units
 in `install/systemd/` included. `hardware.py` still holds every feature's
 settings; it splits into the subpackages once the retired machines' code is gone.
 

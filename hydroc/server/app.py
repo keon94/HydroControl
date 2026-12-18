@@ -3,7 +3,7 @@
 hydroc.server.app — the daemon's HTTP surface, as a FastAPI app.
 
 Its routes (hydroc.server.routes), each behind the guard
-(hydroc.server.routing), then the page (ui/web/), from the same origin.
+(hydroc.server.routing), then the page (web/), from the same origin.
 """
 
 from __future__ import annotations

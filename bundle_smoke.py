@@ -30,7 +30,7 @@ import sys
 
 # Packages the bundle ships. Imports of anything else are somebody else's
 # problem and are deliberately not checked here.
-OWN_PACKAGES = ("hydroc", "install", "ui", "vendors")
+OWN_PACKAGES = ("hydroc", "install", "api", "desktop", "vendors")
 
 # The installer packages these for DKMS (install/driver_package.py), which
 # fetches the driver source itself; assert them explicitly.
@@ -42,9 +42,9 @@ REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
 # serves: none of it is a module, so the import checks never see it go missing.
 REQUIRED_INSTALL_FILES = (
     "install/systemd/hydroc-server.service",
-    "ui/web/index.html", "ui/app/hydrocontrol.desktop", "ui/app/icons/hydrocontrol.svg",
-    "ui/tray/hydrocontrol-tray.desktop",
-    "ui/app/plugins/dms/plugin.json", "ui/app/plugins/matugen/hydrocontrol.css")
+    "web/index.html", "desktop/hydrocontrol.desktop", "desktop/icons/hydrocontrol.svg",
+    "desktop/tray/hydrocontrol-tray.desktop",
+    "desktop/plugins/dms/plugin.json", "desktop/plugins/matugen/hydrocontrol.css")
 
 failures: list[str] = []
 

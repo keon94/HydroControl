@@ -2,13 +2,25 @@
 
 ## Unreleased
 
+### The interfaces split by language: web/, desktop/, api/
+
+- `ui/` is gone. `web/` holds the page the daemon serves and its
+  TypeScript client (`web/client/`); `desktop/` holds the window
+  (`window.py`, once `ui/app/desktop.py`), the tray (`desktop/tray/`), the
+  shell plugins and the icon, and its Python client (`desktop/client/`);
+  `api/` holds the OpenAPI document and the generator that makes both
+  clients. No tree mixes Python and TypeScript.
+- The launchers run `python -m desktop` and `python -m desktop.tray`.
+  `make install` rewrites them, so a tray still running from before needs
+  restarting once.
+
 ### API clients generated from the daemon's routes
 
-- `ui/clients/` holds the daemon's API as an OpenAPI document
-  (`openapi.json`, built from the routers by `hydroc/server/schema.py`) and
-  two clients generated from it: TypeScript (`ts/src`, @hey-api/openapi-ts)
-  and Python (`py/hydroc_client`, openapi-python-client). Both generators
-  are pinned, by `ts/package-lock.json` and uv's `clients` group.
+- `api/openapi.json` is the daemon's API as an OpenAPI document, built
+  from the routers by `hydroc/server/schema.py`. Two clients are generated
+  from it: TypeScript (`web/client/src`, @hey-api/openapi-ts) and Python
+  (`desktop/client/hydroc_client`, openapi-python-client). Both generators
+  are pinned, by `web/client/package-lock.json` and uv's `clients` group.
 - `make clients` regenerates them when the routes changed, and does nothing
   when they didn't. `make install` runs it first, as you: under `sudo` it
   hands back to the user sudo came from, as the generators come from npm

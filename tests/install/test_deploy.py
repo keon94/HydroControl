@@ -326,10 +326,10 @@ class ThisCheckoutTest(unittest.TestCase):
         for need in ("Makefile", "install/install.py", "install/deploy.py",
                      "install/systemd/hydroc-server.service",
                      "hydroc/server/main.py", "hydroc/security/trust.py",
-                     "vendors/loader.py", "ui/web/index.html", "ui/app/desktop.py",
-                     "ui/app/hydrocontrol.desktop"):
+                     "vendors/loader.py", "web/index.html", "desktop/window.py",
+                     "desktop/hydrocontrol.desktop"):
             self.assertIn(need, names)
-        for top in ("hydroc", "install", "vendors", "config", "patches", "ui"):
+        for top in ("hydroc", "install", "vendors", "config", "patches", "api", "desktop", "web"):
             self.assertTrue(any(n.startswith(top + "/") for n in names), top)
 
     def test_nothing_untracked_goes(self):

@@ -12,7 +12,7 @@ import unittest
 
 from tests import REPO_ROOT
 
-_UI = os.path.join(REPO_ROOT, "ui", "web", "index.html")
+_UI = os.path.join(REPO_ROOT, "web", "index.html")
 
 
 class LogPaneTest(unittest.TestCase):

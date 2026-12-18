@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 try:
-    from ui.app import desktop
+    from desktop import desktop
     HAVE_GTK = True
 except Exception:                                    # noqa: BLE001
     HAVE_GTK = False

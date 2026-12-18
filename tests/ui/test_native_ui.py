@@ -17,7 +17,7 @@ import re
 import unittest
 
 _UI = os.path.join(REPO_ROOT,
-                   "ui", "web", "index.html")
+                   "web", "index.html")
 
 
 def ui():

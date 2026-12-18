@@ -94,7 +94,7 @@ FAILURES: dict[int | str, dict] = {
 
 def operation_id(route: APIRoute) -> str:
     """A route's name in the API's schema, and so in the generated clients
-    (ui/clients): its part of the machine, then its function, as
+    (web/client, desktop/client): its part of the machine, then its function, as
     battery_set_lighting. Function names alone repeat across parts."""
     return f"{route.tags[0]}_{route.name}"
 

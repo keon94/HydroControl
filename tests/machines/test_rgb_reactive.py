@@ -169,7 +169,7 @@ class UIWiringTest(unittest.TestCase):
     @staticmethod
     def _ui():
         here = REPO_ROOT
-        with open(os.path.join(here, "ui", "web", "index.html"),
+        with open(os.path.join(here, "web", "index.html"),
                   encoding="utf-8") as fh:
             return fh.read()
 

@@ -22,7 +22,7 @@ from hydroc.lighting import keyboard as kb
 from hydroc.security import trust
 
 try:
-    from ui.app import desktop
+    from desktop import desktop
     HAVE_GTK = True
 except Exception:  # noqa: BLE001 -- GTK4/WebKit absent
     HAVE_GTK = False
@@ -93,7 +93,7 @@ class PrivilegedRootTest(unittest.TestCase):
 
     def _tree(self, d):
         open(os.path.join(d, "Makefile"), "w").close()
-        for sub in ("hydroc", "install", "vendors", "config", "patches", "ui"):
+        for sub in ("hydroc", "install", "vendors", "config", "patches", "api", "desktop", "web"):
             os.makedirs(os.path.join(d, sub))
 
     def test_a_checkout_you_can_edit_is_never_offered(self):

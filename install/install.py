@@ -643,7 +643,7 @@ LAUNCHER = """#!/bin/sh
 export PYTHONPATH="{dir}${{PYTHONPATH:+:$PYTHONPATH}}"
 exec {python} -m {module} "$@"
 """
-ICON_SRC = ("ui", "app", "icons", "hydrocontrol.svg")
+ICON_SRC = ("desktop", "icons", "hydrocontrol.svg")
 ICON_DEST = "/usr/share/icons/hicolor/scalable/apps/hydrocontrol.svg"
 TRAY_AUTOSTART = "/etc/xdg/autostart/hydrocontrol-tray.desktop"
 
@@ -671,8 +671,8 @@ def install_desktop(plat: Platform) -> None:
     probe = ('import gi; gi.require_version("Gtk","4.0"); '
              'gi.require_version("WebKit","6.0")')
     if run([SYSTEM_PYTHON, "-c", probe]).returncode == 0:
-        write_launcher("hydrocontrol", module="ui.app", what="the window")
-        copy_file(("ui", "app", "hydrocontrol.desktop"),
+        write_launcher("hydrocontrol", module="desktop", what="the window")
+        copy_file(("desktop", "hydrocontrol.desktop"),
                   "/usr/share/applications/hydrocontrol.desktop")
         if have("update-desktop-database"):
             run(["update-desktop-database", "/usr/share/applications"])
@@ -685,7 +685,7 @@ def install_desktop(plat: Platform) -> None:
 
 
 def install_tray(plat: Platform) -> None:
-    """The tray icon (ui/tray): its launcher, and an XDG autostart entry
+    """The tray icon (desktop/tray): its launcher, and an XDG autostart entry
     that puts it in the panel at each login. It needs only PyGObject's Gio:
     no toolkit, so it runs under any desktop whose panel hosts
     StatusNotifierItems."""
@@ -694,8 +694,8 @@ def install_tray(plat: Platform) -> None:
         warn("PyGObject not available -- tray icon not installed")
         warn(f"  install it with:  {plat.missing_hint(['gobject'], os.uname().release)[0]}")
         return
-    write_launcher("hydrocontrol-tray", module="ui.tray", what="the tray icon")
-    copy_file(("ui", "tray", "hydrocontrol-tray.desktop"), TRAY_AUTOSTART)
+    write_launcher("hydrocontrol-tray", module="desktop.tray", what="the tray icon")
+    copy_file(("desktop", "tray", "hydrocontrol-tray.desktop"), TRAY_AUTOSTART)
     ok("hydrocontrol-tray: in the panel from the next login, or run hydrocontrol-tray now")
 
 
@@ -706,7 +706,7 @@ def install_tray(plat: Platform) -> None:
 # config isn't there. Both point into the deployed copy, like the launcher.
 
 def plugins_dir() -> str:
-    return os.path.join(TREE, "ui", "app", "plugins")
+    return os.path.join(TREE, "desktop", "plugins")
 DMS_PLUGIN_ID = "hydroControl"                   # plugin.json's "id"
 MATUGEN_TABLE = "templates.hydrocontrol"
 
@@ -723,7 +723,7 @@ def invoking_user() -> pwd.struct_passwd | None:
 
 
 def link_dms_plugin(config: str, uid: int, gid: int) -> str:
-    """Link ui/app/plugins/dms into DankMaterialShell's plugins.
+    """Link desktop/plugins/dms into DankMaterialShell's plugins.
 
     "absent" (no DMS), "present", "linked", or "occupied" (a real directory
     of the user's own is there, and is theirs to replace). A link to anywhere
@@ -755,7 +755,7 @@ def register_matugen_template(home: str, uid: int, gid: int) -> str:
     "absent" (no matugen config, and neither matugen nor DMS to want one),
     "present", "updated" (the table named another checkout's template), or
     "registered". matugen wants absolute paths; the output is where the
-    desktop app looks (ui.app.desktop.palette_path).
+    desktop app looks (desktop.window.palette_path).
     """
     config = os.path.join(home, ".config")
     path = os.path.join(config, "matugen", "config.toml")
@@ -782,7 +782,7 @@ def register_matugen_template(home: str, uid: int, gid: int) -> str:
         with open(path, "w", encoding="utf-8") as fh:      # keeps the user's ownership
             fh.write(text[:table.start()] + new + text[table.end():])
         return "updated"
-    block = (f"\n# HydroControl's palette, added by its installer (ui/app/plugins/matugen)\n"
+    block = (f"\n# HydroControl's palette, added by its installer (desktop/plugins/matugen)\n"
              f"[{MATUGEN_TABLE}]\n"
              f"input_path = '{template}'\n"
              f"output_path = '{os.path.join(config, 'hydroc', 'palette.css')}'\n")

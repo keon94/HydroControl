@@ -3,8 +3,8 @@
 These rules are for the interface, whatever renders it: the browser page, the
 desktop window, or a shell widget. They come from the brief the original
 frontend was designed against. The parts specific to one machine and to that one
-prototype have been dropped, and these remain. The UI split into
-`ui/{client,common,web,app}` (migration step 6) should keep them.
+prototype have been dropped, and these remain. The interfaces in `web/` and
+`desktop/` keep them.
 
 ## Show the hardware, and show drift
 

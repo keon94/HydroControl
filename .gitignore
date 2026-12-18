@@ -74,5 +74,5 @@ GMxIX*
 *.iml
 .idea/
 
-# The TypeScript client generator's install (ui/clients/ts; npm ci).
-ui/clients/ts/node_modules/
+# The TypeScript client generator's install (web/client; npm ci).
+web/client/node_modules/

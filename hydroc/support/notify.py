@@ -27,8 +27,8 @@ from hydroc.security.apitoken import seat_uid
 log = logging.getLogger("hydroc.notify")
 
 APP = "HydroControl"
-DESKTOP_ENTRY = "hydrocontrol"     # ui/app/hydrocontrol.desktop
-ICON = "hydrocontrol"          # the launcher's (hydrocontrol.desktop), ui/app/icons
+DESKTOP_ENTRY = "hydrocontrol"     # desktop/hydrocontrol.desktop
+ICON = "hydrocontrol"          # the launcher's (hydrocontrol.desktop), desktop/icons
 TIMEOUT_MS = 3000
 
 ENABLED = True                     # the test suite turns it off (tests/__init__.py)

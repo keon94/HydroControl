@@ -881,19 +881,15 @@ since step 3, and `bundle_smoke.py` checks that the bundled config loads.
      vendor import beyond the loader, the protocols, the records and
      compat, and no vendor name or EC-window number in its code.
 
-6. The UI, split into `ui/web/{client,common,web,app}`:
-   - `client/`: talking to the daemon: the API client, the token, and the
-     state it keeps from `/api/status`.
-   - `common/`: what both front ends draw with: styles, and components that
-     draw themselves from the capabilities in `/api/status` and the text
-     from the YAML. No model names, no register knowledge.
-   - `web/`: the page the daemon serves, a thin entry point over `client/`
-     and `common/`.
-   - `app/`: the desktop window (today's `desktop.py`, the `.desktop` file,
-     the launcher): starting the daemon, the palette, the token.
+6. The UI, split by language (done): `web/` is the page the daemon serves,
+   with its TypeScript client in `web/client/`; `desktop/` is the window,
+   the tray and the shell plugins, with its Python client in
+   `desktop/client/`; `api/` holds the OpenAPI document both clients are
+   generated from. Still to come: the page on its TypeScript client, and
+   components that draw themselves from the capabilities in `/api/status`
+   and the text from the YAML, with no model names and no register
+   knowledge.
 
-   The daemon already serves any file under `ui/web/` with the right
-   content types, so `client/` and `common/` can be native ES modules with no build step.
    Today's model-specific pieces go: the `ec_writes` banners, the hardcoded
    LPP card (shown when the dock is detected, once it is an accessory),
    G1/G2 comments. A separate step from 4 so that moving files and changing

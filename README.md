@@ -90,7 +90,7 @@ make check      # verify prerequisites, change nothing
 make install    # deploy to /opt and install (asks for sudo); again after a pull
 make doctor     # later: check the install and the hardware (asks for sudo)
 make repair     # fix what doctor finds broken
-make clients    # after changing a route: regenerate ui/clients (uv + npm)
+make clients    # after changing a route: regenerate web/client and desktop/client (uv + npm)
 ```
 
 The logic lives in the `install/` package: `install.py` does what is the same
@@ -119,7 +119,7 @@ don't have it yet, then updates the rest and restarts the daemon. `make install
 REBUILD=1` rebuilds it anyway.
 
 Where your desktop shell has them, it also adds the
-[DankMaterialShell bar plugin](ui/app/plugins/dms/README.md) and the matugen
+[DankMaterialShell bar plugin](desktop/plugins/dms/README.md) and the matugen
 palette, for the user who ran `sudo`.
 
 Then launch **HydroControl** from your application menu, or:

@@ -3,7 +3,7 @@
 hydroc.server.schema — the daemon's API as an OpenAPI document.
 
 Built from the routers alone, with no daemon and no hardware, so it can be
-written out anywhere (ui/clients/generate.py makes the clients from it).
+written out anywhere (api/generate.py makes the clients from it).
 The daemon itself doesn't serve it: the app turns /openapi.json off.
 
 What FastAPI can't see is added here: which requests need the token. The

@@ -459,7 +459,7 @@ class DeployedCopyTest(unittest.TestCase):
     def test_the_window_looks_where_it_is_deployed(self):
         """Read, not imported: the window needs gi, which a test run may lack."""
         from install import deploy
-        with open(os.path.join(_ROOT, "ui", "app", "desktop.py")) as fh:
+        with open(os.path.join(_ROOT, "desktop", "window.py")) as fh:
             src = fh.read()
         self.assertRegex(src, r"(?m)^from install\.deploy import INSTALL_ROOT$")
         self.assertNotRegex(src, r"(?m)^INSTALL_ROOT\s*=")
@@ -526,8 +526,8 @@ class DeployedCopyTest(unittest.TestCase):
         src = open(os.path.join(_ROOT, "install", "install.py")).read()
         self.assertIn("LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON, module=module", src)
         self.assertIn("shutil.copy(os.path.join(TREE, *src), dest)", src)
-        for src_path in (install.ICON_SRC, ("ui", "app", "hydrocontrol.desktop"),
-                         ("ui", "tray", "hydrocontrol-tray.desktop")):
+        for src_path in (install.ICON_SRC, ("desktop", "hydrocontrol.desktop"),
+                         ("desktop", "tray", "hydrocontrol-tray.desktop")):
             self.assertTrue(os.path.exists(os.path.join(_ROOT, *src_path)), src_path)
         self.assertIn("cwd=TREE", src)
         self.assertNotIn("format(dir=DIR)", src)
@@ -536,8 +536,8 @@ class DeployedCopyTest(unittest.TestCase):
         """Not python3 from PATH: the owner's session can put a venv first,
         one without GTK, and the window fails to start."""
         launcher = install.LAUNCHER.format(dir="/opt/x", python=install.SYSTEM_PYTHON,
-                                           module="ui.tray", what="the tray icon")
-        self.assertIn(f"exec {install.SYSTEM_PYTHON} -m ui.tray", launcher)
+                                           module="desktop.tray", what="the tray icon")
+        self.assertIn(f"exec {install.SYSTEM_PYTHON} -m desktop.tray", launcher)
         self.assertNotRegex(launcher, r"(?m)^exec python3 ")
         for name in ("hydroc-server",):
             with open(os.path.join(_ROOT, "install", "systemd", f"{name}.service")) as fh:

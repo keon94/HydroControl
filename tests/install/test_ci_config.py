@@ -74,7 +74,7 @@ class FloorTest(unittest.TestCase):
     def test_only_the_command_line_imports_typer(self):
         """The daemon, the window and the tray start without it."""
         found = []
-        for top in ("hydroc", "vendors", "ui", "install"):
+        for top in ("hydroc", "vendors", "desktop", "api", "install"):
             for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
                 for name in files:
                     path = os.path.relpath(os.path.join(dirpath, name), _ROOT)
@@ -95,7 +95,7 @@ class FloorTest(unittest.TestCase):
         reports the machine unidentified instead. natsort is checked there
         too, and imported by the version ranges only when one is compared."""
         found = []
-        for top in ("hydroc", "vendors", "ui"):
+        for top in ("hydroc", "vendors", "desktop", "api"):
             for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
                 for name in files:
                     if not name.endswith(".py"):

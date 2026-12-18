@@ -16,7 +16,7 @@ import unittest
 from hydroc.security import apitoken
 
 _ROOT = REPO_ROOT
-_PLUGIN = os.path.join(_ROOT, "ui", "app", "plugins", "dms")
+_PLUGIN = os.path.join(_ROOT, "desktop", "plugins", "dms")
 
 
 def _read(*parts):

@@ -101,7 +101,7 @@ sometimes" bug.
 ```
 hydroc/            the engine: knows no machine, asks vendors/ for capabilities
   cli/             the command line on Typer: doctor, status, apply ...
-  server/          loopback HTTP API (FastAPI), and serves ui/web
+  server/          loopback HTTP API (FastAPI), and serves web
   core/            which machine this is, the settings surface (hardware.py)
   performance/     the firmware's own modes, presets, the profile button
   fans/            fan curves: checks, profiles per cooling, the service for them
@@ -109,9 +109,10 @@ hydroc/            the engine: knows no machine, asks vendors/ for capabilities
   lighting/ keyboard/ display/ lpp/
   security/        the API token and trusted paths
   support/         dependency probes, kernel module checks
-ui/
-  web/             the app: index.html, no build step
-  app/             GTK4 + WebKitGTK window (python -m ui.app), shell plugins
+web/               the app: index.html, no build step; client/ (TypeScript, generated)
+desktop/           GTK4 + WebKitGTK window (python -m desktop), tray/, shell
+                   plugins/; client/ (Python, generated)
+api/               openapi.json and the generator for both clients (make clients)
 vendors/           the loader (config/ -> a class per variant), protocols,
                    generic/ transports, components/ (parts many makers fit),
                    chassis/<chassis>/, brands/<brand>/
@@ -129,10 +130,10 @@ patches/           what the kernel driver build adds to the stock source:
 Probes are described in [`tools/README.md`](../tools/README.md). Scripts that write
 the EC directly are machine-specific and refuse any other machine.
 
-**Optional matugen palette.** `ui/app/plugins/matugen/hydrocontrol.css` is a
+**Optional matugen palette.** `desktop/plugins/matugen/hydrocontrol.css` is a
 template; `make install` registers it in the user's `~/.config/matugen/config.toml`
 when matugen or DankMaterialShell is there. matugen renders it to
-`~/.config/hydroc/palette.css` and `ui/app/desktop.py` injects it
+`~/.config/hydroc/palette.css` and `desktop/window.py` injects it
 into the WebView, re-injecting when the file changes so a wallpaper switch lands
 without a restart. Absent, the built-in palette stands and nothing degrades.
 
@@ -165,7 +166,7 @@ as a reference and derive our own values.
 
 ## Traps
 
-**dGPU-only mode garbles our own window — `ui/app/desktop.py`,
+**dGPU-only mode garbles our own window — `desktop/window.py`,
 `webkit_env()`.** WebKitGTK hands frames between its processes as DMA-BUFs, and
 that sharing is broken on NVIDIA: the window renders correctly, then minutes
 later becomes horizontal streaks of stale video memory with visible vertical

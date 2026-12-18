@@ -25,9 +25,12 @@ while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
   < <(find "$DIR/hydroc" "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
 copy config
 
-# The interfaces: the page the daemon serves (ui/web), the desktop app and the
-# shell plugins the installer adds (ui/app). All of ui/ is what ships.
-copy ui
+# The interfaces: the page the daemon serves (web/), the desktop window, the
+# tray and the shell plugins the installer adds (desktop/), each with its
+# generated client; and the API they're made from (api/).
+copy web
+copy desktop
+copy api
 
 # What the kernel driver build adds to the stock source (GPL; see
 # patches/README.md). The installer packages it for DKMS.
@@ -51,7 +54,7 @@ for f in "$DIR"/tools/*.py; do copy "tools/$(basename "$f")"; done
 
 find "$OUT" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
 find "$OUT" -name '*.pyc' -delete 2>/dev/null || true
-# The TypeScript client's generator install (ui/clients/ts): the clients ship
+# The TypeScript client's generator install (web/client): the clients ship
 # generated, and nothing in a bundle makes them.
 find "$OUT" -name node_modules -type d -prune -exec rm -rf {} + 2>/dev/null || true
 

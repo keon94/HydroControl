@@ -27,7 +27,7 @@ _ROOT = REPO_ROOT
 
 
 def ui():
-    with open(os.path.join(_ROOT, "ui", "web", "index.html"),
+    with open(os.path.join(_ROOT, "web", "index.html"),
               encoding="utf-8") as fh:
         return fh.read()
 

@@ -46,7 +46,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# The Python client's generator (`make clients`, ui/clients/generate.py).
+# The Python client's generator (`make clients`, api/generate.py).
 # Its own group: nothing at run time needs it, and it needs Python 3.11.
 clients = [
     "openapi-python-client==0.30.0 ; python_full_version >= '3.11'",
@@ -56,14 +56,16 @@ dev = ["httpx"]
 
 [tool.uv]
 # Run from the checkout, never installed into the environment: the tests
-# import hydroc/, vendors/ and ui/ from the repository root.
+# import hydroc/, vendors/, desktop/ and api/ from the repository root.
 package = false
 # The system's Python is the one the daemon runs on, and the only one with
 # PyGObject (GTK4 and WebKit come from the distribution, not PyPI).
 python-preference = "system"
 
 [tool.setuptools.packages.find]
-include = ["hydroc*", "vendors*", "ui*"]
+include = ["hydroc*", "vendors*", "desktop*", "api*"]
 
+# The page (web/) is no package: the deploy copies the tree (install/deploy.py).
 [tool.setuptools.package-data]
-ui = ["web/*", "app/*.desktop", "app/plugins/**/*"]
+desktop = ["*.desktop", "icons/*", "plugins/**/*", "tray/*.desktop", "client/config.yaml"]
+api = ["openapi.json"]

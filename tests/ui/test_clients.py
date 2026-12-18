@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The daemon's API clients (ui/clients): made from the schema the routes
+"""The daemon's API clients (web/client, desktop/client): made from the schema the routes
 give, kept current with them, and never made as root."""
 
 import os
@@ -9,13 +9,13 @@ from unittest import mock
 from hydroc.security import apitoken
 from hydroc.server.guard import GUARDED_GETS
 from hydroc.server.schema import TOKEN_SCHEME, build_schema
-from ui.clients import generate
+from api import generate
 
 
 class ClientsAreCurrentTest(unittest.TestCase):
     def test_the_committed_schema_matches_the_routes(self):
         self.assertTrue(generate.current(generate.schema_text()),
-                        "ui/clients is older than the routes: run `make clients` "
+                        "the clients are older than the routes: run `make clients` "
                         "and commit what it changes")
 
     def test_both_clients_are_there(self):

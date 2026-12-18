@@ -12,7 +12,7 @@ and jsonschema are installed.
 |---|---|
 | `machines/` | Anything that knows a machine: registers, firmware, identification, EC and UEFI writes, per-model behaviour. `fake_machine.py` fakes a G2 at the operating system; `test_g2_recorded.py` pins what the G2 gets written. |
 | `engine/` | The daemon and its logic, with no knowledge of any machine: the API, tokens, power and battery handling, sysfs readers, settings. |
-| `ui/` | The page and the desktop window. |
+| `ui/` | The interfaces: the page (`web/`), the desktop window and the tray (`desktop/`), the API clients (`api/`). |
 | `tools/` | The root-level probe and capture scripts. |
 | `install/` | The installer, CI, and what the installer tells people to run. |
 

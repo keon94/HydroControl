@@ -1,4 +1,0 @@
-# openapi-python-client's settings for the daemon's Python client
-# (ui/clients/generate.py; `make clients`).
-project_name_override: hydroc-client
-package_name_override: hydroc_client
