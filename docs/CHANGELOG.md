@@ -43,7 +43,13 @@
   and builds it as you (`make install` runs it first); `dist/` is committed
   and the suite fails if it's older than its sources.
 - The old page moved to `web/legacy/` and is still the one at `/`. Sections
-  move over one at a time; the app's frame and the Overview are first.
+  move over one at a time; the app's frame and the Overview are first, then
+  System.
+- System's switches come from the machine: `/api/status` lists them with
+  their labels and which ones the driver won't have on together (Boot on AC
+  and USB power share on a G2), so the page has no list of its own and
+  turning one on turns the other off in the same write.
+- The page's logic has tests: Vitest runs `*.test.ts` in `npm run verify`.
 - The lint rules hold AGENTS.md's practices where a tool can: function and
   file length, parameter count, complexity, explicit types, no implicit
   globals. `web/README.md` explains how the pieces work.

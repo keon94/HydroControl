@@ -13,6 +13,7 @@
   const status = $derived(daemon.reply?.status);
   const broken = $derived((daemon.health?.checks ?? []).filter((c) => !c.ok && !c.optional));
   const drift = $derived(Object.entries(daemon.reply?.drift ?? {}));
+  const applied = $derived(daemon.applier.outcome);
   const readOnlyModel = $derived(status?.model.ec_writes === "none" ? status.model : null);
 
   /** A drifted value as text: settings can be numbers, flags or whole tables. */
@@ -32,6 +33,24 @@
       <div class="drift"><b>{c.name}</b> — {c.detail}{#if c.remedy}<br />{c.remedy}{/if}</div>
     {/each}
   </div></div>
+{/if}
+{#if applied?.kind === "pending"}
+  <div class="banner warn"><div>Applying…</div></div>
+{:else if applied?.kind === "ok"}
+  <div class="banner ok"><div>
+    <b>Applied.</b> {applied.applied} setting{applied.applied === 1 ? "" : "s"} written and verified.
+  </div></div>
+{:else if applied?.kind === "failed"}
+  <div class="banner bad">
+    <div>
+      <b>{applied.failed.length} setting{applied.failed.length === 1 ? "" : "s"} could not be applied.</b>
+      {#if applied.applied}{applied.applied} succeeded.{/if}
+      <div class="drift">
+        {#each applied.failed as f, i (f.setting)}{#if i}<br />{/if}{f.setting} — {f.error}{/each}
+      </div>
+    </div>
+    <button class="btn btn-secondary" onclick={() => { daemon.applier.dismiss(); }}>Dismiss</button>
+  </div>
 {/if}
 {#if daemon.offline}
   <div class="banner bad"><div>
@@ -72,6 +91,7 @@
   .warn > div > b { color: var(--warn); }
   .bad { background: var(--danger-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--danger) 40%, transparent); }
   .bad > div > b { color: var(--danger); }
+  .ok { background: color-mix(in oklab, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
   .drift { font: 400 11px var(--font-mono); color: var(--color-neutral-300); margin-top: 4px; }
   .drift s { color: var(--color-neutral-500); text-decoration: none; opacity: 0.7; }
 </style>

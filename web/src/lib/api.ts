@@ -7,7 +7,7 @@
  */
 import { createClient, createConfig, type Client } from "$client/client";
 import { TOKEN_HEADER } from "./consts";
-import type { Session } from "./models";
+import type { Notice, Session } from "./models";
 
 /** What the page needs told about the daemon's replies. */
 export interface ApiEvents {
@@ -40,4 +40,17 @@ async function refusedForToken(response: Response): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** What a failed call says: the daemon's error, else that nothing answered. */
+export function failureText(error: unknown): string {
+  if (typeof error === "object" && error !== null && "error" in error && typeof error.error === "string") {
+    return error.error;
+  }
+  return "no response";
+}
+
+/** A notice for a call's outcome: `done` when it went through, else its failure. */
+export function noticeOf(args: { ok: boolean; done: string; error: unknown }): Notice {
+  return args.ok ? { text: args.done } : { text: `failed: ${failureText(args.error)}`, bad: true };
 }

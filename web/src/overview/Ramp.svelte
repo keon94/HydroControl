@@ -19,7 +19,7 @@
     <div class="scale"><span>{reading.max}</span><span>{reading.max / 2}</span><span>0</span></div>
     <div class="col" role="img" aria-label={reading.label}>
       {#each segments as s (s)}
-        <span class="seg" style:background={s < lit ? colorSegment(reading, (s + 0.5) / RAMP_N) : null}></span>
+        <span class="step" style:background={s < lit ? colorSegment(reading, (s + 0.5) / RAMP_N) : null}></span>
       {/each}
     </div>
   </div>
@@ -36,5 +36,5 @@
     font: 400 11px var(--font-mono); color: var(--faint); padding: 1px 0;
   }
   .col { display: flex; flex-direction: column; gap: 2px; }
-  .seg { width: 44px; height: 7px; border-radius: 2px; background: var(--surface-2); transition: background 0.3s; }
+  .step { width: 44px; height: 7px; border-radius: 2px; background: var(--surface-2); transition: background 0.3s; }
 </style>

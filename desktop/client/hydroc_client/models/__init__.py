@@ -175,6 +175,7 @@ from .system_services_response_system_services import (
 from .telemetry import Telemetry
 from .telemetry_event import TelemetryEvent
 from .telemetry_sensors_type_0 import TelemetrySensorsType0
+from .toggle_info import ToggleInfo
 from .tool_run import ToolRun
 from .tool_runs import ToolRuns
 from .tool_runs_runs import ToolRunsRuns
@@ -355,6 +356,7 @@ __all__ = (
     "Telemetry",
     "TelemetryEvent",
     "TelemetrySensorsType0",
+    "ToggleInfo",
     "ToolRun",
     "ToolRuns",
     "ToolRunsRuns",

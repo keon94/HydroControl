@@ -17,6 +17,7 @@ import {
 } from "$client";
 import type { Client } from "$client/client";
 import { connectApi } from "./api";
+import { Applier } from "./applier.svelte";
 import { GRAPHS, HISTORY_LENGTH, SAMPLE_MS_DEFAULT } from "./consts";
 import { readFigure, type GraphKey, type History, type Session } from "./models";
 import { EventStream } from "./stream.svelte";
@@ -34,12 +35,15 @@ export class Daemon {
   readonly events: EventStream;
   /** The generated client, set up for this page: pass it as `{ client }`. */
   readonly client: Client;
+  /** Writes settings, and keeps how the last write went. */
+  readonly applier: Applier;
   #ui: string | undefined;
 
   constructor(session: Session) {
     this.readOnly = !session.token;
     this.client = connectApi(session, { onReadOnly: () => { this.readOnly = true; } });
     this.events = new EventStream(this.client);
+    this.applier = new Applier(this.client);
     this.events.on("telemetry", ({ telemetry }) => { this.#took(telemetry); });
     this.events.onChanged(["system"], () => { void this.#loadState(); });
     this.events.onChanged(["performance"], () => { void this.#loadPresets(); });

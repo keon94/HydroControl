@@ -405,9 +405,12 @@ class GpuModes:
 
 @dataclass(frozen=True)
 class Toggle:
+    """An on/off setting. `excludes`: the toggles the driver refuses on
+    at the same time as this one."""
     id: str
     label: str
     description: str = ""
+    excludes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

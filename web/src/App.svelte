@@ -17,6 +17,7 @@
   import Nav from "./shell/Nav.svelte";
   import TitleBar from "./shell/TitleBar.svelte";
   import VizSwitch from "./shell/VizSwitch.svelte";
+  import System from "./system/System.svelte";
 
   // Read once, first: it clears the token from the address bar.
   const session = readSession();
@@ -50,6 +51,8 @@
         <Banners {daemon} />
         {#if section === "overview"}
           <Overview {daemon} {prefs} />
+        {:else if section === "sys"}
+          <System {daemon} />
         {:else}
           <div class="card">
             <div class="kick">Not moved yet</div>

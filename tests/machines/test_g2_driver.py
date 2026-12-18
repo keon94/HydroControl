@@ -97,6 +97,19 @@ class Toggles(G2DriverTest):
         g.set_toggle("usb_powershare_high", True)
         self.assertEqual(self.read("INOU0000:00/usb_powershare_high"), "1")
 
+    def test_each_names_the_one_it_excludes(self):
+        """The page is told which can't be on together, not left to know."""
+        self.m = FakeMachine().start()
+        self.addCleanup(self.m.stop)
+        self.m.bind_driver({"INOU0000:00/ac_auto_boot": "0",
+                            "INOU0000:00/usb_powershare_high": "0",
+                            "INOU0000:00/fn_lock": "0"})
+        g = loader.detect().machine
+        excludes = {t.id: t.excludes for t in g.toggles()}
+        self.assertEqual(excludes, {"fn_lock": (),
+                                    "ac_auto_boot": ("usb_powershare_high",),
+                                    "usb_powershare_high": ("ac_auto_boot",)})
+
     def test_known_toggles_do_not_need_the_driver(self):
         g = self.g2()
         self.assertEqual(g.toggles() if g.supports("toggles") else [], [])

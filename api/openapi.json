@@ -9528,6 +9528,13 @@
             },
             "type": "array",
             "title": "Charge Modes"
+          },
+          "toggles": {
+            "items": {
+              "$ref": "#/components/schemas/ToggleInfo"
+            },
+            "type": "array",
+            "title": "Toggles"
           }
         },
         "additionalProperties": false,
@@ -9540,7 +9547,8 @@
           "device",
           "machine",
           "model",
-          "charge_modes"
+          "charge_modes",
+          "toggles"
         ],
         "title": "Status",
         "description": "What is there: the driver, the readers, the machine."
@@ -10051,6 +10059,39 @@
         ],
         "title": "TelemetryEvent",
         "description": "The readings, once a sample: what /api/telemetry answers."
+      },
+      "ToggleInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "excludes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Excludes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "excludes"
+        ],
+        "title": "ToggleInfo",
+        "description": "An on/off setting the machine has. `excludes`: those the driver\nrefuses on at the same time; turning this on turns them off."
       },
       "ToolRun": {
         "properties": {

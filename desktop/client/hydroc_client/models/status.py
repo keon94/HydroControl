@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ..models.device import Device
     from ..models.machine_summary import MachineSummary
     from ..models.model_summary import ModelSummary
+    from ..models.toggle_info import ToggleInfo
 
 
 T = TypeVar("T", bound="Status")
@@ -32,6 +33,7 @@ class Status:
             "config", "driver", "kernel"), and why it can't do the rest.
         model (ModelSummary): The machine as the page's banners read it.
         charge_modes (list[ChargeMode]):
+        toggles (list[ToggleInfo]):
         ec_error (None | str | Unset):
     """
 
@@ -43,6 +45,7 @@ class Status:
     machine: MachineSummary
     model: ModelSummary
     charge_modes: list[ChargeMode]
+    toggles: list[ToggleInfo]
     ec_error: None | str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -65,6 +68,11 @@ class Status:
             charge_modes_item = charge_modes_item_data.to_dict()
             charge_modes.append(charge_modes_item)
 
+        toggles = []
+        for toggles_item_data in self.toggles:
+            toggles_item = toggles_item_data.to_dict()
+            toggles.append(toggles_item)
+
         ec_error: None | str | Unset
         if isinstance(self.ec_error, Unset):
             ec_error = UNSET
@@ -83,6 +91,7 @@ class Status:
                 "machine": machine,
                 "model": model,
                 "charge_modes": charge_modes,
+                "toggles": toggles,
             }
         )
         if ec_error is not UNSET:
@@ -96,6 +105,7 @@ class Status:
         from ..models.device import Device
         from ..models.machine_summary import MachineSummary
         from ..models.model_summary import ModelSummary
+        from ..models.toggle_info import ToggleInfo
 
         d = dict(src_dict)
         driver_loaded = d.pop("driver_loaded")
@@ -119,6 +129,13 @@ class Status:
 
             charge_modes.append(charge_modes_item)
 
+        toggles = []
+        _toggles = d.pop("toggles")
+        for toggles_item_data in _toggles:
+            toggles_item = ToggleInfo.from_dict(toggles_item_data)
+
+            toggles.append(toggles_item)
+
         def _parse_ec_error(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -137,6 +154,7 @@ class Status:
             machine=machine,
             model=model,
             charge_modes=charge_modes,
+            toggles=toggles,
             ec_error=ec_error,
         )
 

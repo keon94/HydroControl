@@ -3422,6 +3422,10 @@ export type Status = {
      * Charge Modes
      */
     charge_modes: Array<ChargeMode>;
+    /**
+     * Toggles
+     */
+    toggles: Array<ToggleInfo>;
 };
 
 /**
@@ -3626,6 +3630,31 @@ export type TelemetryEvent = {
      */
     kind?: 'telemetry';
     telemetry: Telemetry;
+};
+
+/**
+ * ToggleInfo
+ *
+ * An on/off setting the machine has. `excludes`: those the driver
+ * refuses on at the same time; turning this on turns them off.
+ */
+export type ToggleInfo = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Description
+     */
+    description?: string;
+    /**
+     * Excludes
+     */
+    excludes: Array<string>;
 };
 
 /**

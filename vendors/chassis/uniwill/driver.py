@@ -115,6 +115,9 @@ BATTERY = "sys/class/power_supply/BAT0"
 HWMON = "sys/class/hwmon"
 HWMON_NAME = "uniwill"                  # the driver's hwmon device
 
+# The driver refuses both of these on at once.
+EXCLUSIVE = ("ac_auto_boot", "usb_powershare_high")
+
 # The platform attributes, as toggles. The ids are the attribute names, which
 # saved profiles already use. The driver creates each only when the machine's
 # descriptor claims its flag, so what exists is what this machine has.
@@ -123,13 +126,12 @@ TOGGLES = (
     Toggle("super_key_enable", "Super key", "The Super (Windows) key works."),
     Toggle("touchpad_toggle_enable", "Touchpad toggle key",
            "The key that turns the touchpad off works."),
-    Toggle("ac_auto_boot", "Boot on AC", "The machine starts when power is plugged in."),
+    Toggle("ac_auto_boot", "Boot on AC", "The machine starts when power is plugged in.",
+           excludes=("usb_powershare_high",)),
     Toggle("usb_powershare_high", "USB power share",
-           "USB ports charge devices while the machine is off."),
+           "USB ports charge devices while the machine is off.",
+           excludes=("ac_auto_boot",)),
 )
-
-# The driver refuses both of these on at once.
-EXCLUSIVE = ("ac_auto_boot", "usb_powershare_high")
 
 # The kernel's charge_types tokens, as the Windows app names them. From
 # tuxedo-drivers: EC 0 = high capacity, 1 = balanced, 2 = stationary. The

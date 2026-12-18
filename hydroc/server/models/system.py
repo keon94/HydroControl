@@ -65,6 +65,16 @@ class ChargeMode(ApiModel):
     limit_pct: int | None = None
 
 
+class ToggleInfo(ApiModel):
+    """An on/off setting the machine has. `excludes`: those the driver
+    refuses on at the same time; turning this on turns them off."""
+
+    id: str
+    label: str
+    description: str = ""
+    excludes: list[str]
+
+
 class Status(ApiModel):
     """What is there: the driver, the readers, the machine."""
 
@@ -77,6 +87,7 @@ class Status(ApiModel):
     machine: MachineSummary
     model: ModelSummary
     charge_modes: list[ChargeMode]
+    toggles: list[ToggleInfo]
 
 
 class Telemetry(ApiModel):

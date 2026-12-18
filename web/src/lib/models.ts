@@ -75,3 +75,29 @@ export function readFigure(tel: Telemetry, key: string): number | null {
   const value = top ?? tel.sensors?.[key];
   return typeof value === "number" ? value : null;
 }
+
+/** A line saying how a change went: done, or why it wasn't. */
+export interface Notice {
+  readonly text: string;
+  readonly bad?: boolean;
+}
+
+/** A setting that didn't take, and the daemon's reason. */
+export interface Refusal {
+  readonly setting: string;
+  readonly error: string;
+}
+
+/** How the last write of settings went, for the banner. */
+export type ApplyOutcome =
+  | { readonly kind: "pending" }
+  | { readonly kind: "ok"; readonly applied: number }
+  | { readonly kind: "failed"; readonly applied: number; readonly failed: readonly Refusal[] };
+
+/** One of a few, as a button. `refused`: why it can't be picked now. */
+export interface Choice {
+  readonly id: string;
+  readonly name: string;
+  readonly title?: string;
+  readonly refused?: string;
+}

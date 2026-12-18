@@ -85,3 +85,12 @@ export const TOKEN_HEADER = "X-HydroControl-Token";
 
 /** What the machine runs on, as the daemon names it. */
 export const POWER_SOURCES: Readonly<Record<string, string>> = { ac: "AC", usbc: "USB-C", battery: "Battery" };
+
+/** How long "Applied." stays up after a write that went through. */
+export const APPLIED_SHOWN_MS = 4000;
+
+/** The lock keys the System section sets, by the daemon's names for them. */
+export const LOCK_KEYS: readonly { readonly id: "num" | "caps"; readonly name: string }[] = [
+  { id: "num", name: "Num Lock" },
+  { id: "caps", name: "Caps Lock" },
+];

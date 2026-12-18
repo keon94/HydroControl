@@ -37,7 +37,8 @@ first two):
 
 ```sh
 npm ci            # install the toolchain into node_modules/ (exactly the lockfile)
-npm run verify    # type-check, lint, build: what make web runs
+npm run verify    # type-check, lint, test, build: what make web runs
+npm test          # just the tests (Vitest), *.test.ts next to the code they test
 npm run dev       # a dev server on http://127.0.0.1:5173 that rebuilds as you edit
 ```
 
@@ -169,5 +170,10 @@ AGENTS.md's practices carry over; where a tool can hold one, it does:
 | a class with private methods | a class with `#private` members | review |
 | composition over inheritance | `EventStream` holds a `Dispatcher` | review |
 | no polling | the event stream; no `setInterval` on the daemon | review |
+
+The rule that computation lives in plain `.ts` modules is what makes it
+testable: `system/system.test.ts` checks the System section's functions with
+no page and no daemon, as the Python tests check `hydroc/`. Vitest reuses
+`vite.config.ts`, so `$client` and `$lib` resolve as they do in the build.
 
 `npm run verify` runs all of it; `make install` runs that first.

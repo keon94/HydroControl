@@ -339,6 +339,7 @@ class Hardware:
             # The shape the UI's banners read until the UI split (step 6).
             "model": machine.legacy_summary(),
             "charge_modes": self._charge_modes(),
+            "toggles": self._toggles(),
         }
 
     def charge_stop(self, profile: dict) -> int:
@@ -358,6 +359,17 @@ class Hardware:
             return []
         try:
             return [asdict(c) for c in src.charge_modes()]
+        except _READ_ERRORS:
+            return []
+
+    @staticmethod
+    def _toggles() -> list[dict]:
+        """The on/off settings this machine has, as its driver names them."""
+        src = reader("toggles")
+        if src is None:
+            return []
+        try:
+            return [asdict(t) for t in src.toggles()]
         except _READ_ERRORS:
             return []
 

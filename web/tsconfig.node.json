@@ -4,7 +4,9 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2023"],
-    "types": ["node"]
+    "types": ["node"],
+    // Node runs vite.config.ts as it is, so its imports name the .ts file.
+    "allowImportingTsExtensions": true
   },
   "include": ["build/**/*.ts", "vite.config.ts", "eslint.config.ts"]
 }
