@@ -20,11 +20,12 @@ narrow JSON surface (FastAPI, served by uvicorn):
                           in force writes it (which is in force is the preset's to say)
     GET  /api/lpp/profiles                    the dock profiles: a fan and a pump curve each
     POST /api/lpp/profiles/{save,rename,delete}  the same, for the dock
-    POST /api/apply       reconcile hardware to a settings dict
-    POST /api/profile     persist the saved profile
+    POST /api/apply       reconcile hardware to the settings given; persist saves them
 
 and the rest, a module each in routes/: lighting, battery, the cooling dock,
-the lock keys, the colour profile and the display.
+the lock keys and the colour profile. Every request and reply is a model
+in models/ (ui/clients/openapi.json is built from them): a request with a
+key its route doesn't take, or a value of the wrong type, is refused.
 
 Every POST needs the X-HydroControl-Token header (hydroc/security/apitoken.py)
 and a JSON body said to be one: loopback is shared by every process on the

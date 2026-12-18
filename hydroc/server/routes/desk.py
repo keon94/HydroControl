@@ -6,16 +6,15 @@ factory colour profile.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
-
 from hydroc.core import machine
 from hydroc.display import colorprofile
 from hydroc.keyboard import lockkeys
 from hydroc.server.daemon import Daemon
-from hydroc.server.deps import DaemonDep, reply
+from hydroc.server.deps import DaemonDep
+from hydroc.server.models.desk import Icc, IccFetched, LockChoice, Locks, LockSet
 from hydroc.server.routing import router
 
-routes = router()
+routes = router("desk")
 
 
 def _locks(d: Daemon) -> dict:
@@ -30,55 +29,48 @@ def _locks(d: Daemon) -> dict:
 
 
 @routes.get("/api/locks")
-def locks(d: DaemonDep) -> dict:
-    return _locks(d)
-
-
-class Lock(BaseModel):
-    lock: str = ""
-    on: bool | None = None
+def locks(d: DaemonDep) -> Locks:
+    return Locks.model_validate(_locks(d))
 
 
 @routes.post("/api/locks")
-def set_lock(d: DaemonDep, body: Lock):
+def set_lock(d: DaemonDep, body: LockChoice) -> LockSet:
     """true or false sets the lock now and saves it as the default; null
     clears the default and touches nothing. A set that didn't take is not
     saved: a default the keyboard won't hold would fail every session."""
-    if body.lock not in lockkeys.LOCKS:
-        return reply({"ok": False, "error": "want {lock: num|caps, on: true|false|null}"}, 400)
     result = {"ok": True, "lock": body.lock}
     if body.on is not None:
         result = lockkeys.set_lock(body.lock, body.on)
         if not result["ok"]:
-            return {**result, "locks": _locks(d)}
+            return LockSet.model_validate({**result, "locks": _locks(d)})
     key = lockkeys.LOCKS[body.lock].profile_key
     try:
         result["persisted"] = d.update(lambda profile: {**profile, key: body.on})
     except OSError as e:
         result["persisted"] = f"failed: {e}"
-    return {**result, "locks": _locks(d)}
+    return LockSet.model_validate({**result, "locks": _locks(d)})
 
 
 @routes.get("/api/icc")
-def icc() -> dict:
-    return colorprofile.status()
+def icc() -> Icc:
+    return Icc.model_validate(colorprofile.status())
 
 
 @routes.post("/api/icc/fetch")
-def fetch_icc() -> dict:
+def fetch_icc() -> IccFetched:
     """The panel's factory colour profile, fetched and stored: the Windows
     app's "Restore", done here because only root can read the serial."""
     source = machine.peripherals().panel
     if source is None:
-        return {"ok": False, "error": "this machine has no factory colour profile "
-                                      "server in config/"}
+        return IccFetched(ok=False, error="this machine has no factory colour profile "
+                                          "server in config/")
     panel = colorprofile.internal_panel()
     if not panel:
-        return {"ok": False, "error": "built-in panel not found"}
+        return IccFetched(ok=False, error="built-in panel not found")
     try:
         _, data, _ = colorprofile.fetch(panel["panel_id"], colorprofile.system_serial(),
                                         colorprofile.ethernet_mac(), source.url)
         colorprofile.store(panel["panel_id"], data, source.source)
     except (colorprofile.ColorProfileError, OSError) as e:
-        return {"ok": False, "error": str(e), "icc": colorprofile.status()}
-    return {"ok": True, "icc": colorprofile.status()}
+        return IccFetched(ok=False, error=str(e), icc=Icc.model_validate(colorprofile.status()))
+    return IccFetched(ok=True, icc=Icc.model_validate(colorprofile.status()))

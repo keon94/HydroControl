@@ -5,81 +5,58 @@ hydroc.server.routes.lighting — the keyboard's RGB and the chin bar.
 
 from __future__ import annotations
 
-from pydantic import BaseModel
-
 from hydroc.battery import dimming
 from hydroc.lighting import rgb
 from hydroc.server.daemon import Daemon
 from hydroc.server.deps import DaemonDep
+from hydroc.server.models.base import Done
+from hydroc.server.models.lighting import (ChinBar, ChinBarApplied, Effect, EffectApplied,
+                                           PerKey, PerKeyApplied, RgbStatus)
 from hydroc.server.routing import router
 
-routes = router()
+routes = router("lighting")
 
 
 @routes.get("/api/rgb/status")
-def status() -> dict:
+def status() -> RgbStatus:
     kb_ok, kb_why = rgb.keyboard_available()
     cb_ok, cb_why = rgb.chinbar_available()
-    return {"keyboard": kb_ok, "keyboard_error": kb_why,
-            "chinbar": cb_ok, "chinbar_error": cb_why}
+    return RgbStatus(keyboard=kb_ok, keyboard_error=kb_why, chinbar=cb_ok, chinbar_error=cb_why)
 
 
 @routes.get("/api/rgb/effects")
-def effects() -> dict:
+def effects() -> dict[str, list[str]]:
+    """The settings each keyboard effect takes, by effect."""
     return rgb.effect_params()
 
 
-class PerKey(BaseModel):
-    colors: dict = {}
-    brightness: int | None = None
-    save: bool = False
-    correct: bool = False
-
-
 @routes.post("/api/rgb/perkey")
-def per_key(d: DaemonDep, body: PerKey) -> dict:
+def per_key(d: DaemonDep, body: PerKey) -> PerKeyApplied:
     res = rgb.apply_per_key(body.colors, brightness=body.brightness,
                             save=body.save, correct=body.correct)
     _remember_brightness(d, res, body.brightness)
-    return res
-
-
-class Effect(BaseModel):
-    name: str = "rainbow"
-    speed: int = 5
-    brightness: int = 25
-    color_idx: int = 8
-    direction_idx: int = 1
-    save: bool = False
-    reactive: bool = False
+    return PerKeyApplied.model_validate(res)
 
 
 @routes.post("/api/rgb/effect")
-def effect(d: DaemonDep, body: Effect) -> dict:
+def effect(d: DaemonDep, body: Effect) -> EffectApplied:
     res = rgb.apply_effect(body.name, speed=body.speed, brightness=body.brightness,
                            color_idx=body.color_idx, direction_idx=body.direction_idx,
                            save=body.save, reactive=body.reactive)
     _remember_brightness(d, res, body.brightness)
-    return res
+    return EffectApplied.model_validate(res)
 
 
 @routes.post("/api/rgb/off")
-def off(d: DaemonDep) -> dict:
+def off(d: DaemonDep) -> Done:
     """Off, recorded as level 0, so battery lighting and waking leave it dark."""
     res = rgb.turn_off()
     _remember_brightness(d, res, 0)
-    return res
-
-
-class ChinBar(BaseModel):
-    mode: str = "static"
-    color: str = "#8CBF73"
-    brightness: int = 100
-    speed: int = 5
+    return Done.model_validate(res)
 
 
 @routes.post("/api/rgb/chinbar")
-def chin_bar(d: DaemonDep, body: ChinBar) -> dict:
+def chin_bar(d: DaemonDep, body: ChinBar) -> ChinBarApplied:
     """The bar set, and recorded as intent, as /api/apply does: it is
     volatile and reports nothing back, so the profile is the only place the
     setting survives a power cycle."""
@@ -92,7 +69,7 @@ def chin_bar(d: DaemonDep, body: ChinBar) -> dict:
             result["persisted"] = d.update(lambda profile: {**profile, **chosen})
         except OSError as e:
             result["persisted"] = f"failed: {e}"
-    return result
+    return ChinBarApplied.model_validate(result)
 
 
 def _remember_brightness(d: Daemon, result: dict, value: int | None) -> None:

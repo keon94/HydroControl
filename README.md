@@ -90,6 +90,7 @@ make check      # verify prerequisites, change nothing
 make install    # deploy to /opt and install (asks for sudo); again after a pull
 make doctor     # later: check the install and the hardware (asks for sudo)
 make repair     # fix what doctor finds broken
+make clients    # after changing a route: regenerate ui/clients (uv + npm)
 ```
 
 The logic lives in the `install/` package: `install.py` does what is the same

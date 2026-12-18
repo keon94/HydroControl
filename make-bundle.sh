@@ -51,6 +51,9 @@ for f in "$DIR"/tools/*.py; do copy "tools/$(basename "$f")"; done
 
 find "$OUT" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
 find "$OUT" -name '*.pyc' -delete 2>/dev/null || true
+# The TypeScript client's generator install (ui/clients/ts): the clients ship
+# generated, and nothing in a bundle makes them.
+find "$OUT" -name node_modules -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
 # Stamp the build. An unlabelled tarball makes "are you on the build with the
 # fix?" guesswork -- the one question version control exists to answer, thrown

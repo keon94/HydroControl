@@ -16,24 +16,42 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 from collections.abc import AsyncIterator
 
 from fastapi import Request
 from fastapi.responses import StreamingResponse
 
+from hydroc.server.models.base import ApiModel
 from hydroc.server.routing import router
 from hydroc.support import logs
 from hydroc.support.models import LogLine
 
 LOG_KEEPALIVE_S = 15.0
 
-routes = router()
+routes = router("logstream")
+
+
+class LogEvent(ApiModel):
+    """An event's data: one log line, numbered in order of arrival within
+    its run (the daemon's start); the event's id is "<run>-<seq>"."""
+
+    seq: int
+    t: float
+    level: str
+    name: str
+    msg: str
+    run: str
+
+
+class EventStream(StreamingResponse):
+    """Server-Sent Events, each a LogEvent as its data."""
+
+    media_type = "text/event-stream"
 
 
 def sse(line: LogLine) -> bytes:
     """One log line as a Server-Sent Event, "<run>-<seq>" its id."""
-    data = json.dumps({**dataclasses.asdict(line), "run": logs.RUN})
+    data = LogEvent(**dataclasses.asdict(line), run=logs.RUN).model_dump_json()
     return f"id: {logs.RUN}-{line.seq}\ndata: {data}\n\n".encode()
 
 
@@ -86,8 +104,9 @@ async def _lines(after: int, keepalive: float) -> AsyncIterator[bytes]:
         logs.recent.unsubscribe(listener)
 
 
-@routes.get("/api/logs/stream")
-def stream(request: Request, after: str = "") -> StreamingResponse:
+@routes.get("/api/logs/stream", response_class=EventStream,
+            responses={200: {"model": LogEvent, "description": "Server-Sent Events, "
+                             "each a LogEvent as its data"}})
+def stream(request: Request, after: str = "") -> EventStream:
     asked = request.headers.get("last-event-id") or after
-    return StreamingResponse(_lines(resume_after(asked), LOG_KEEPALIVE_S),
-                             media_type="text/event-stream")
+    return EventStream(_lines(resume_after(asked), LOG_KEEPALIVE_S))

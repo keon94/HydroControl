@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+"""
+hydroc.server.schema — the daemon's API as an OpenAPI document.
+
+Built from the routers alone, with no daemon and no hardware, so it can be
+written out anywhere (ui/clients/generate.py makes the clients from it).
+The daemon itself doesn't serve it: the app turns /openapi.json off.
+
+What FastAPI can't see is added here: which requests need the token. The
+guard (hydroc.server.guard) checks it in the route class, not through a
+FastAPI dependency, so the schema states it as a security scheme on every
+POST and on the guarded GETs. And what it gets wrong is put right: an
+event stream's events are its model, not strings.
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+
+from hydroc import __version__
+from hydroc.security import apitoken
+from hydroc.server.guard import GUARDED_GETS
+from hydroc.server.routes import ROUTERS
+
+TITLE = "HydroControl"
+TOKEN_SCHEME = "token"
+STREAM = "text/event-stream"
+
+
+def build_schema() -> dict:
+    """The OpenAPI document for every route the daemon serves."""
+    app = FastAPI(title=TITLE, version=__version__)
+    for router in ROUTERS:
+        app.include_router(router)
+    schema = app.openapi()
+    _add_token(schema)
+    _type_streams(schema)
+    return schema
+
+
+def _add_token(schema: dict) -> None:
+    """State the token: a header on every POST and on the guarded GETs."""
+    schema.setdefault("components", {})["securitySchemes"] = {
+        TOKEN_SCHEME: {"type": "apiKey", "in": "header", "name": apitoken.HEADER,
+                       "description": "The daemon's token, in /run/hydroc/token "
+                                      "(readable by whoever is at the keyboard)."}}
+    for path, ops in schema["paths"].items():
+        for method, op in ops.items():
+            if method == "post" or (method == "get" and path in GUARDED_GETS):
+                op["security"] = [{TOKEN_SCHEME: []}]
+
+
+def _type_streams(schema: dict) -> None:
+    """An event stream's schema is its events' model: FastAPI adds "type":
+    "string" beside the model's $ref, as for any reply that isn't JSON,
+    and the two can't both hold."""
+    for ops in schema["paths"].values():
+        for op in ops.values():
+            for reply in op.get("responses", {}).values():
+                stream = reply.get("content", {}).get(STREAM, {}).get("schema", {})
+                if "$ref" in stream:
+                    stream.pop("type", None)

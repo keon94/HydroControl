@@ -73,3 +73,6 @@ GMxIX*
 # user's global ignore file, so without these the build stamp reads -dirty.
 *.iml
 .idea/
+
+# The TypeScript client generator's install (ui/clients/ts; npm ci).
+ui/clients/ts/node_modules/

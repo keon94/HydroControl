@@ -729,13 +729,60 @@ const TOKEN=(()=>{
     return sessionStorage.getItem('hydroc-token')||'';
   }catch(_){return '';}
 })();
+// ── the wire: the API's shapes (ui/clients/openapi.json) in the page's own
+// forms. Its curve editors work on arrays ([up, down, duty] for a fan point,
+// [temp, value] for a dock step, [min, max] for a range) and its views read
+// a machine's toggles and sensors beside the rest; the API names each part.
+// Every reply comes in through fromWire; what goes out with curves or
+// toggles in it, through toWire.
+const FAN_PT=['up_c','down_c','duty'];
+function fromWire(v){
+  if(Array.isArray(v))return v.map(fromWire);
+  if(!v||typeof v!=='object')return v;
+  const k=Object.keys(v);
+  if(k.length===3&&FAN_PT.every(f=>f in v))return FAN_PT.map(f=>v[f]);
+  if(k.length===2&&'temp_c' in v&&('duty' in v||'mode' in v))return [v.temp_c,'duty' in v?v.duty:v.mode];
+  const out={};
+  for(const [key,x] of Object.entries(v))
+    out[key]=key==='fan_range'&&x&&!Array.isArray(x)?[x.min,x.max]:fromWire(x);
+  for(const nest of ['toggles','sensors'])
+    if(out[nest]&&typeof out[nest]==='object')Object.assign(out,out[nest]);
+  // /api/fan's curves in force, by fan, beside its limits (a profile's stay its own).
+  if(Array.isArray(out.fans)&&out.curves&&typeof out.curves==='object')Object.assign(out,out.curves);
+  return out;
+}
+const toFanPts=a=>a&&a.map(q=>({up_c:q[0],down_c:q[1],duty:q[2]}));
+const toDockCurve=(c,val)=>c&&{points:c.points.map(q=>({temp_c:q[0],[val]:q[1]})),
+                                hysteresis_c:c.hysteresis_c};
+// Settings as /api/apply takes them: a machine's toggles in a map of their
+// own, fan curves as points. The toggles are those the state has, and the
+// page's own switches.
+function settingsToWire(s){
+  const ids=new Set([...Object.keys((S.state||{}).toggles||{}),...TOGGLES.map(t=>t.id),
+                     'ac_auto_boot','usb_powershare_high']);
+  const out={},toggles={...(s.toggles||{})};
+  for(const [k,v] of Object.entries(s)){
+    if(k==='toggles')continue;
+    if(ids.has(k))toggles[k]=v;
+    else out[k]=k.startsWith('fan_curve_')&&Array.isArray(v)?toFanPts(v):v;
+  }
+  if(Object.keys(toggles).length)out.toggles=toggles;
+  return out;
+}
+function toWire(route,b){
+  if(route==='/api/fan/profiles/save')
+    return {...b,curves:Object.fromEntries(Object.entries(b.curves||{}).map(([f,p])=>[f,toFanPts(p)]))};
+  if(route==='/api/lpp/profiles/save')
+    return {...b,fan:toDockCurve(b.fan,'duty'),pump:toDockCurve(b.pump,'mode')};
+  return b;
+}
 async function api(path,opts){
   try{
     // Every body is JSON, and said to be: the daemon refuses one that isn't.
     if(opts&&opts.method&&opts.method!=='GET')
       opts={...opts,headers:{'Content-Type':'application/json',...(opts.headers||{}),
                              'X-HydroControl-Token':TOKEN}};
-    const r=await fetch(path,opts),j=await r.json();
+    const r=await fetch(path,opts),j=fromWire(await r.json());
     if(r.status===403&&j&&j.token===false&&!S.readOnly){S.readOnly=true;render();}
     return j;
   }catch(e){return null;}
@@ -1020,7 +1067,7 @@ function fillCard(l){
 async function applySettings(settings,persist=true){
   S.applyResult={pending:true};render();
   await showApplied(await api('/api/apply',{method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({settings,persist})}));
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({settings:settingsToWire(settings),persist})}));
 }
 // What a write did, from its reply: what took and what didn't.
 async function showApplied(d){
@@ -1771,8 +1818,9 @@ function bindFans(){
     prof.onkeydown=e=>{const b=e.target.closest('[data-v]');if(!b||!isMenuKey(e))return;
       e.preventDefault();const m=fanMenu(b.dataset.v);if(m.length)openMenu(...menuAt(b),m);};
   }
+  if(!S.fan)return;                            // not read yet: the first render comes before
   const fs=fanShown()||{};
-  if(!S.fan||fs.system||fs.builtin)return;     // System's and the machine's own: read-only
+  if(fs.system||fs.builtin)return;             // System's and the machine's own: read-only
   ['cpu','gpu'].forEach(fan=>{
     bindCurve('fan-'+fan,{spec:()=>fanSpec(fan),
       move:(i,t,y)=>{setFanTemp(fan,i,t);setDuty(fan,i,y);}});
@@ -1994,7 +2042,7 @@ function overrideSwitch(id,on,label){
 // ── editing presets and profiles: the bar, the menu, the name ──────────────
 async function postJSON(route,body){
   return api(route,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(body)});
+    body:JSON.stringify(toWire(route,body))});
 }
 // A line of feedback in the element `sel`, until the next redraw.
 function note(sel,t,bad){const el=$(sel);if(!el)return;el.textContent=t;

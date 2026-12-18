@@ -50,22 +50,26 @@ class FloorTest(unittest.TestCase):
         got = self.matrix()
         self.assertEqual(got, sorted(set(got), key=self.key))
 
-    def test_the_six_dependencies_and_no_more(self):
+    def test_the_eight_dependencies_and_no_more(self):
         """The daemon runs as root at boot, and every dependency is something
-        that can fail to import there. Six are allowed: to read and check the
-        machine data in config/ (docs/declarative-vendors.md), PyYAML,
+        that can fail to import there. Eight are allowed: to read and check
+        the machine data in config/ (docs/declarative-vendors.md), PyYAML,
         jsonschema, and natsort to compare firmware versions; FastAPI and
-        uvicorn, the daemon's HTTP server; and Typer, the command line's (the
-        daemon never imports it). A seventh appearing here means someone
-        should ask why."""
-        self.assertIn('dependencies = ["PyYAML", "jsonschema>=4.18", "natsort>=8",\n'
-                      '                "fastapi>=0.132", "uvicorn>=0.30", "typer>=0.12"]',
-                      self.toml)
+        uvicorn, the daemon's HTTP server, and pydantic, FastAPI's own, which
+        the API's models are written on; Typer, the command line's (the
+        daemon never imports it); PyGObject, the tray's and the window's.
+        A ninth appearing here means someone should ask why."""
+        deps = re.search(r'^dependencies = \[(.*?)\]', self.toml, re.S | re.M)
+        self.assertIsNotNone(deps, "pyproject.toml has no dependencies")
+        self.assertEqual(re.findall(r'"([^"]+)"', deps.group(1)),
+                         ["PyYAML", "jsonschema>=4.18", "natsort>=8", "fastapi>=0.132",
+                          "uvicorn>=0.30", "typer>=0.12", "pygobject>=3.58.2", "pydantic>=2.14.4"])
         lock = read("uv.lock")
         m = re.search(r'name = "hydrocontrol"\n.*?dependencies = \[(.*?)\]', lock, re.S)
         self.assertIsNotNone(m, "uv.lock has no entry for the project")
         self.assertEqual(sorted(set(re.findall(r'name = "([^"]+)"', m.group(1)))),
-                         ["fastapi", "jsonschema", "natsort", "pyyaml", "typer", "uvicorn"])
+                         ["fastapi", "jsonschema", "natsort", "pydantic", "pygobject", "pyyaml",
+                          "typer", "uvicorn"])
 
     def test_only_the_command_line_imports_typer(self):
         """The daemon, the window and the tray start without it."""

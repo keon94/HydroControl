@@ -70,7 +70,8 @@ class OriginTest(unittest.TestCase):
 
     def test_our_own_origin_is_accepted(self):
         with mock.patch.object(performance.gpumode, "set_mode",
-                               return_value={"ok": True}) as m:
+                               return_value={"ok": True, "changed": True, "mode": "igpu",
+                                             "message": "written"}) as m:
             status, _ = self.post("/api/gpu/set",
                                   {"mode": "igpu", "confirm": True},
                                   {"Origin": f"http://127.0.0.1:{self.port}"})
@@ -79,7 +80,8 @@ class OriginTest(unittest.TestCase):
 
     def test_no_origin_is_accepted_so_curl_keeps_working(self):
         with mock.patch.object(performance.gpumode, "set_mode",
-                               return_value={"ok": True}) as m:
+                               return_value={"ok": True, "changed": True, "mode": "igpu",
+                                             "message": "written"}) as m:
             status, _ = self.post("/api/gpu/set",
                                   {"mode": "igpu", "confirm": True})
         self.assertEqual(status, 200)
@@ -126,7 +128,8 @@ class OriginTest(unittest.TestCase):
         self.assertIn(f"127.0.0.1:{self.port}", hosts)
         self.assertIn(f"http://127.0.0.1:{self.port}", origins)
         with mock.patch.object(performance.gpumode, "set_mode",
-                               return_value={"ok": True}):
+                               return_value={"ok": True, "changed": True, "mode": "igpu",
+                                             "message": "written"}):
             status, _ = self.post("/api/gpu/set", {"mode": "igpu", "confirm": True},
                                   {"Host": f"127.0.0.1:{self.port}"})
         self.assertEqual(status, 200)

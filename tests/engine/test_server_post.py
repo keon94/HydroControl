@@ -62,33 +62,42 @@ class PostRoutesAnswerTest(unittest.TestCase):
         with mock.patch.object(self.d.dock_profiles, "_adapter", return_value=DOCK), \
                 mock.patch.object(self.d.dock, "call", return_value={"ok": True}) as m:
             status, body = self.post("/api/lpp/profiles/save",
-                                     {"name": "Cool", "fan": curve, "pump": None, "x": 1})
+                                     {"name": "Cool", "fan": curve, "pump": None})
         self.assertEqual(status, 200, body)
         self.assertTrue(body.get("live"), body)
         m.assert_called_once_with({"op": "curves", "fan": curve, "pump": None}, mock.ANY)
 
     def test_fan_profiles_are_applied_by_presets_only(self):
-        # apply isn't one of the ops of /api/fan/profiles/{op}; /api/lpp/curves is gone
-        self.assertEqual(self.post("/api/fan/profiles/apply", {"name": "quiet"})[0], 400)
+        # there's no /api/fan/profiles/apply; /api/lpp/curves is gone
+        self.assertIn(self.post("/api/fan/profiles/apply", {"name": "quiet"})[0],
+                      (404, 405))
         self.assertIn(self.post("/api/lpp/curves", {"fan": None, "pump": None})[0],
                       (404, 405))                  # 405: the page's own GET-only routes
 
     def test_lpp_prime_starts_or_cancels_the_fill_routine(self):
-        with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:
+        with mock.patch.object(self.d, "lpp", return_value={"ok": True, "running": True}) as m:
             self.post("/api/lpp/prime", {})
             self.post("/api/lpp/prime", {"cancel": True})
         self.assertEqual([c.args[0] for c in m.call_args_list],
                          [{"op": "prime"}, {"op": "prime_cancel"}])
 
     def test_lpp_light_goes_to_the_dock_service_as_given(self):
-        with mock.patch.object(self.d, "lpp", return_value={"ok": True}) as m:
-            status, _ = self.post("/api/lpp/light", {"effect": "breathe", "color": "#00B8FF", "x": 1})
+        with mock.patch.object(self.d, "lpp", return_value={"ok": True, "running": True}) as m:
+            status, _ = self.post("/api/lpp/light", {"effect": "breathe", "color": "#00B8FF"})
         self.assertEqual(status, 200)
         m.assert_called_once_with({"op": "light", "effect": "breathe", "color": "#00B8FF"})
 
+    def test_a_key_the_route_doesnt_take_is_refused_and_nothing_sent(self):
+        with mock.patch.object(self.d, "lpp", return_value={"ok": True, "running": True}) as m:
+            status, body = self.post("/api/lpp/light", {"effect": "breathe", "x": 1})
+        self.assertEqual(status, 400)
+        self.assertIn("x: Extra inputs are not permitted", body["error"])
+        m.assert_not_called()
+
     def test_gpu_set_replies(self):
         with mock.patch.object(performance.gpumode, "set_mode",
-                               return_value={"ok": True, "message": "written"}) as m:
+                               return_value={"ok": True, "changed": True, "mode": "dynamic",
+                                             "message": "written"}) as m:
             status, body = self.post("/api/gpu/set",
                                      {"mode": "dynamic", "confirm": True})
         self.assertEqual(status, 200)

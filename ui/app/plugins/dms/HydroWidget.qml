@@ -124,7 +124,7 @@ PluginComponent {
 
     function refreshTelemetry() {
         get("/api/telemetry", d => {
-            root.tel = d;
+            root.tel = Object.assign({}, d, d.sensors || {});   // the sensors beside the rest
             if (typeof d.package_w === "number") {
                 const h = root.pkgHist.slice(-59);
                 h.push(d.package_w);
@@ -757,16 +757,16 @@ PluginComponent {
                         fillWidth: true
                         checkEnabled: false
                         model: [{ text: "Firmware", icon: "memory" }, { text: "Curve", icon: "show_chart" }]
-                        currentIndex: root.hw.fan_mode === "manual" ? 1 : root.hw.fan_mode === "auto" ? 0 : -1
-                        enabled: !root.readOnly && !root.busy && !!root.fan.cpu
+                        currentIndex: root.fan.system === false ? 1 : root.fan.system === true ? 0 : -1
+                        enabled: !root.readOnly && !root.busy && !!(root.fan.curves || {}).cpu
                         onSelectionChanged: (index, selected) => {
                             if (!selected)
                                 return;
-                            if (index === 0 && root.hw.fan_mode !== "auto")
-                                root.apply({ fan_mode: "auto" });
-                            else if (index === 1 && root.hw.fan_mode !== "manual")
-                                root.apply({ fan_mode: "manual", fan_curve_cpu: root.fan.cpu,
-                                             fan_curve_gpu: root.fan.gpu });
+                            if (index === 0 && root.fan.system !== true)
+                                root.apply({ fan_curve_system: true });
+                            else if (index === 1 && root.fan.system !== false)
+                                root.apply({ fan_curve_system: false, fan_curve_cpu: root.fan.curves.cpu,
+                                             fan_curve_gpu: root.fan.curves.gpu });
                         }
                     }
 
@@ -775,7 +775,7 @@ PluginComponent {
                         fillWidth: true
                         checkEnabled: false
                         size: "small"
-                        visible: root.hw.fan_mode === "manual" && root.curveNames.length > 0
+                        visible: root.fan.system === false && root.curveNames.length > 0
                         model: root.curveNames.map(k => root.cap(k))
                         currentIndex: root.curveIndex
                         enabled: !root.readOnly && !root.busy
@@ -783,12 +783,12 @@ PluginComponent {
                             if (!selected || index === root.curveIndex)
                                 return;
                             const c = root.fan.presets[root.curveNames[index]];
-                            root.apply({ fan_mode: "manual", fan_curve_cpu: c.cpu, fan_curve_gpu: c.gpu });
+                            root.apply({ fan_curve_system: false, fan_curve_cpu: c.cpu, fan_curve_gpu: c.gpu });
                         }
                     }
 
                     Caption {
-                        visible: root.hw.fan_mode === "manual" && root.curveIndex < 0
+                        visible: root.fan.system === false && root.curveIndex < 0
                         text: "A curve edited in the app is running. Pick one here to replace it"
                     }
                 }

@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+### API clients generated from the daemon's routes
+
+- `ui/clients/` holds the daemon's API as an OpenAPI document
+  (`openapi.json`, built from the routers by `hydroc/server/schema.py`) and
+  two clients generated from it: TypeScript (`ts/src`, @hey-api/openapi-ts)
+  and Python (`py/hydroc_client`, openapi-python-client). Both generators
+  are pinned, by `ts/package-lock.json` and uv's `clients` group.
+- `make clients` regenerates them when the routes changed, and does nothing
+  when they didn't. `make install` runs it first, as you: under `sudo` it
+  hands back to the user sudo came from, as the generators come from npm
+  and PyPI. A bundle, or a checkout without uv, uses the clients it has.
+- Operations are named by part of the machine, then function
+  (`battery_set_lighting`), and the token is stated as a security scheme on
+  every POST and on the guarded GETs.
+- Nothing uses the clients yet: the page, the tray and the DMS widget keep
+  their own requests until they move to them.
+
+### Every request and reply a typed model
+
+- Each route takes and gives a pydantic model (`hydroc/server/models/`), so
+  the schema and both clients name every field; nothing is a bare object
+  or a list of lists. A test fails on any schema part left untyped.
+- Requests are strict: a key a route doesn't take, or a value of the wrong
+  type, is refused with 400 and `bad request: <field>: <why>`, and nothing
+  is sent to the machine.
+- Failures have one shape, `{ok: false, error}` (with `token` or `held`
+  where they apply), stated on every route. An unknown or refused preset or
+  native mode is now a 400, no longer a 200 with `ok: false`.
+- Wire shapes that changed:
+  - the machine's toggles (`fn_lock`, `super_key_enable`, …) are under
+    `toggles` in the state, the profile and the settings `/api/apply`
+    takes; telemetry's sensor readings are under `sensors`;
+  - a fan point is `{up_c, down_c, duty}`, a dock step `{temp_c, duty}` or
+    `{temp_c, mode}`, the dock's `fan_range` `{min, max}`, a drift
+    `{desired, actual}`;
+  - `/api/fan` gives the curves in force under `curves` (by fan), no longer
+    beside the rest;
+  - `/api/state`'s profile holds the settings only: presets, fan and dock
+    profiles are at their own routes;
+  - the log stream states its events (`seq, t, level, name, msg, run`).
+- `POST /api/profile` is gone: `/api/apply` with `persist` does it.
+- The `{op}` routes are one route each, at the same URLs: `/api/presets/`
+  `save|rename|delete|activate|on-power`, `/api/fan/profiles/`
+  `save|rename|delete`, `/api/lpp/profiles/save|rename|delete`.
+- The page converts at one boundary (`fromWire`/`toWire`), so its editors
+  are unchanged; the DMS widget reads the new shapes, and drives the fans
+  by `fan_curve_system`.
+- The fans page no longer throws on its first render, before the fans are
+  read; the GPU, locks, ICC and battery-lighting cards were left unbound
+  until the next one.
+
 ### No display colour modes
 
 - The display colour modes (Standard, Gaming, Video, Read, Custom) are

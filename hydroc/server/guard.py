@@ -33,6 +33,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from hydroc.security import apitoken
+from hydroc.server.models.base import Failure
 
 log = logging.getLogger("hydroc.server")
 
@@ -45,13 +46,13 @@ UNHELD = frozenset({"/api/gate"})
 class Refused(Exception):
     """A request turned away: the reply to send instead."""
 
-    def __init__(self, code: int, body: dict) -> None:
-        super().__init__(body.get("error"))
+    def __init__(self, code: int, body: Failure) -> None:
+        super().__init__(body.error)
         self.code = code
         self.body = body
 
     def response(self) -> JSONResponse:
-        return JSONResponse(self.body, self.code)
+        return JSONResponse(self.body.model_dump(exclude_none=True), self.code)
 
 
 def allowed(port: int) -> tuple[frozenset, frozenset]:
@@ -97,7 +98,7 @@ class HostCheck:
             bad = foreign_host(host.decode("latin-1") if host else None, _port(scope))
             if bad:
                 log.warning("%s %s refused: %s", scope.get("method"), scope.get("path"), bad)
-                reply = JSONResponse({"ok": False, "error": f"refused: {bad}"}, 403)
+                reply = Refused(403, Failure(error=f"refused: {bad}")).response()
                 return await reply(scope, receive, send)
         await self._app(scope, receive, send)
 
@@ -112,17 +113,17 @@ def check(request: Request, *, tokens: apitoken.TokenKeeper, held: bool) -> None
     bad = cross_site(request)
     if bad:
         log.warning("%s refused: %s", what, bad)
-        raise Refused(403, {"ok": False, "error": f"refused: {bad}"})
+        raise Refused(403, Failure(error=f"refused: {bad}"))
     presented = request.headers.get(apitoken.HEADER)
     if not tokens.check(presented):
         log.warning("%s refused: %s", what, _token_problem(presented, tokens))
-        raise Refused(403, {"ok": False, "token": False,
-                            "error": "refused: this needs the HydroControl app "
-                                     f"(no valid {apitoken.HEADER})"})
+        raise Refused(403, Failure(token=False,
+                                   error="refused: this needs the HydroControl app "
+                                         f"(no valid {apitoken.HEADER})"))
     if held and request.method == "POST" and path not in UNHELD:
-        raise Refused(423, {"ok": False, "held": True, "error":
-                            "held: HydroControl hasn't been cleared to run on this "
-                            "machine's firmware; answer the app's question first"})
+        raise Refused(423, Failure(held=True, error=(
+            "held: HydroControl hasn't been cleared to run on this "
+            "machine's firmware; answer the app's question first")))
 
 
 def _token_problem(presented: str | None, tokens: apitoken.TokenKeeper) -> str:

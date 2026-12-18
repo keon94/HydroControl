@@ -154,15 +154,16 @@ class RequestLogTest(unittest.TestCase):
 
     def test_a_post_that_works_is_a_line_at_info(self):
         with self.assertLogs("hydroc.server", "INFO") as cm:
-            status, _ = self.request("/api/profile", {"profile": {}})
+            status, _ = self.request("/api/charge-estimate", {"samples": 5})
         self.assertEqual(status, 200)
-        self.assertIn("INFO:hydroc.server:POST /api/profile -> 200", cm.output)
+        self.assertIn("INFO:hydroc.server:POST /api/charge-estimate -> 200", cm.output)
 
     def test_a_post_that_fails_is_a_warning_with_its_error(self):
         with self.assertLogs("hydroc.server", "WARNING") as cm:
             status, _ = self.request("/api/locks", {"lock": "scroll"})
         self.assertEqual(status, 400)
-        self.assertIn("POST /api/locks -> 400: want {lock", cm.output[-1])
+        self.assertIn("POST /api/locks -> 400: bad request: lock: Input should be 'num' or 'caps'",
+                      cm.output[-1])
 
     def test_an_apply_logs_each_change(self):
         changes = [Change("native_mode", "beast", "balanced"),

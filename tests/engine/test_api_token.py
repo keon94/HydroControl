@@ -48,7 +48,8 @@ class TokenRouteTest(unittest.TestCase):
 
     def test_the_right_token_reaches_the_route(self):
         with mock.patch.object(performance.gpumode, "set_mode",
-                               return_value={"ok": True}) as m:
+                               return_value={"ok": True, "changed": True, "mode": "igpu",
+                                             "message": "written"}) as m:
             code, _ = self.post("/api/gpu/set", {"mode": "igpu"},
                                 token=self.d.tokens.token)
         self.assertEqual(code, 200)
@@ -66,7 +67,7 @@ class TokenRouteTest(unittest.TestCase):
         self.d.ec_telemetry = Sampled(lambda: {"cpu_temp_c": 50})
         r = self.client.get("/api/telemetry")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["cpu_temp_c"], 50)
+        self.assertEqual(r.json()["sensors"]["cpu_temp_c"], 50)
 
 
 class TokenKeeperTest(unittest.TestCase):

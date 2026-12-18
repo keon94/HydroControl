@@ -258,7 +258,9 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("class=\"curvechart${sp.readonly?' ro':''}\"", self.src)
         binds = self.src[self.src.index("function bindFans"):]
         binds = binds[:binds.index("\n}\n")]
-        self.assertLess(binds.index("if(!S.fan||fs.system||fs.builtin)return;"),
+        self.assertLess(binds.index("if(!S.fan)return;"),         # not before they're read
+                        binds.index("fanShown()"))
+        self.assertLess(binds.index("if(fs.system||fs.builtin)return;"),
                         binds.index("bindCurve("))               # no drag, no hysteresis
         bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
         self.assertIn("if(fanSel()===FAN_SYS)return actionBar(", bar)
