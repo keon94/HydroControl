@@ -193,6 +193,8 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
   font:400 12px var(--font-body);color:var(--muted);transition:background .14s,color .14s}
 .seg button:hover{color:var(--fg)}
 .seg button[aria-pressed="true"]{background:var(--surface-3);color:var(--fg);box-shadow:0 0 0 1px var(--border)}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.seg button:disabled:hover{color:var(--muted)}
 
 /* A joined segmented control cannot wrap: its well would break across rows.
    Groups that wrap are standalone pills instead -- the design's .pick, which
@@ -237,6 +239,13 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .seg.wrap button[aria-pressed="true"],
 .btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-bright);
   border-color:var(--accent-ring);box-shadow:none}
+/* A profile of the machine's or the dock's own: fixed, so set apart from the
+   user's by colour and a dashed edge, not colour alone. After the selected
+   state, which it overrides at equal specificity. */
+.seg button.builtin,.seg button.builtin:hover{color:var(--info);
+  outline:1px dashed color-mix(in oklab,var(--info) 55%,transparent);outline-offset:-1px}
+.seg button.builtin[aria-pressed="true"]{background:var(--info-soft);color:var(--info);
+  border-color:transparent;outline-style:solid}
 /* Presets, one column per mode: its name, then its default and the presets
    made from it. A row picks the preset to show and edit; Apply in the bar
    puts it in force. The dot marks (and makes) the mode's active one. */
@@ -409,7 +418,8 @@ input[type=range]:disabled{opacity:.4;cursor:not-allowed}
 .curvechart .cpt{fill:var(--color-accent);cursor:move;r:calc(6px / var(--cs,1))}
 .curvechart .cpt.fixed{cursor:ns-resize}
 .curvechart .cpt:hover{r:calc(8px / var(--cs,1))}
-.curvechart.ro .cpt{cursor:default}
+.curvechart.ro .cpt{cursor:default;fill:var(--info)}
+.curvechart.ro .cline{stroke:var(--info)}         /* fixed: the built-ins' blue */
 .curvechart.ro .cpt:hover{r:calc(6px / var(--cs,1))}
 .curvechart .cnow{r:calc(6px / var(--cs,1))}
 .chart .fill{fill:color-mix(in oklab,var(--color-accent) 18%,transparent)}
@@ -804,6 +814,8 @@ const copyPts=a=>a.map(q=>q.slice());
 function fanList(c){return ((S.fan&&S.fan.by_cooling)||{})[c]||(c===fanNow()&&S.fan&&S.fan.profiles)||[];}
 function fanProfile(name,c=fanCoolView()){return fanList(c).find(x=>x.name===name)||null;}
 function fanLabel(p){return p.system?'System':p.builtin?cap1(p.name):p.name;}
+// The tooltip on a fan or dock profile of the machine's or the dock's own.
+const BUILTIN_TIP="The machine's own: read-only. Right-click to add a profile of your own from it.";
 // The fans left to the system, as one of the profiles to pick: it has no
 // name, and its curves are the firmware's own, read from the machine.
 const FAN_SYS='';
@@ -1524,11 +1536,12 @@ function fanHyst(fan){
   return +Object.keys(n).sort((a,b)=>n[b]-n[a])[0];
 }
 function fanSpec(fan){
-  const pts=fanCurves()[fan]||[],sys=!!(fanShown()||{}).system;
+  const s=fanShown()||{},pts=fanCurves()[fan]||[],sys=!!s.system;
   const live=fan==='cpu'?{t:S.tel.cpu_temp_c,p:S.tel.pwm1}:{t:S.tel.gpu_temp_c,p:S.tel.pwm2};
-  // System's: read-only, and the least duty is a profile's, not the firmware's
+  // System's and the machine's own: read-only; the least duty is a
+  // profile's, not the firmware's
   return {id:'fan-'+fan,pts:pts.map(p=>[p[0],p[2]]),floor:sys?0:S.fan.min_duty||25,path:'line',
-    readonly:sys,live:live.p==null||(sys?!fanSystemLive():fanOther())?null
+    readonly:sys||!!s.builtin,live:live.p==null||(sys?!fanSystemLive():fanOther())?null
       :{t:live.t,y:Math.round(live.p*200/255)/2},
     fixed:i=>pts[i][0]<TMIN,
     tip:i=>`${pts[i][0]}°C → ${pts[i][2]}%  (falls back below ${pts[i][1]}°C)`};
@@ -1594,15 +1607,16 @@ function fanProfilesCard(){
       fanCools().map(c=>`<button data-v="${esc(c.id)}" aria-pressed="${c.id===view}">${esc(c.name)}${
         c.id===fanNow()?' · in force':''}</button>`).join('')}</div>`:''}
     <div class="seg wrap" id="fanprof" style="align-self:flex-start;margin-top:var(--space-3)">
-      <button data-v="${FAN_SYS}" aria-pressed="${sel===FAN_SYS}" aria-haspopup="menu">System${
-        fanSystemIn(view)?mark:''}</button>${
-      profs.map(p=>`<button data-v="${esc(p.name)}" aria-pressed="${sel===p.name}"
-        aria-haspopup="menu">${esc(fanLabel(p))}${tag(p)}</button>`).join('')}</div>
+      <button data-v="${FAN_SYS}" class="builtin" title="${BUILTIN_TIP}" aria-pressed="${sel===FAN_SYS}"
+        aria-haspopup="menu">System${fanSystemIn(view)?mark:''}</button>${
+      profs.map(p=>`<button data-v="${esc(p.name)}"${p.builtin?` class="builtin" title="${BUILTIN_TIP}"`:''}
+        aria-pressed="${sel===p.name}" aria-haspopup="menu">${esc(fanLabel(p))}${tag(p)}</button>`).join('')}</div>
     ${namePrompt('fans')}
     <div class="lbl" style="margin-top:var(--space-2)">${fanCools().length>1
       ?`${esc(fanCoolName(view))}'s profiles: each cooling has its own. `:''}Click one to see its
       curves below and change them, then Save at the bottom: saving the one in force writes it
-      to the fans at once. System leaves the fans to the firmware: it can't be changed. Right-click
+      to the fans at once. System leaves the fans to the firmware, and the machine's own profiles
+      are fixed: these, in blue with a dashed edge, can't be changed. Right-click
       a profile to add one from it, or to rename or delete one of yours. One a preset uses
       can't be deleted.</div>
     <div class="lbl" id="fanmsg"${S.fanMsg&&S.fanMsg.bad?' style="color:var(--color-danger)"'
@@ -1624,15 +1638,22 @@ function fanBar(){
     save:!draft?'Nothing has changed'
       :s.builtin?`${fanLabel(s)} is the machine's own and can't change: right-click it to add a profile of your own`:''});
 }
+// The machine's own profile shown can't change: what its hysteresis is, and
+// how to get one that can.
+function fanBuiltinNote(s,fan){
+  return `<div class="lbl" style="margin-top:var(--space-3)">Hysteresis: steps back down only once
+    the temperature is <b>${fanHyst(fan)} °C</b> below where it stepped up. ${esc(fanLabel(s))} is
+    the machine's own and can't change: right-click it to add a profile of your own.</div>`;
+}
 function fanChartCards(){
-  const ro=!!fanShown().system,live=ro?fanSystemLive():!fanOther();
+  const s=fanShown()||{},ro=!!s.system,fixed=ro||!!s.builtin,live=ro?fanSystemLive():!fanOther();
   const hyst=fan=>ro?`<div class="lbl" style="margin-top:var(--space-3)">${fanSystemNote()}</div>`
-    :hystField('fan-'+fan,fanHyst(fan),1,15);
+    :fixed?fanBuiltinNote(s,fan):hystField('fan-'+fan,fanHyst(fan),1,15);
   return `
   <div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">CPU fan</div>${live?'<span class="kv"><span data-t="fan1_rpm">—</span> rpm</span>':''}</div>
     ${curveChart('cpu')}
-    <div class="lbl">Temperature °C across, duty % up${ro?'':': drag a point either way'}.${live?' The ring is where the machine is right now.':''}</div>
+    <div class="lbl">Temperature °C across, duty % up${fixed?'':': drag a point either way'}.${live?' The ring is where the machine is right now.':''}</div>
     ${hyst('cpu')}
   </div>
   <div class="card" style="margin-top:var(--space-4)">
@@ -1751,7 +1772,8 @@ function bindFans(){
     prof.onkeydown=e=>{const b=e.target.closest('[data-v]');if(!b||!isMenuKey(e))return;
       e.preventDefault();const m=fanMenu(b.dataset.v);if(m.length)openMenu(...menuAt(b),m);};
   }
-  if(!S.fan||(fanShown()||{}).system)return;          // System's curves: the firmware's, read-only
+  const fs=fanShown()||{};
+  if(!S.fan||fs.system||fs.builtin)return;     // System's and the machine's own: read-only
   ['cpu','gpu'].forEach(fan=>{
     bindCurve('fan-'+fan,{spec:()=>fanSpec(fan),
       move:(i,t,y)=>{setFanTemp(fan,i,t);setDuty(fan,i,y);}});
@@ -2525,6 +2547,7 @@ function lppSpec(dev){
   const y=v=>dev==='fan'?v:stepY(Math.max(0,modes.indexOf(v)),n);
   const sent=dev==='fan'?l.fan:l.pump;
   return {id:'lpp-'+dev,pts:c.points.map(q=>[q[0],y(q[1])]),path:dev==='fan'?'line':'step',
+    readonly:!!dockShown().builtin,
     steps:dev==='pump'?modes.map(m=>PUMP[m]||cap1(m)):null,
     live:sent==null||!dockLive()?null:{t:lppHot(),y:y(sent)},
     tip:i=>`${c.points[i][0]}°C → ${dev==='fan'?c.points[i][1]+'%':pumpName(c.points[i][1])}`};
@@ -2591,16 +2614,18 @@ function lppCard(dev){
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="row"><div class="kick">${what}</div>
       ${live?`<span class="kv" style="margin-left:auto;margin-right:12px">sent <span data-lpp="${dev}">${esc(sent)}</span></span>`:''}
-      <div class="seg" id="lppmode-${dev}"${live?'':' style="margin-left:auto"'}>
-        <button data-v="system" aria-pressed="${!custom}"${s.builtin?' disabled':''}>System</button>
-        <button data-v="custom" aria-pressed="${custom}"${s.builtin?' disabled':''}>Custom</button></div></div>
+      ${s.builtin?`<span class="tag"${live?'':' style="margin-left:auto"'}>${custom?'Custom':'System'}</span>`
+        :`<div class="seg" id="lppmode-${dev}"${live?'':' style="margin-left:auto"'}>
+        <button data-v="system" aria-pressed="${!custom}">System</button>
+        <button data-v="custom" aria-pressed="${custom}">Custom</button></div>`}</div>
     <div class="lbl">${custom
       ?`Follows the hotter of the CPU and GPU, now <b data-lpp="temp">${lppHot()==null?'—':Math.round(lppHot())+' °C'}</b>.`
       :`Nothing is sent: the ${what.toLowerCase()} stays at what the dock is set to on connect
-        (${esc(dflt)}), or at what other software sets.`}</div>
+        (${esc(dflt)}), or at what other software sets.`}${s.builtin?` ${esc(s.name)} is the dock's own
+        and can't change: right-click it to add a profile of your own.`:''}</div>
     ${custom?`${curveSvg(lppSpec(dev))}
     <div class="lbl">${dev==='fan'?'Temperature °C across, fan % up.':'Temperature °C across, pump step up: the step holds from its point to the next.'}
-      Drag a point either way; double-click to add a point or take one away.</div>
+      ${s.builtin?'':'Drag a point either way; double-click to add a point or take one away.'}</div>
     ${dev==='pump'&&l.pump_off?`<div class="lbl">${esc(PUMP[l.pump_off]||l.pump_off)} stops the pump: only at the
       cool end, and the curve must start it again by ${(l.limits||LPP_LIM).pump_off_max_c} °C. If the
       temperature can't be read, or the service stops, it's started again.</div>`:''}
@@ -2618,15 +2643,15 @@ function dockProfilesCard(){
     <div class="row"><div class="kick">Dock profiles</div>
       <span class="kv">in force: ${esc(live)}</span></div>
     <div class="seg wrap" id="dockprof" style="align-self:flex-start;margin-top:var(--space-3)">${
-      dockList().map(p=>`<button data-v="${esc(p.name)}" aria-pressed="${sel===p.name}"
-        aria-haspopup="menu">${esc(p.name)}${p.name===live?' · in force':''}</button>`).join('')}</div>
+      dockList().map(p=>`<button data-v="${esc(p.name)}"${p.builtin?` class="builtin" title="${BUILTIN_TIP}"`:''}
+        aria-pressed="${sel===p.name}" aria-haspopup="menu">${esc(p.name)}${p.name===live?' · in force':''}</button>`).join('')}</div>
     ${namePrompt('dock')}
     ${sel!==live?`<div style="margin-top:var(--space-3)"><button class="btn btn-secondary" id="dockshow">Show
       ${esc(live)}, in force</button></div>`:''}
     <div class="lbl" style="margin-top:var(--space-2)">The preset in force${pre?`, <b>${esc(pre.name)}</b>,`:''}
       names the dock's profile: choose it on the Performance page. Click one to see its fan and
       pump below and change them, then Save at the bottom: saving the one in force sends it to the
-      dock at once. Right-click one to add a profile from it, or to rename or delete one of yours.
+      dock at once. ${esc(DOCK_SYSTEM)}, in blue with a dashed edge, is the dock's own and can't change. Right-click one to add a profile from it, or to rename or delete one of yours.
       One a preset uses can't be deleted.</div>
     <div class="lbl" id="dockmsg"${S.dockMsg&&S.dockMsg.bad?' style="color:var(--color-danger)"'
       :S.dockMsg?' style="color:var(--color-accent)"':''}>${esc((S.dockMsg||{}).text||'')}</div>
@@ -2738,6 +2763,7 @@ function bindDock(){
     prof.onkeydown=e=>{const b=e.target.closest('[data-v]');
       if(b&&isMenuKey(e)){e.preventDefault();openMenu(...menuAt(b),dockMenu(b.dataset.v));}};
   }
+  if(dockShown().builtin)return;               // the dock's own: read-only
   ['fan','pump'].forEach(dev=>{
     const m=$('#lppmode-'+dev);
     if(m)m.onclick=e=>{const b=e.target.closest('[data-v]');if(!b||b.disabled)return;

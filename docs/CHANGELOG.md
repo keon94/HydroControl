@@ -26,6 +26,18 @@
 - `write-default-profile` and `--profile FILE` work as before; with
   `--profile` a command reads or writes that JSON file, not the store.
 
+### The built-in profiles are shown read-only
+
+- The machine's own fan profiles (Quiet, Cool) show their curves without
+  handles to drag or a hysteresis slider: what the hysteresis is, as text.
+  Before, they could be dragged and only Save refused.
+- The dock's System profile shows a tag for its fan and pump, not a
+  System/Custom switch that looked pressable and did nothing.
+- Built-ins look apart from your own in the profile pickers: blue, with a
+  dashed edge (solid once picked), and a tooltip saying they're read-only.
+  Their curves are drawn in the same blue; your own stay green.
+- To change one, right-click it and add a profile of your own from it.
+
 ### Older settings are no longer upgraded
 
 - A saved profile is read as it is. What earlier versions upgraded at

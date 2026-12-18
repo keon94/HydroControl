@@ -253,16 +253,48 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn("if(sel===FAN_SYS)return {name:FAN_SYS,system:true,cpu:[],gpu:[]};", sel)
         spec = self.src[self.src.index("function fanSpec"):self.src.index("function curveChart")]
         self.assertIn("floor:sys?0:", spec)
-        self.assertIn("readonly:sys", spec)
+        self.assertIn("readonly:sys||!!s.builtin", spec)
         self.assertIn("sys?!fanSystemLive():fanOther()", spec)  # the ring: the firmware's only
         self.assertIn("class=\"curvechart${sp.readonly?' ro':''}\"", self.src)
         binds = self.src[self.src.index("function bindFans"):]
         binds = binds[:binds.index("\n}\n")]
-        self.assertLess(binds.index("if(!S.fan||(fanShown()||{}).system)return;"),
+        self.assertLess(binds.index("if(!S.fan||fs.system||fs.builtin)return;"),
                         binds.index("bindCurve("))               # no drag, no hysteresis
         bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
         self.assertIn("if(fanSel()===FAN_SYS)return actionBar(", bar)
         self.assertNotIn("FAN_SYS", self.src[self.src.index("function fanList"):][:200])
+
+    def test_the_machines_own_fan_profiles_are_shown_read_only(self):
+        """Quiet and Cool (the machine's own) show their curves, but can't
+        be dragged and have no hysteresis slider: what it is, as text."""
+        cards = self.src[self.src.index("function fanChartCards"):]
+        cards = cards[:cards.index("\n}\n")]
+        self.assertIn("fixed=ro||!!s.builtin", cards)
+        self.assertIn("fixed?fanBuiltinNote(s,fan):hystField(", cards)
+        self.assertIn("${fixed?'':': drag a point either way'}", cards)
+
+    def test_the_docks_own_profile_is_shown_read_only(self):
+        """System, the dock's own: no System/Custom switch to press, no
+        drag, no hysteresis; a tag says which it is."""
+        card = self.src[self.src.index("function lppCard"):self.src.index("function dockProfilesCard")]
+        self.assertIn("${s.builtin?`<span class=\"tag\"", card)
+        self.assertIn("readonly:!!dockShown().builtin", self.src[self.src.index("function lppSpec"):][:400])
+        binds = self.src[self.src.index("function bindDock"):]
+        binds = binds[:binds.index("\n}\n")]
+        self.assertLess(binds.index("if(dockShown().builtin)return;"), binds.index("bindCurve("))
+
+    def test_built_in_profiles_look_apart_from_the_users(self):
+        """In both pickers, a built-in is marked .builtin: blue with a
+        dashed edge (not colour alone), and a tooltip says it's read-only."""
+        rule = self.src.index(".seg button.builtin,")
+        self.assertIn("outline:1px dashed", self.src[rule:][:200])
+        # After the selected state, or picking one turns it the user's green.
+        self.assertLess(self.src.index('.seg.wrap button[aria-pressed="true"],'), rule)
+        fans = self.src[self.src.index("function fanProfilesCard"):self.src.index("function fanBar")]
+        docks = self.src[self.src.index("function dockProfilesCard"):self.src.index("function dockBar")]
+        self.assertIn('data-v="${FAN_SYS}" class="builtin"', fans)
+        for card in (fans, docks):
+            self.assertIn('${p.builtin?` class="builtin" title="${BUILTIN_TIP}"`:\'\'}', card)
 
     def test_fan_save_goes_only_into_the_users_own(self):
         bar = self.src[self.src.index("function fanBar"):self.src.index("function fanChartCards")]
