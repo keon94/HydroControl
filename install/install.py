@@ -755,7 +755,7 @@ def register_matugen_template(home: str, uid: int, gid: int) -> str:
     "absent" (no matugen config, and neither matugen nor DMS to want one),
     "present", "updated" (the table named another checkout's template), or
     "registered". matugen wants absolute paths; the output is where the
-    desktop app looks (desktop.window.palette_path).
+    desktop app looks (desktop.window.palette.palette_path).
     """
     config = os.path.join(home, ".config")
     path = os.path.join(config, "matugen", "config.toml")

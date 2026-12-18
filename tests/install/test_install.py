@@ -459,7 +459,7 @@ class DeployedCopyTest(unittest.TestCase):
     def test_the_window_looks_where_it_is_deployed(self):
         """Read, not imported: the window needs gi, which a test run may lack."""
         from install import deploy
-        with open(os.path.join(_ROOT, "desktop", "window.py")) as fh:
+        with open(os.path.join(_ROOT, "desktop", "window", "privilege.py")) as fh:
             src = fh.read()
         self.assertRegex(src, r"(?m)^from install\.deploy import INSTALL_ROOT$")
         self.assertNotRegex(src, r"(?m)^INSTALL_ROOT\s*=")

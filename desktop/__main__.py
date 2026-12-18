@@ -3,6 +3,6 @@
 
 import sys
 
-from desktop.window import main
+from desktop.window.app import main
 
 sys.exit(main())

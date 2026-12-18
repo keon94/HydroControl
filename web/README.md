@@ -124,7 +124,7 @@ interval picked in Settings (`POST /api/monitoring`), the daemon's own
 sampling, shared by every client.
 
 The token and `lite` arrive in the URL fragment from the desktop window
-(`desktop/window.py`); `lib/session.ts` reads them once and clears the
+(`desktop/window/view.py`); `lib/session.ts` reads them once and clears the
 address bar.
 
 ## Layout of src/

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """The constants the shells around the UI share: the app window
-(desktop/window.py) and the tray icon (desktop/tray/)."""
+(desktop/window/) and the tray icon (desktop/tray/)."""
 
 APP_ID = "com.eluktronics.HydroControl"
 DESKTOP_ID = "hydrocontrol.desktop"       # desktop/hydrocontrol.desktop, installed

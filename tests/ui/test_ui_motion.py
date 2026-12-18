@@ -2,7 +2,7 @@
 """The UI must not cost a core to leave open.
 
 On an NVIDIA-only machine the window turns WebKit's DMA-BUF renderer off
-(desktop/window.py), and WebKit then draws every frame on the CPU. Measured in
+(desktop/window/gpu.py), and WebKit then draws every frame on the CPU. Measured in
 that mode: one pulsing status dot held the window at 105% of a core; without
 it, 36%; with the window's `lite` flag dropping the per-second transitions
 too, 7%.

@@ -18,7 +18,7 @@ import unittest
 from unittest import mock
 
 try:
-    from desktop import desktop
+    from desktop.window import palette as desktop
     from gi.repository import WebKit
     HAVE_GTK = True
 except Exception:                                    # noqa: BLE001
@@ -54,14 +54,14 @@ class _FakeContentManager:
 
 @unittest.skipUnless(HAVE_GTK, "GTK4/WebKit not available")
 class LoadPaletteTest(unittest.TestCase):
-    """_load_palette only touches self.content and self._palette_sheet, so the
-    real method runs against a stand-in rather than a live GTK window."""
+    """The palette only touches its content manager, so it runs against a
+    stand-in rather than a live GTK window."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.stub = type("W", (), {"content": _FakeContentManager(),
-                                   "_palette_sheet": None})()
+        self.content = _FakeContentManager()
+        self.palette = desktop.Palette(self.content)
         patcher = mock.patch.dict(os.environ,
                                   {"XDG_CONFIG_HOME": self.tmp.name})
         patcher.start()
@@ -74,36 +74,36 @@ class LoadPaletteTest(unittest.TestCase):
             fh.write(css)
 
     def test_missing_file_injects_nothing(self):
-        desktop.Window._load_palette(self.stub)
-        self.assertEqual(self.stub.content.sheets, [])
-        self.assertIsNone(self.stub._palette_sheet)
+        self.palette.load()
+        self.assertEqual(self.content.sheets, [])
+        self.assertIsNone(self.palette.sheet)
 
     def test_empty_file_injects_nothing(self):
         self._write("   \n  ")
-        desktop.Window._load_palette(self.stub)
-        self.assertEqual(self.stub.content.sheets, [])
+        self.palette.load()
+        self.assertEqual(self.content.sheets, [])
 
     def test_present_file_is_injected_once(self):
         self._write(":root{--color-accent:#ff0000 !important}")
-        desktop.Window._load_palette(self.stub)
-        self.assertEqual(len(self.stub.content.sheets), 1)
-        self.assertIsNotNone(self.stub._palette_sheet)
+        self.palette.load()
+        self.assertEqual(len(self.content.sheets), 1)
+        self.assertIsNotNone(self.palette.sheet)
 
     def test_reload_replaces_rather_than_stacking(self):
         # matugen rewrites on every wallpaper change; without the removal the
         # manager would accumulate a sheet per change for the whole session.
         self._write(":root{--color-accent:#ff0000 !important}")
         for _ in range(5):
-            desktop.Window._load_palette(self.stub)
-        self.assertEqual(len(self.stub.content.sheets), 1)
+            self.palette.load()
+        self.assertEqual(len(self.content.sheets), 1)
 
     def test_deleting_the_file_restores_the_builtin_palette(self):
         self._write(":root{--color-accent:#ff0000 !important}")
-        desktop.Window._load_palette(self.stub)
+        self.palette.load()
         os.unlink(os.path.join(self.tmp.name, "hydroc", "palette.css"))
-        desktop.Window._load_palette(self.stub)
-        self.assertEqual(self.stub.content.sheets, [])
-        self.assertIsNone(self.stub._palette_sheet)
+        self.palette.load()
+        self.assertEqual(self.content.sheets, [])
+        self.assertIsNone(self.palette.sheet)
 
 
 class TemplateTest(unittest.TestCase):

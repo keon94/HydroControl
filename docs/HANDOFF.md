@@ -135,7 +135,7 @@ the EC directly are machine-specific and refuse any other machine.
 **Optional matugen palette.** `desktop/plugins/matugen/hydrocontrol.css` is a
 template; `make install` registers it in the user's `~/.config/matugen/config.toml`
 when matugen or DankMaterialShell is there. matugen renders it to
-`~/.config/hydroc/palette.css` and `desktop/window.py` injects it
+`~/.config/hydroc/palette.css` and `desktop/window/palette.py` injects it
 into the WebView, re-injecting when the file changes so a wallpaper switch lands
 without a restart. Absent, the built-in palette stands and nothing degrades.
 
@@ -168,7 +168,7 @@ as a reference and derive our own values.
 
 ## Traps
 
-**dGPU-only mode garbles our own window — `desktop/window.py`,
+**dGPU-only mode garbles our own window — `desktop/window/gpu.py`,
 `webkit_env()`.** WebKitGTK hands frames between its processes as DMA-BUFs, and
 that sharing is broken on NVIDIA: the window renders correctly, then minutes
 later becomes horizontal streaks of stale video memory with visible vertical

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### The window no longer freezes
+
+- Start waited for the password prompt on the window's own thread, for up
+  to 90 s, and Repair for the whole rebuild, up to 15 minutes; the window
+  showed as not responding. Both now run in the background, as does the
+  second-long health check behind the "not running" page.
+- The daemon's service is asked of systemd over D-Bus, so it is found
+  wherever the distribution keeps its units.
+- `desktop/window.py` is a package, `desktop/window/`, one concept a module.
+  33 of its tests had been skipped since the split, importing a module that
+  had moved; they run again.
+- Measured on a G2 and left alone: trimming WebKit's features, another GTK
+  renderer, and stopping the page while minimized. None saved memory or
+  more than a percent of one core. A fresh window is about 170 MB with its
+  WebKit processes.
+
 ### One event stream for every client
 
 - `GET /api/events` tells every client what it used to ask for on a timer:

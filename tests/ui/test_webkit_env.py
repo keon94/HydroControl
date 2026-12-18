@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The NVIDIA WebKit workaround in the desktop window.
+"""The NVIDIA WebKit workaround in the desktop window (desktop/window/gpu.py).
 
 The decision is worth pinning down rather than the symptom, because the
 symptom takes minutes of real use to appear and cannot be asserted on. Two
@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 try:
-    from desktop import desktop
+    from desktop.window import gpu as desktop
     HAVE_GTK = True
 except Exception:                                    # noqa: BLE001
     HAVE_GTK = False

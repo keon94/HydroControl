@@ -327,7 +327,7 @@ class ThisCheckoutTest(unittest.TestCase):
                      "install/systemd/hydroc-server.service",
                      "hydroc/server/main.py", "hydroc/security/trust.py",
                      "vendors/loader.py", "web/legacy/index.html", "web/dist/index.html",
-                     "desktop/window.py",
+                     "desktop/window/privilege.py",
                      "desktop/hydrocontrol.desktop"):
             self.assertIn(need, names)
         for top in ("hydroc", "install", "vendors", "config", "patches", "api", "desktop", "web"):

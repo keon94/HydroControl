@@ -22,7 +22,7 @@ from hydroc.lighting import keyboard as kb
 from hydroc.security import trust
 
 try:
-    from desktop import desktop
+    from desktop.window import privilege as desktop
     HAVE_GTK = True
 except Exception:  # noqa: BLE001 -- GTK4/WebKit absent
     HAVE_GTK = False
@@ -110,11 +110,10 @@ class PrivilegedRootTest(unittest.TestCase):
             with mock.patch.object(desktop, "INSTALL_ROOT", d), \
                  mock.patch.object(desktop, "privileged_root",
                                    return_value=(None, "Refusing: test")), \
-                 mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"), \
-                 mock.patch.object(desktop.subprocess, "run") as run:
-                ok, why = desktop.repair_now()
-        self.assertFalse(ok)
-        run.assert_not_called()
+                 mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"):
+                command = desktop.repair_command()
+        self.assertEqual(command.argv, ())
+        self.assertIn("Refusing", command.refused)
 
     def test_the_deployed_copy_is_offered_when_it_is_roots(self):
         with mock.patch.object(desktop.trust, "root_only", return_value=True), \
@@ -137,13 +136,30 @@ class PrivilegedRootTest(unittest.TestCase):
         with mock.patch.object(desktop, "privileged_root",
                                return_value=("/opt/hydrocontrol", "")), \
              mock.patch.object(desktop.shutil, "which",
-                               side_effect=lambda c: f"/usr/bin/{c}"), \
-             mock.patch.object(desktop.subprocess, "run") as run:
-            run.return_value.returncode = 0
-            ok, _ = desktop.repair_now()
-        self.assertTrue(ok)
-        self.assertEqual(run.call_args[0][0],
-                         ["pkexec", "/usr/bin/make", "-C", "/opt/hydrocontrol", "repair"])
+                               side_effect=lambda c: f"/usr/bin/{c}"):
+            command = desktop.repair_command()
+        self.assertEqual(command.argv,
+                         ("pkexec", "/usr/bin/make", "-C", "/opt/hydrocontrol", "repair"))
+
+    def test_a_refused_command_never_runs(self):
+        told = []
+        with mock.patch.object(desktop.Gio.Subprocess, "new") as new:
+            desktop.run(desktop.Command(refused="Refusing: test"), told.append)
+        new.assert_not_called()
+        self.assertEqual(told, [desktop.Outcome(ok=False, error="Refusing: test")])
+
+    def test_the_daemon_starts_through_systemd_when_its_unit_is_there(self):
+        with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"), \
+             mock.patch.object(desktop, "privileged_root") as root:
+            command = desktop.start_command(installed=True)
+        self.assertEqual(command.argv, ("pkexec", "systemctl", "start", "hydroc-server.service"))
+        root.assert_not_called()
+
+    def test_without_a_unit_only_the_trusted_tree_is_started(self):
+        with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/pkexec"), \
+             mock.patch.object(desktop, "privileged_root", return_value=(None, "Refusing: test")):
+            command = desktop.start_command(installed=False)
+        self.assertEqual(command.refused, "Refusing: test")
 
 
 if __name__ == "__main__":
