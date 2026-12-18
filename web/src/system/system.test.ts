@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import type { NativeMode, PresetInfo, ToggleInfo } from "$client";
-import { lockPick, lockValue, menuModes, modeRefusal, pickName, presetOn, settingName, settingValue, toggleSettings } from "./system";
+import type { PresetInfo, ToggleInfo } from "$client";
+import { lockPick, lockValue, menuModes, pickName, presetOn, settingName, settingValue, toggleSettings } from "./system";
 
 function preset(over: Partial<PresetInfo> & Pick<PresetInfo, "id">): PresetInfo {
   return { name: over.id, label: over.id, icon: "", desc: "", active: false, builtin: false,
@@ -44,13 +44,6 @@ describe("the presets menu", () => {
     expect(presetOn({ ac: "beast", battery: null }, "ac")).toBe("beast");
     expect(presetOn({ ac: "beast", battery: null }, "battery")).toBeNull();
     expect(presetOn({}, "usbc")).toBeNull();
-  });
-
-  it("says why the firmware refuses a mode on a source", () => {
-    const native: NativeMode[] = [{ id: "beast", name: "beast", label: "Beast", icon: "", desc: "", refused_on: ["battery"] }];
-    expect(modeRefusal({ native, id: "beast", source: "battery" })).toContain("can't be used on battery");
-    expect(modeRefusal({ native, id: "beast", source: "ac" })).toBe("");
-    expect(modeRefusal({ native, id: "office", source: "battery" })).toBe("");
   });
 });
 

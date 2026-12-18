@@ -20,6 +20,8 @@
   import Fans from "./fans/Fans.svelte";
   import { FansPage } from "./fans/fans.svelte";
   import Overview from "./overview/Overview.svelte";
+  import Perf from "./perf/Perf.svelte";
+  import { PerfPage } from "./perf/perf.svelte";
   import Settings from "./settings/Settings.svelte";
   import Banners from "./shell/Banners.svelte";
   import GateDialog from "./shell/GateDialog.svelte";
@@ -52,6 +54,13 @@
   $effect(() => {
     if (section === "lpp" && !daemon.dockRunning) section = "overview";
   });
+  const perf = new PerfPage(daemon);
+
+  /** The Performance page's "Open" on a preset's fan profile: the profile, on the Fans page. */
+  function openFans(name: string | null, cooling: string): void {
+    fans.show(name, cooling);
+    section = "fans";
+  }
   // The GPU's figures are asked for only while one of its graphs is in view:
   // reading them can wake it. The statistics pane's figures, while it shows
   // them. The stream is opened again when either changes, and closed with the page.
@@ -80,6 +89,8 @@
         <Banners {daemon} />
         {#if section === "overview"}
           <Overview {daemon} {prefs} />
+        {:else if section === "perf"}
+          <Perf {daemon} page={perf} onOpenFans={openFans} onOpenDock={() => { section = "lpp"; }} />
         {:else if section === "batt"}
           <Battery {daemon} />
         {:else if section === "light"}
@@ -90,13 +101,8 @@
           <Dock {daemon} page={dock} />
         {:else if section === "sys"}
           <System {daemon} />
-        {:else if section === "settings"}
-          <Settings {daemon} {prefs} />
         {:else}
-          <div class="card">
-            <div class="kick">Not moved yet</div>
-            <span class="lbl">{current?.name} is still on the current page. <a href="../">Open it there</a>.</span>
-          </div>
+          <Settings {daemon} {prefs} />
         {/if}
       </div>
     </main>
@@ -123,7 +129,6 @@
     scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent;
   }
   .content > :global(*) { max-width: 1120px; }
-  a { color: var(--accent-bright); }
   @media (max-width: 940px) { .side { width: 64px; padding: 16px 8px; } }
   @media (max-width: 720px) { .hd, .content { padding-left: 16px; padding-right: 16px; } }
 </style>

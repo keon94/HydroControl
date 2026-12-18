@@ -8,7 +8,8 @@
   import Note from "../lib/controls/Note.svelte";
   import { POWER_SOURCES } from "../lib/consts";
   import type { Daemon } from "../lib/daemon.svelte";
-  import { KEEP_RUNNING, menuModes, modeRefusal, pickName, presetOn } from "./system";
+  import { modeRefusal } from "../lib/modes";
+  import { KEEP_RUNNING, menuModes, pickName, presetOn } from "./system";
   import type { SystemPage } from "./system.svelte";
 
   let { daemon, page }: { daemon: Daemon; page: SystemPage } = $props();

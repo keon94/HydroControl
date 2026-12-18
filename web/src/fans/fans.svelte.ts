@@ -54,7 +54,11 @@ export class FansPage {
   /** Shows profile `name` (FAN_SYSTEM for System; null: the one in force) of cooling `c`. */
   show(name: string | null, c?: string): void {
     const v = this.view;
-    if (!v) return;
+    // Not read yet (opened from another page): picked as asked, shown once they are.
+    if (!v) {
+      this.edit.pick(name, c);
+      return;
+    }
     const view = c ?? coolingShown(v);
     if (selected(v) === name && coolingShown(v) === view) return;
     this.edit.pick(name, view);

@@ -79,6 +79,15 @@ export class Daemon {
     return () => { this.#holds.delete(unsaved); };
   }
 
+  /**
+   * Takes the presets a preset route answered with, so the page shows them
+   * at once rather than on the next fetch the stream asks for.
+   */
+  tookPresets(edited: Pick<PresetListing, "presets" | "on_power" | "applied">): void {
+    const was = this.presets;
+    if (was) this.presets = { ...was, presets: edited.presets, on_power: edited.on_power, applied: edited.applied ?? was.applied };
+  }
+
   /** How often the daemon samples: the faster of its two sources. */
   get sampleMs(): number {
     const m = this.reply?.monitoring;

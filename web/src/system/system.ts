@@ -4,8 +4,7 @@
  * a flip turns off, what the presets menu lists, how a setting found at boot
  * reads.
  */
-import type { ChargeMode, Difference, Gpu, LockDefaults, NativeMode, OnPower, PresetInfo, Risk, ToggleInfo } from "$client";
-import { POWER_SOURCES } from "../lib/consts";
+import type { ChargeMode, Difference, Gpu, LockDefaults, OnPower, PresetInfo, Risk, ToggleInfo } from "$client";
 
 /** The settings that flipping `toggle` writes: on turns off the ones it excludes. */
 export function toggleSettings(args: { toggle: ToggleInfo; on: boolean }): Record<string, boolean> {
@@ -40,14 +39,6 @@ export function pickName(args: { presets: readonly PresetInfo[]; id: string | nu
   if (!p) return KEEP_RUNNING;
   const base = args.presets.find((x) => x.builtin && x.id === p.base) ?? p;
   return `${base.name} › ${p.builtin ? "Default" : p.label}`;
-}
-
-/** Why the firmware won't take mode `id` on power `source`, or "" if it will. */
-export function modeRefusal(args: { native: readonly NativeMode[]; id: string; source: string }): string {
-  const m = args.native.find((n) => n.id === args.id);
-  if (!m?.refused_on.includes(args.source)) return "";
-  const where = args.source === "battery" ? "battery" : POWER_SOURCES[args.source] ?? args.source;
-  return `${m.label} can't be used on ${where}: the firmware keeps the mode it's in`;
 }
 
 /** A setting's name as a person reads it: charge_profile → Charging mode, cpu_power_w → CPU power w. */
