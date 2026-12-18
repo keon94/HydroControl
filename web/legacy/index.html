@@ -2940,7 +2940,8 @@ function vBatt(){
       <div class="lbl" style="margin-top:var(--space-2)">Current integrated against the change
         in the figure the OS reports. 1.0 means they agree.</div>
     </div>
-  </div>`;
+  </div>
+  ${chargeEstimateCard()}`;
 }
 const KB_TABS=[['static','Static'],['effect','Effect'],['perkey','Per-key'],['off','Off']];
 function vLight(){
@@ -3101,7 +3102,7 @@ function vSettings(){
       <button class="sw" id="showlogs" aria-pressed="${L.on}"${TOKEN?'':' disabled'}><i></i></button></div>
     ${TOKEN?'':`<div class="lbl">The log needs the HydroControl app window: this page was opened without its token.</div>`}
   </div>
-  ${statsCard()}${monitoringCard()}${chargeEstimateCard()}`;
+  ${statsCard()}${monitoringCard()}`;
 }
 function statsCard(){
   return `<div class="card" style="margin-top:var(--space-4)">
@@ -3179,6 +3180,9 @@ function bindStats(){
     const d=await postJSON('/api/monitoring',{[i.dataset.monitor]:Number(i.value)});
     if(d&&d.ok){S.monitoring=d.monitoring;note('#monitormsg',`${i.dataset.monitor==='ec'?'EC':'Kernel'}: every ${i.value} ms`);}
     else{i.value=S.monitoring[i.dataset.monitor].ms;note('#monitormsg','failed: '+((d&&d.error)||'no response'),true);}});
+}
+// The Battery page's Charge Estimation Samples, sent as it changes.
+function bindChargeEstimate(){
   const cs=$('#chargesamples');
   if(cs)cs.onchange=async()=>{
     const d=await postJSON('/api/charge-estimate',{samples:Number(cs.value)});
@@ -3705,6 +3709,7 @@ function bind(){
   const sl=$('#showlogs');
   if(sl)sl.onclick=()=>{setShowLogs(!L.on);render();};
   bindStats();
+  bindChargeEstimate();
   document.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=()=>
     applySettings({[b.dataset.toggle]:b.getAttribute('aria-pressed')!=='true'}));
   const ur=$('#uireload');if(ur)ur.onclick=()=>location.reload();

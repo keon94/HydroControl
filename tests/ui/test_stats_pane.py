@@ -65,9 +65,12 @@ class MonitoringIntervals(unittest.TestCase):
 
 class ChargeEstimationSamples(unittest.TestCase):
 
-    def test_settings_sets_the_number_from_the_service(self):
+    def test_the_battery_page_sets_the_number_from_the_service(self):
         src = ui()
-        self.assertIn("${statsCard()}${monitoringCard()}${chargeEstimateCard()}", src)
+        self.assertIn("${statsCard()}${monitoringCard()}`", src)
+        battery = src[src.index("function vBatt()"):src.index("function vLight()")]
+        self.assertIn("${chargeEstimateCard()}", battery)
+        self.assertIn("bindChargeEstimate();", src)
         self.assertIn("Charge Estimation Samples", src)
         self.assertIn("postJSON('/api/charge-estimate',{samples:Number(cs.value)})", src)
         self.assertIn("if(d.charge_estimate)S.chargeEstimate=d.charge_estimate;", src)

@@ -272,7 +272,7 @@
   charge forward at that rate between steps, never more than a step from
   what the EC says. Until two steps have been seen, and again after
   plugging in or unplugging, the rate is the EC's own current.
-- Settings, Charge Estimation Samples: how many steps the rate is
+- The Battery page, Charge Estimation Samples: how many steps the rate is
   averaged over, 1 to 50 (`config/app.yaml` `battery_estimate`), 5 until
   one is picked. Fewer follow a change of load sooner; more are steadier.
   Kept in the profile (`POST /api/charge-estimate`), in force at once.

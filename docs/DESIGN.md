@@ -730,7 +730,7 @@ name. The engine's own `EC` object writes nothing. See
      coarse steps minutes apart, so each step is a sample of the rate (the
      step over the time since the last) and their EMA carries the charge
      forward, within a step of what the EC says. How many it averages
-     over is picked in Settings (Charge Estimation Samples,
+     over is picked on the Battery page (Charge Estimation Samples,
      `charge_ema_samples` in the profile, `POST /api/charge-estimate`)
      within `battery_estimate.ema_samples` (`config/app.yaml`); a change
      keeps the average so far. The first step
