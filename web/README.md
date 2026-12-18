@@ -143,9 +143,18 @@ lib/               no markup: records, tables, the API, state
   dispatch.ts      its fan-out: who wants which event
   daemon.svelte.ts the daemon's replies as reactive state, kept by the stream
   prefs.svelte.ts  display choices kept in this browser
+  controls/        the inputs every section uses: Segmented, Switch, Range, Note
 shell/             the frame's parts: title bar, nav, health, banners
 overview/          the Overview section; its geometry in gauges.ts, charts.ts
+system/            the System section
+battery/           the Battery section
 ```
+
+`lib/controls/Range.svelte` is the one slider. It never sets its own
+value while it's dragged: WebKit, the window's engine, takes a change as
+measured from the last value script set, so a slider that rewrote itself
+on input would send nothing when let go. The fill follows the drag on its
+own.
 
 A section moves as one folder like `overview/`: a component per card,
 pure functions for anything computed, and nothing reaching into another

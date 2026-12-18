@@ -11,6 +11,7 @@
   import { Prefs } from "./lib/prefs.svelte";
   import { readSession } from "./lib/session";
 
+  import Battery from "./battery/Battery.svelte";
   import Overview from "./overview/Overview.svelte";
   import Banners from "./shell/Banners.svelte";
   import HealthBox from "./shell/HealthBox.svelte";
@@ -51,6 +52,8 @@
         <Banners {daemon} />
         {#if section === "overview"}
           <Overview {daemon} {prefs} />
+        {:else if section === "batt"}
+          <Battery {daemon} />
         {:else if section === "sys"}
           <System {daemon} />
         {:else}

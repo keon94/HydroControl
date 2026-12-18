@@ -39,6 +39,9 @@ export class SystemPage {
 
   /** Fetches the section's parts now and whenever the daemon says they changed; returns the undo. */
   follow(): () => void {
+    // The stream says every part changed only when it connects: a section
+    // opened after that loads its own now.
+    void this.#load();
     return this.#daemon.events.onChanged(["system", "desk", "performance"], () => { void this.#load(); });
   }
 

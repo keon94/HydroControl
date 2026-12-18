@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### The Battery section moves to Svelte
+
+- The new page (`/next/`) has the Battery section: Power Saver, the
+  lights on battery, the charging mode, the threshold, volts per cell,
+  the live figures and charge estimation. It follows the daemon's stream,
+  so it changes when you unplug, without polling.
+- The charging mode buttons use the machine's own names and limits from
+  `/api/status`, where the old page had a list of its own. A machine
+  without charging modes says why, in the server's words.
+- The old page's Cycles row is gone: the daemon never reported cycles.
+- One slider, `lib/controls/Range.svelte`, for every section that needs
+  one. It never rewrites its own value while dragged, so WebKit still
+  sends the change when you let go.
+- A section opened after the stream connected now loads its own parts
+  right away. System waited for the next change before.
+
 ### The machine's own presets hold the CPU to limits of their own
 
 - A mode in `config/` can give its built-in preset CPU limits
