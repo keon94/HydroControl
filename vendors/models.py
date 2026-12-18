@@ -341,6 +341,17 @@ class Mode:
     description: str = ""
     icon: str = ""                   # shown before the label: "🚀 Beast"
     refused_on: tuple[str, ...] = ()  # power sources the firmware won't take it on
+    # What the mode's built-in preset holds the CPU to, limit id -> watts;
+    # None leaves the CPU to the firmware's own for the mode.
+    cpu_power_w: Mapping[str, int] | None = field(default=None, hash=False)
+
+    @classmethod
+    def from_config(cls, key: str, raw: Mapping) -> Mode:
+        """A mode as config/ describes it (core.yaml's mode)."""
+        cpu = raw.get("cpu_power")
+        return cls(key, raw["label"], raw.get("description", "").strip(),
+                   raw.get("icon", ""), tuple(raw.get("refused_on", ())),
+                   dict(cpu) if cpu is not None else None)
 
 
 @dataclass(frozen=True)

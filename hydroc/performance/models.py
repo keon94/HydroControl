@@ -15,7 +15,7 @@ class Preset:
     temperature limit and frequency range, and tools for each of the CPU and GPU on top, and
     the fan and dock profiles that cool it.
     Each is None where the preset leaves it to the system. Built-in
-    presets are the modes alone.
+    presets are the modes, with the CPU limits config/ gives each.
 
     A preset has settings for each cooling the machine can be in (air, and
     a dock's), and this is one of them: (base, id, cooling) is unique."""

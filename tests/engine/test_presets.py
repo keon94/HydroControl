@@ -2,8 +2,8 @@
 """Presets: the machine's own modes, and the user's presets derived from them.
 
 The rules under test:
-- the built-in presets are the machine's modes, in their order, and leave
-  CPU and GPU power to the system;
+- the built-in presets are the machine's modes, in their order, with the
+  CPU limits config/ gives a mode, and the rest left to the system;
 - a user preset is a mode plus, optionally, CPU and GPU power the machine
   takes; one that no longer fits the machine isn't offered;
 - putting a preset in force hands what it leaves to the system back to it,
@@ -758,6 +758,49 @@ class PowerFollowing(ServerStub):
     def test_a_bad_source_is_refused(self):
         body, code = self.d.presets.edit("on-power", {"source": "solar", "id": "fast"})
         self.assertEqual(code, 400, body)
+
+
+class BuiltinLimits(ServerStub):
+    """A mode config/ gives CPU limits: its built-in holds the CPU to them."""
+
+    EVEN = {"sustained": 60, "short": 80}
+
+    def setUp(self):
+        modes = [replace(m, cpu_power_w=dict(self.EVEN)) if m.id == "even" else m
+                 for m in stub_machine.MODES]
+        p = mock.patch.object(stub_machine, "MODES", modes)
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
+    def test_the_builtin_carries_them(self):
+        got = {p.id: p.cpu_power_w for p in presets.builtin(self.m)}
+        self.assertEqual(got, {"fast": None, "even": self.EVEN, "quiet": None})
+
+    def test_putting_it_in_force_writes_them_with_the_mode(self):
+        out = self.d.presets.apply("even")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual((self.m.mode, self.m.cpu), ("even", self.EVEN))
+        self.assertIs(self.profile["cpu_power_system"], False)
+        self.assertEqual(out["applied"], "even")
+
+    def test_another_builtin_hands_them_back(self):
+        self.d.presets.apply("even")
+        out = self.d.presets.apply("fast")
+        self.assertTrue(out["ok"], out)
+        self.assertIn(("release cpu",), self.m.log)
+        self.assertIs(self.profile["cpu_power_system"], True)
+
+    def test_the_mode_with_them_is_the_builtin(self):
+        prof = {"cpu_power_system": False, "cpu_power_w": dict(self.EVEN)}
+        self.assertEqual(presets.match(self.m, prof, {"native_mode": "even"}), "even")
+
+    def test_the_mode_without_them_is_custom(self):
+        self.assertEqual(presets.match(self.m, {}, {"native_mode": "even"}), presets.CUSTOM)
+
+    def test_a_machine_without_cpu_power_leaves_them(self):
+        bare = StubMachine()
+        self.assertTrue(all(p.cpu_power_w is None for p in presets.builtin(bare)))
 
 
 class Editing(Applying):

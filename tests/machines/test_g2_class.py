@@ -292,7 +292,7 @@ class CpuPower(G2Test):
         p = self.g2().cpu_power()
         self.assertFalse(p.readable)
         self.assertEqual([(lim.id, lim.min_w, lim.max_w) for lim in p.limits],
-                         [("sustained", 25, 145), ("short", 25, 145)])
+                         [("sustained", 25, 145), ("short", 25, 160)])
         self.assertNotIn("Can't be set", p.note)
 
     def test_never_read_back(self):

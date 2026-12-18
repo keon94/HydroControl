@@ -354,6 +354,35 @@ class Modes(Fixture):
     def test_the_cycle_has_no_repeats(self):
         self.rejected(family(variant(mode_cycle=["fast", "fast"])), says="non-unique")
 
+    def with_limits(self, **watts):
+        """Fast's built-in CPU limits, on a variant with two limits."""
+        cp = ec_cpu_power()
+        cp["limits"]["short"] = dict(LIMIT, label="PL2")
+        cp["ec"]["registers"]["short"] = {"register": "mode"}
+        v = variant(cpu_power=cp)
+        v["ec"]["modes"]["fast"]["cpu_power"] = watts
+        return family(v)
+
+    def test_a_modes_cpu_limits_load(self):
+        self.load(self.with_limits(sustained=45, short=65))
+
+    def test_a_modes_cpu_limits_name_every_limit(self):
+        self.rejected(self.with_limits(sustained=45),
+                      says="names ['sustained'], but cpu_power has ['short', 'sustained']")
+
+    def test_a_modes_cpu_limit_is_in_its_range(self):
+        self.rejected(self.with_limits(sustained=45, short=200),
+                      says="short: 200 W is outside 15-125 W")
+
+    def test_a_modes_cpu_limit_isnt_below_an_earlier_one(self):
+        self.rejected(self.with_limits(sustained=65, short=45),
+                      says="short: 45 W is below sustained's 65 W")
+
+    def test_a_modes_cpu_limits_need_cpu_power(self):
+        v = variant()
+        v["ec"]["modes"]["fast"]["cpu_power"] = {"sustained": 45}
+        self.rejected(family(v), says="the variant has no cpu_power")
+
 
 class Patches(Fixture):
     """Each section's patches: versions that overlap nothing else of the

@@ -296,7 +296,7 @@ variants:                             # a list: one entry per build
         ap_oem:      { addr: 0x0741, access: ro, fields: { manual_control: { bit: 0 } } }             # uniwill-laptop sets bit 0 on load
 
       modes:
-        beast:    { value: 0x30, reads: [0x10], icon: "🚀", description: "The machine's own top mode: 145 W sustained, purple LED." }
+        beast:    { value: 0x30, reads: [0x10], icon: "🚀", description: "The machine's own top mode: 145 W sustained, purple LED.", cpu_power: { sustained: 145, short: 160 } }
         balanced: { value: 0x20, reads: [0x00], icon: "⚖️", description: "85 W sustained, blue LED." }
         office:   { value: 0xA0,                icon: "🍃", description: "45 W sustained, green LED." }
       mode_cycle: [beast, balanced, office]   # icon: optional, shown before the name ("🚀 Beast")

@@ -475,6 +475,19 @@ class UIExposesNativeModesTest(unittest.TestCase):
             self.assertIn(sw, self.src)
         self.assertNotIn("systemSwitch", self.src)
 
+    def test_the_machines_own_presets_cant_be_overridden(self):
+        """A built-in preset's switches, sliders and tools are read-only:
+        it holds what config/ gives its mode, and nothing else."""
+        for sw in ("cpufreqsys", "cpusys", "cputempsys", "gpusys"):
+            self.assertIn(f"overrideSwitch('{sw}',!sys,'Override',fixed)", self.src)
+        self.assertIn("${fixed?' disabled':''}", self.src)
+        self.assertEqual(self.src.count("${sys||fixed?'disabled':''}"), 4)
+        self.assertIn("presetFixed()||!names.length", self.src)
+
+    def test_cpu_sliders_left_to_the_system_start_at_the_modes_own(self):
+        self.assertIn("want[l.id]??start[l.id]??l.max_w", self.src)
+        self.assertIn("const start=baseCpuPower(vs.base)", self.src)
+
     def test_a_presets_range_is_saved_with_it(self):
         save = self.src[self.src.index("async function saveShown"):self.src.index("function presetMenu")]
         self.assertIn("cpu_freq_mhz:vs.freq_system?null:vs.cpu_freq_mhz", save)

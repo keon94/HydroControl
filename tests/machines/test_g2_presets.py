@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Presets on a G2, faked at the operating system's edge: its three modes
-are the built-in presets, and a preset of the user's puts its mode, CPU and
-GPU power in force; a built-in one afterwards hands them back."""
+are the built-in presets, each with the CPU limits config/ gives it, and a
+preset of the user's puts its mode, CPU and GPU power in force; a built-in
+one afterwards hands the GPU's back and puts its own CPU limits in."""
 
 import unittest
 from types import SimpleNamespace
@@ -62,6 +63,19 @@ class G2Presets(unittest.TestCase):
                          "the GPU offset wasn't handed back")
         self.assertEqual(out["state"]["native_mode"], "balanced")
         self.assertIsNone(out["state"]["gpu_ctgp_offset"])
+
+    def test_each_built_in_has_its_cpu_limits(self):
+        got = {p["id"]: p["cpu_power_w"] for p in presets.describe(self.m, {})}
+        self.assertEqual(got, {"beast": {"sustained": 145, "short": 160},
+                               "balanced": {"sustained": 65, "short": 90},
+                               "office": {"sustained": 45, "short": 65}})
+
+    def test_a_built_in_sends_its_limits_to_the_smu(self):
+        out = self.d.presets.apply("office")
+        self.assertTrue(out["ok"], out["changes"])
+        self.assertEqual(out["applied"], "office")
+        self.assertEqual([arg for _box, _op, arg in self.fake.smu_sends[-2:]],
+                         [45_000, 65_000])
 
 
 if __name__ == "__main__":

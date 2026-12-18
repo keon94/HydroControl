@@ -672,8 +672,13 @@ name. The engine's own `EC` object writes nothing. See
    - A preset (`hydroc/performance/presets.py`) is a mode plus CPU power,
      GPU power and the CPU's frequency range (`presets.SETTINGS`), each its
      own or the system's. The built-in presets are the
-     machine's modes, and they leave both to the system. The user's presets
-     live in the profile under `presets`.
+     machine's modes: they leave the rest to the system, but a mode in
+     `config/` may give its built-in CPU limits of its own (core.yaml's
+     mode `cpu_power`, checked against the variant's `cpu_power` by the
+     loader), and then those are written with the mode. On the G2, Office
+     holds 45/65 W, Balanced 65/90 W and Beast 145/160 W (sustained/short).
+     A built-in can't be changed, so the page shows its switches read-only.
+     The user's presets live in the profile under `presets`.
    - Each mode is a category: its built-in preset, which can't be changed,
      and the user's made from it (a preset never changes mode). One preset
      per mode is active, the built-in until another is chosen, kept in the

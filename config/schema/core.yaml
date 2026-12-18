@@ -461,6 +461,19 @@ $defs:
         items:
           description: A power source.
           enum: [ac, usbc, battery]
+      cpu_power:
+        description: >
+          What the mode's built-in preset holds the CPU to, in watts, by the
+          variant's cpu_power limit ids: every limit, each in its range, none
+          below one listed before it there. Left out, the built-in leaves the
+          CPU to the firmware's own for the mode.
+        type: object
+        minProperties: 1
+        propertyNames: { $ref: "#/$defs/name" }
+        additionalProperties:
+          description: Watts.
+          type: integer
+          minimum: 1
 
   patch:
     description: >

@@ -496,20 +496,27 @@ variants:
           reads: [0x10]
           label: Beast
           icon: "🚀"
-          description: The machine's own top mode. 145 W sustained, purple LED.
+          description: The machine's own top mode. 145 W sustained, 160 W short, purple LED.
           refused_on: [battery]
+          cpu_power: { sustained: 145, short: 160 }   # the firmware's own, written again
         balanced:
           value: 0x20
           reads: [0x00]
           label: Balanced
           icon: "⚖️"
-          description: The machine's own middle mode. 85 W sustained, blue LED.
+          description: >-
+            The machine's own middle mode, held to 65 W sustained and 90 W
+            short (its firmware's own is 85 W for both). Blue LED.
           refused_on: [battery]
+          cpu_power: { sustained: 65, short: 90 }
         office:
           value: 0xA0
           label: Office
           icon: "🍃"
-          description: The machine's own quiet mode. 45 W sustained, green LED.
+          description: >-
+            The machine's own quiet mode: 45 W sustained, and 65 W short (its
+            firmware's own is 45 W for both). Green LED.
+          cpu_power: { sustained: 45, short: 65 }
       mode_cycle: [beast, balanced, office]   # the firmware's own order
 
       # The driver offers the charging modes (charge_types), and 0x07A6 bits
@@ -564,9 +571,8 @@ variants:
           latch: { register: custom_latch, field: armed }
           control: 0x05                   # general | cTGP, no Dynamic Boost
 
-      # No defaults: power limits haven't been measured on a G2. The firmware's
-      # own fan curves aren't in the tables (they read all 0 until written),
-      # so there are none to offer as built-in curves.
+      # No built-in fan curves: the firmware's own aren't in the tables (they
+      # read all 0 until written), so there are none to offer.
 
     bios:
       versions: [N.1.39ELU10]
@@ -575,7 +581,11 @@ variants:
         # Through the ryzen_smu module. Measured 2026-12-16: with both at
         # 100 W, a stress test in Beast drew 99.8 W instead of 144.7 W, and
         # selecting a mode put the firmware's limit back. Only lowering was
-        # measured, so neither goes past Beast's own 145 W.
+        # measured, so neither goes past what Beast itself does: 144 W held,
+        # and 158 W for the first 11 s of a load (2026-12-15,
+        # tmp/g2-perfmode-power.json). Each mode's own limits are its
+        # built-in preset's (modes above): the firmware's own were 85 W in
+        # Balanced and 45 W in Office, without a burst above either.
         via: smu
         limits:
           sustained:
@@ -586,7 +596,7 @@ variants:
           short:
             label: Short
             min_w: 25
-            max_w: 145
+            max_w: 160
             description: What it may burst to. Never below Sustained.
         note: >
           The limits can't be read back, so they're set again after every

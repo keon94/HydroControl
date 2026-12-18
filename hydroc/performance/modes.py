@@ -9,7 +9,8 @@ variant in config/, through the machine's class (vendors/). This module only
 asks.
 
 `hydroc.performance.presets` builds on these: one built-in preset per mode,
-and the user's, each a mode with CPU and GPU power of their own.
+with the CPU limits config/ gives the mode if any, and the user's, each a
+mode with CPU and GPU power of their own.
 """
 
 from __future__ import annotations
@@ -25,10 +26,11 @@ def _modes(machine) -> list:
 
 def describe(machine) -> list[dict]:
     """The machine's own modes for the UI, in the order its button walks.
-    `name` is what to show, the icon and then the label."""
+    `name` is what to show, the icon and then the label; `cpu_power_w`,
+    what the mode's built-in preset holds the CPU to (None: the firmware's)."""
     return [{"id": m.id, "name": f"{m.icon} {m.label}" if m.icon else m.label,
              "label": m.label, "icon": m.icon, "desc": m.description,
-             "refused_on": list(m.refused_on)}
+             "refused_on": list(m.refused_on), "cpu_power_w": m.cpu_power_w}
             for m in _modes(machine)]
 
 

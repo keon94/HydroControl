@@ -29,7 +29,9 @@ Measured on the machine:
   holds the GPU lower. While it's taken, the EC's latch (`0x0727` bit 6)
   is set. The modes were measured with it clear: if one won't switch,
   hand the GPU's power back to the system.
-- **CPU power.** Sustained and Short, 25–145 W, through the AMD SMU. This
+- **CPU power.** Sustained 25–145 W and Short 25–160 W, through the AMD
+  SMU. Each mode's own preset holds limits of its own: Office 45/65 W,
+  Balanced 65/90 W, Beast 145/160 W. This
   needs the ryzen_smu kernel module
   (a DKMS package; it loads on its own once installed). The SMU's limits
   can't be read back, so they're sent again with every apply. Handing them

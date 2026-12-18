@@ -2023,12 +2023,16 @@ function hasCap(c){return !!((S.status.machine||{}).capabilities||{})[c];}
 // CPU and GPU power: each the system's until switched off here. While it is,
 // nothing of it is written, so other software can set it.
 // On: the values below override the system's. Off: the system's, and
-// nothing is written.
-function overrideSwitch(id,on,label){
+// nothing is written. `fixed`: the machine's own preset, which can't change.
+function overrideSwitch(id,on,label,fixed){
   return `<div class="row" style="margin-top:var(--space-2)">
-    <button class="sw" id="${id}" aria-pressed="${on}"><i></i></button>
+    <button class="sw" id="${id}" aria-pressed="${on}"${fixed?' disabled':''}><i></i></button>
     <div style="flex:1;line-height:1.25"><div style="font-size:13px">${label}</div>
-      <div class="lbl" style="font-size:11px">${on
+      <div class="lbl" style="font-size:11px">${fixed
+        ?(on?'Set by the machine\'s own preset, on top of the mode.'
+            :'Left to the system by the machine\'s own preset.')
+          +' Right-click it to add a preset of your own to change it.'
+        :on
         ?'Set here, on top of the mode. Switch off to hand it back to the system.'
         :'Left to the system, or to other software. Nothing is written here.'}</div></div></div>`;
 }
@@ -2126,6 +2130,12 @@ function coolView(){
 function coolName(id){const c=S.coolings.find(x=>x.id===id);return c?c.name:id;}
 function selKey(){return S.presetView||S.applied||'custom';}
 function selected(){return S.presets.find(p=>p.id===selKey())||null;}
+// Whether the preset shown is the machine's own, which can't change.
+function presetFixed(){const p=selected();return !!(p&&p.builtin);}
+// The CPU limits mode `base`'s own preset holds, by limit id ({} if none).
+function baseCpuPower(base){
+  return (S.presets.find(p=>p.builtin&&p.id===base)||{}).cpu_power_w||{};
+}
 function hasDraft(){const d=S.presetDraft;return !!(d&&d.id===selKey()&&d.cooling===coolView());}
 // A preset as the cards name it: with the cooling, if there's more than one.
 function viewLabel(p){
@@ -2237,7 +2247,7 @@ function toolSection(k,vs){
   return `<div class="row" style="margin-top:var(--space-3)">
       <div class="card-title" style="font-size:14px;flex:1">Run tools</div>
       <button class="btn btn-secondary toolbtn" id="${k}-add" title="Add a tool" aria-label="Add a ${part} tool"
-        ${!names.length||list.length>=MAX_TOOLS?'disabled':''}>+</button></div>
+        ${presetFixed()||!names.length||list.length>=MAX_TOOLS?'disabled':''}>+</button></div>
     <div class="lbl" style="font-size:11px;margin-top:var(--space-1)">${list.length
       ?'Run by the service, as root, in this order, each time this preset is put in force, at boot and on waking: first, before the settings below. The arguments go to each tool as they are, never through a shell.'
       :'No tools.'}</div>
@@ -2271,35 +2281,38 @@ function snapFreq(r){
   return x-lo<50?lo:hi-x<50?hi:Math.round(x/100)*100;
 }
 function cpuFreqSection(spec,vs,now){
-  const sys=vs.freq_system,want=vs.cpu_freq_mhz||{min:spec.min_mhz,max:spec.max_mhz};
+  const sys=vs.freq_system,fixed=presetFixed(),want=vs.cpu_freq_mhz||{min:spec.min_mhz,max:spec.max_mhz};
   const held=sys||!now?null:now.cpu_freq_mhz;
   const row=(id,label,desc)=>`<div style="margin-top:var(--space-3)">
     <div class="row"><span class="lbl">${label}</span><span class="kv"><span id="cpufreq-${id}">${ghz(want[id])}</span>${
       held&&held[id]!==want[id]?`<span class="lbl" style="margin-left:6px">in force ${ghz(held[id])}</span>`:''}</span></div>
     <input type="range" data-freq="${id}" min="${spec.min_mhz}" max="${spec.max_mhz}" step="1"
-      value="${want[id]}" ${sys?'disabled':''}>
+      value="${want[id]}" ${sys||fixed?'disabled':''}>
     <div class="lbl">${desc}</div></div>`;
   return `<div class="card-title" style="font-size:14px;margin-top:var(--space-3)">Frequencies</div>
-    ${overrideSwitch('cpufreqsys',!sys,'Override')}
+    ${overrideSwitch('cpufreqsys',!sys,'Override',fixed)}
     <div style="${sys?'opacity:.5':''}">
       ${row('max','Highest','The fastest any core may run. Lower runs cooler and quieter, and slower under load.')}
       ${row('min','Lowest','The slowest any core drops to when idle.')}
       <div class="lbl" style="margin-top:var(--space-2)">The CPU can run ${ghz(spec.min_mhz)} to ${ghz(spec.max_mhz)}.
         Every boot starts at the whole range; it's set again from here.</div></div>`;
 }
+// Left to the system, the sliders start at what the base mode's own preset
+// holds, else at the top of each range.
 function cpuPowerSection(spec,vs,now){
-  const sys=vs.cpu_system,want=vs.cpu_power_w,held=now&&now.cpu_power_w;
+  const sys=vs.cpu_system,fixed=presetFixed(),want=vs.cpu_power_w,held=now&&now.cpu_power_w;
+  const start=baseCpuPower(vs.base);
   return `<div class="card-title" style="font-size:14px;margin-top:var(--space-4)">Power</div>
-    ${overrideSwitch('cpusys',!sys,'Override')}
+    ${overrideSwitch('cpusys',!sys,'Override',fixed)}
     ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
     <div style="${sys?'opacity:.5':''}">${spec.limits.map(l=>{
-      const v=want[l.id]??l.max_w, h=held&&held[l.id];
+      const v=want[l.id]??start[l.id]??l.max_w, h=held&&held[l.id];
       return `<div style="margin-top:var(--space-3)">
         <div class="row"><span class="lbl">${esc(l.label)}</span>
           <span class="kv"><span id="cpuw-${esc(l.id)}">${v}</span> W${h!==undefined&&h!==null&&!sys&&h!==v
             ?`<span class="lbl" style="margin-left:6px">in force ${h} W</span>`:''}</span></div>
         <input type="range" data-cpuw="${esc(l.id)}" min="${l.min_w}" max="${l.max_w}" step="${l.step_w||1}"
-          value="${v}" ${sys?'disabled':''}>
+          value="${v}" ${sys||fixed?'disabled':''}>
         ${l.description?`<div class="lbl">${esc(l.description)}</div>`:''}</div>`;}).join('')}
     ${spec.readable?'':'<div class="lbl">The CPU can\'t report these back, so they\'re set again at every apply and after every mode change.</div>'}
     </div>`;
@@ -2307,17 +2320,17 @@ function cpuPowerSection(spec,vs,now){
 // How far below its maximum the CPU slows itself: an offset in °C, labelled
 // as the machine labels it. Off, the firmware's own.
 function cpuTempSection(spec,vs,now){
-  const sys=vs.temp_system,v=vs.cpu_temp_offset_c??spec.min_c;
+  const sys=vs.temp_system,fixed=presetFixed(),v=vs.cpu_temp_offset_c??spec.min_c;
   const held=sys||!now?null:now.cpu_temp_offset_c;
   return `<div class="card-title" style="font-size:14px;margin-top:var(--space-4)">${esc(spec.label)}</div>
-    ${overrideSwitch('cputempsys',!sys,'Override')}
+    ${overrideSwitch('cputempsys',!sys,'Override',fixed)}
     ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}
     <div style="${sys?'opacity:.5':''}"><div style="margin-top:var(--space-3)">
       <div class="row"><span class="lbl">Below the maximum</span>
         <span class="kv">−<span id="cputemp">${v}</span> °C${held!=null&&held!==v
           ?`<span class="lbl" style="margin-left:6px">in force −${held} °C</span>`:''}</span></div>
       <input type="range" id="cputempoff" min="${spec.min_c}" max="${spec.max_c}" step="1"
-        value="${v}" ${sys?'disabled':''}>
+        value="${v}" ${sys||fixed?'disabled':''}>
       <div class="lbl">${esc(spec.description)}</div></div></div>`;
 }
 // The fans and the dock: the profile each of them follows in the cooling
@@ -2356,16 +2369,16 @@ function gpuPresetCard(){
     ${toolSection('gpu_tools',vs)}${g&&g.supported?gpuPowerSection(g.spec,vs):''}</div>`;
 }
 function gpuPowerSection(spec,vs){
-  const sys=vs.gpu_system,v=vs.gpu_ctgp_offset;
+  const sys=vs.gpu_system,fixed=presetFixed(),v=vs.gpu_ctgp_offset;
   const now=coolView()===S.cooling?S.state.gpu_ctgp_offset:null;
   return `<div class="card-title" style="font-size:14px;margin-top:var(--space-4)">Power</div>
-    ${overrideSwitch('gpusys',!sys,'Override')}
+    ${overrideSwitch('gpusys',!sys,'Override',fixed)}
     <div style="${sys?'opacity:.5':''}">
       <div class="row" style="margin-top:var(--space-3)"><span class="lbl">Offset${spec.base_w
         ?` on ${spec.base_w} W`:''}</span><span class="kv">+<span id="gpuw">${v}</span> W${
         !sys&&now!=null&&now!==v?`<span class="lbl" style="margin-left:6px">in force +${now} W</span>`:''}</span></div>
       <input type="range" id="gpuoff" min="${spec.min_w}" max="${spec.max_w}" step="1" value="${v}"
-        ${sys?'disabled':''}>
+        ${sys||fixed?'disabled':''}>
       ${spec.note?`<div class="lbl">${esc(spec.note)}</div>`:''}</div>`;
 }
 // One list: the machine's own modes (built in) and the user's presets, each

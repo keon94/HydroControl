@@ -112,9 +112,7 @@ class G2(MachineProtocol):
     def modes(self) -> list[Mode]:
         data = self._mode_data()
         order = self.data.data.get("mode_cycle", list(data))
-        return [Mode(k, data[k]["label"], data[k].get("description", "").strip(),
-                     data[k].get("icon", ""), tuple(data[k].get("refused_on", ())))
-                for k in order]
+        return [Mode.from_config(k, data[k]) for k in order]
 
     @override
     def current_mode(self) -> str | None:

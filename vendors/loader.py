@@ -33,7 +33,8 @@ The rules past the schema:
   one model and makers share no CPU model or no GPU model.
 - A register's fields fit in it and don't overlap; `width` comes with
   `endian`; a table (`length`) has no fields; no two registers share a byte.
-- A value selects or reads as one mode only; `mode_cycle` lists modes.
+- A value selects or reads as one mode only; `mode_cycle` lists modes; a
+  mode's built-in CPU limits are the variant's cpu_power limits, in range.
 - A CPU power limit's min_w is at most its max_w.
 - Firmware: a variant's EC and BIOS sections are each checked against
   their own combined schema ($defs/ec, $defs/bios of every level that has
@@ -558,6 +559,10 @@ def _mode_problems(v: dict, where: str) -> list[str]:
                 problems.append(f"{where}/modes/{name}: 0x{value:02X} already "
                                 f"reads as {owner[value]}")
             owner.setdefault(value, name)
+    for name, m in modes.items():
+        if "cpu_power" in m:
+            problems += _mode_cpu_problems(m["cpu_power"], v.get("cpu_power"),
+                                           f"{where}/modes/{name}/cpu_power")
     cycle = v.get("mode_cycle")
     if cycle is not None:
         if not modes:
@@ -566,6 +571,25 @@ def _mode_problems(v: dict, where: str) -> list[str]:
             if modes and m not in modes:
                 problems.append(f"{where}/mode_cycle: {m!r} is not one of modes")
     return problems
+
+
+def _mode_cpu_problems(watts: Mapping, cp: Mapping | None, where: str) -> list[str]:
+    """A mode's built-in CPU limits: the variant's limits, every one, each in
+    its range, none below one listed before it."""
+    if cp is None:
+        return [f"{where}: the variant has no cpu_power"]
+    limits = cp["limits"]
+    if set(watts) != set(limits):
+        return [f"{where}: names {sorted(watts)}, but cpu_power has {sorted(limits)}"]
+    out, floor = [], None
+    for lid, lim in limits.items():
+        w = watts[lid]
+        if not lim["min_w"] <= w <= lim["max_w"]:
+            out.append(f"{where}/{lid}: {w} W is outside {lim['min_w']}-{lim['max_w']} W")
+        if floor is not None and w < floor[1]:
+            out.append(f"{where}/{lid}: {w} W is below {floor[0]}'s {floor[1]} W")
+        floor = (lid, w)
+    return out
 
 
 def field_problems(registers: Mapping, ref: Mapping, where: str) -> list[str]:

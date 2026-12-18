@@ -7,8 +7,9 @@ with the CPU and GPU power, the CPU's frequency range, and tools for
 each of the CPU and GPU (hydroc.performance.tools), on top of it:
 
   * the built-in presets are the modes themselves, with all of those left
-    to the system: exactly what the machine does on its own, and nothing
-    written but the mode;
+    to the system but the CPU's power, where config/ gives the mode limits
+    of its own (core.yaml's mode cpu_power): then those are written with
+    the mode, every time it's put in force. Neither can be changed;
   * the user's own start from one of those modes and set any of the CPU
     limits, the GPU's offset and the CPU's frequency range. Each can stay
     the system's.
@@ -22,7 +23,7 @@ the button walks the categories in the machine's order.
 Each preset has settings for each cooling the machine can be in: air, its
 own, and a dock's while one is connected (hydroc.lpp.events). They're the
 same preset, in the same category, active or not as one; which settings
-are in force follows the cooling. A built-in's are the system's in every
+are in force follows the cooling. A built-in's are the same in every
 cooling. The user's are stored under "cooling", by cooling id; one with
 none for a cooling uses its air settings.
 A cooling's settings are the SETTINGS keys, each left out while it's the
@@ -235,10 +236,21 @@ def _checked(m, raw: Mapping) -> dict:
 
 def builtin(m, cooling: str = AIR.id) -> list[Preset]:
     """One per mode of the machine's own, in its order. The same in every
-    cooling: the mode, and the rest the system's."""
+    cooling: the mode, the CPU limits config/ gives it, and the rest the
+    system's."""
     return [Preset(d["id"], d["label"], d["desc"], d["id"], builtin=True,
+                   cpu_power_w=_builtin_cpu(m, d["cpu_power_w"]),
                    icon=d["icon"], cooling=cooling)
             for d in modes.describe(m)]
+
+
+def _builtin_cpu(m, raw) -> dict[str, int] | None:
+    """A mode's own CPU limits, if the machine takes them (the loader has
+    checked them against config/; a machine without cpu_power leaves them)."""
+    try:
+        return check_cpu(m, raw)
+    except PresetError:
+        return None
 
 
 def _blocks(raw: dict) -> dict:
