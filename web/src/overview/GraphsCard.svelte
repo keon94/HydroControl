@@ -19,7 +19,7 @@
 </script>
 
 <div class="card">
-  <div class="row"><div class="kick">Graphs</div><span class="lbl">{describeSpan(daemon.pollMs)}</span></div>
+  <div class="row"><div class="kick">Graphs</div><span class="lbl">{describeSpan(daemon.sampleMs)}</span></div>
   <div class="seg wrap">
     {#each GRAPHS as g (g.id)}
       <button aria-pressed={prefs.graphs.includes(g.id)} onclick={() => { prefs.toggleGraph(g.id); }}>{g.name}</button>

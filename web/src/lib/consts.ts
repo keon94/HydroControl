@@ -61,7 +61,9 @@ export const GRAPHS_DEFAULT: readonly string[] = ["pkg", "cpu_load", "cpu_temp",
 export const HISTORY_LENGTH = 60;
 
 /** Until the daemon says how often it reads (its monitoring intervals). */
-export const POLL_MS_DEFAULT = 1000;
+export const SAMPLE_MS_DEFAULT = 1000;
+/** How long to wait before opening the daemon's stream again once it broke. */
+export const STREAM_RETRY_MS = 2000;
 
 /** The heat thresholds, in °C: amber above the first, red above the second. */
 export const TEMP_WARN_C = 78;

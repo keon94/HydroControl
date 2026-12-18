@@ -197,6 +197,27 @@ export type Change = {
 };
 
 /**
+ * ChangedEvent
+ *
+ * What may have changed and why: a client sends those parts' GETs
+ * again. On connecting, every part: the client has nothing yet.
+ */
+export type ChangedEvent = {
+    /**
+     * Kind
+     */
+    kind?: 'changed';
+    /**
+     * Topics
+     */
+    topics: Array<'system' | 'performance' | 'fans' | 'dock' | 'lighting' | 'battery' | 'desk'>;
+    /**
+     * Cause
+     */
+    cause: string;
+};
+
+/**
  * ChargeEstimate
  *
  * How many of the EC's steps the battery's rate is averaged over.
@@ -3355,6 +3376,20 @@ export type StatsCatalog = {
 };
 
 /**
+ * StatsEvent
+ *
+ * The figures the stream was opened for, once a sample: what
+ * /api/stats answers.
+ */
+export type StatsEvent = {
+    /**
+     * Kind
+     */
+    kind?: 'stats';
+    stats: Stats;
+};
+
+/**
  * Status
  *
  * What is there: the driver, the readers, the machine.
@@ -3578,6 +3613,19 @@ export type Telemetry = {
      * Held
      */
     held?: boolean | null;
+};
+
+/**
+ * TelemetryEvent
+ *
+ * The readings, once a sample: what /api/telemetry answers.
+ */
+export type TelemetryEvent = {
+    /**
+     * Kind
+     */
+    kind?: 'telemetry';
+    telemetry: Telemetry;
 };
 
 /**
@@ -4118,6 +4166,54 @@ export type SystemRepairResponses = {
 };
 
 export type SystemRepairResponse = SystemRepairResponses[keyof SystemRepairResponses];
+
+export type EventsStreamData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Telemetry
+         */
+        telemetry?: boolean;
+        /**
+         * Gpu
+         */
+        gpu?: boolean;
+        /**
+         * Stats
+         */
+        stats?: string | null;
+    };
+    url: '/api/events';
+};
+
+export type EventsStreamErrors = {
+    /**
+     * Refused, or not done: why
+     */
+    '4XX': Failure;
+    /**
+     * The daemon failed: why
+     */
+    '5XX': Failure;
+};
+
+export type EventsStreamError = EventsStreamErrors[keyof EventsStreamErrors];
+
+export type EventsStreamResponses = {
+    /**
+     * Successful Response
+     */
+    200: ({
+        kind: 'telemetry';
+    } & TelemetryEvent) | ({
+        kind: 'stats';
+    } & StatsEvent) | ({
+        kind: 'changed';
+    } & ChangedEvent);
+};
+
+export type EventsStreamResponse = EventsStreamResponses[keyof EventsStreamResponses];
 
 export type LogstreamStreamData = {
     body?: never;

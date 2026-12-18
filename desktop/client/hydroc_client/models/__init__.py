@@ -9,6 +9,8 @@ from .button import Button
 from .change import Change
 from .change_now_type_5 import ChangeNowType5
 from .change_was_type_5 import ChangeWasType5
+from .changed_event import ChangedEvent
+from .changed_event_topics_item import ChangedEventTopicsItem
 from .charge_estimate import ChargeEstimate
 from .charge_estimate_choice import ChargeEstimateChoice
 from .charge_estimate_set import ChargeEstimateSet
@@ -164,12 +166,14 @@ from .state_reply_drift import StateReplyDrift
 from .state_toggles_type_0 import StateTogglesType0
 from .stats import Stats
 from .stats_catalog import StatsCatalog
+from .stats_event import StatsEvent
 from .status import Status
 from .stored_profile import StoredProfile
 from .system_services_response_system_services import (
     SystemServicesResponseSystemServices,
 )
 from .telemetry import Telemetry
+from .telemetry_event import TelemetryEvent
 from .telemetry_sensors_type_0 import TelemetrySensorsType0
 from .tool_run import ToolRun
 from .tool_runs import ToolRuns
@@ -189,6 +193,8 @@ __all__ = (
     "Change",
     "ChangeNowType5",
     "ChangeWasType5",
+    "ChangedEvent",
+    "ChangedEventTopicsItem",
     "ChargeEstimate",
     "ChargeEstimateChoice",
     "ChargeEstimateSet",
@@ -342,10 +348,12 @@ __all__ = (
     "StateTogglesType0",
     "Stats",
     "StatsCatalog",
+    "StatsEvent",
     "Status",
     "StoredProfile",
     "SystemServicesResponseSystemServices",
     "Telemetry",
+    "TelemetryEvent",
     "TelemetrySensorsType0",
     "ToolRun",
     "ToolRuns",

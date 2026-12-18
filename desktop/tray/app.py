@@ -2,13 +2,13 @@
 """
 desktop.tray.app — the tray icon's process: one per session, on the session bus.
 
-It asks the daemon for the figures it shows at the daemon's own monitoring
-interval (/api/stats says how soon to ask again), as the tooltip is read
-whenever the pointer rests on the icon and has to be current by then, and
-the menu's Show stats shows them as they change, open or not. The
-presets are asked for again only when the count of presets put in force
-moves, and when the menu is about to open. Requests run off the main loop,
-so a daemon slow to answer never holds the panel up.
+It follows the daemon's event stream (desktop.stream): the figures it
+shows come with it, at the daemon's own monitoring interval, as the tooltip
+is read whenever the pointer rests on the icon and has to be current by
+then, and the menu's Show stats shows them as they change, open or not. The
+presets are asked for again when the stream says the performance changed,
+and when the menu is about to open. Requests run off the main loop, so a
+daemon slow to answer never holds the panel up.
 """
 
 from __future__ import annotations
@@ -25,19 +25,19 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
-from desktop.consts_shell import APP_ID, DESKTOP_ID, LAUNCHER  # noqa: E402
+from desktop.consts_shell import APP_ID, DESKTOP_ID, LAUNCHER, URL  # noqa: E402
 from desktop.tray import prefs, view  # noqa: E402
 from desktop.tray.client import DaemonClient  # noqa: E402
 from desktop.tray.dbusmenu import DBusMenu  # noqa: E402
 from desktop.tray.sni import MENU_PATH, StatusNotifierItem  # noqa: E402
+from desktop.stream.feed import EventFeed  # noqa: E402
 
 log = logging.getLogger("hydroc.tray")
 
 BUS_NAME = APP_ID + ".Tray"                 # one tray per session
-ICON, ICON_DIR = "hydrocontrol", str(Path(__file__).resolve().parent.parent / "app" / "icons")
-RETRY_MS = 5000                             # the daemon down: how soon to look again
-IDLE_MS = 5000                              # no figures shown: the title alone, now and then
-NO_ITEMS = "-"                              # names no figure: an empty list would ask for all
+ICON, ICON_DIR = "hydrocontrol", str(Path(__file__).resolve().parent.parent / "icons")
+EVENTS = URL + "api/events"
+LISTING_TOPICS = {"performance"}            # what moves the presets, the cooling, the power
 DBUS_NAME_EXISTS = 3                        # RequestName: another holds it
 
 
@@ -52,14 +52,14 @@ class Tray:
         self._catalog: list[dict] = []
         self._listing: dict | None = None
         self._rows: list[dict] | None = None
-        self._seq: int | None = None
         self._act = view.Actions(open_app=self.open_app, set_preset=self.set_preset,
                                  toggle_stat=self.toggle_stat, quit=loop.quit)
         self._menu = DBusMenu(bus, MENU_PATH, about_to_show=self._about_to_show)
         self._item = StatusNotifierItem(bus, app_id=APP_ID, title=view.APP, icon=ICON,
                                         icon_dir=ICON_DIR, on_activate=self.open_app)
+        self._feed = EventFeed(EVENTS, on_event=self._told, on_down=self._down)
         self._repaint()
-        self._refresh()
+        self._follow()
 
     # -- what a click does -------------------------------------------------
 
@@ -85,45 +85,49 @@ class Tray:
                 self._tell("Preset still being put in force?", reply["error"])
             elif not reply.get("ok", True):
                 self._tell("Preset not put in force", reply.get("error") or "refused")
-            self._refresh()
         self._run(lambda: self._client.post("/api/preset", {"preset": pid, "via": "tray"}), done)
 
     def toggle_stat(self, sid: str) -> None:
         self._prefs = prefs.toggled(self._prefs, self._catalog, sid)
         prefs.save(self._prefs)
         self._repaint()
-        self._refresh()
+        self._follow()
 
     # -- keeping up --------------------------------------------------------
 
-    def _refresh(self) -> bool:
-        """Ask for the figures (and the catalogue, until it has come); then
-        again, as soon as the daemon says. With none chosen, the empty list
-        still says whether the daemon is up and if a preset was put in force."""
-        catalog = self._catalog
+    def _follow(self) -> None:
+        """The stream, for the figures chosen; none chosen, the changes alone,
+        which still say whether the daemon is up."""
+        items = prefs.shown(self._prefs, self._catalog)
+        query = {"telemetry": "false"}
+        if items:
+            query["stats"] = ",".join(items)
+        self._feed.open(query)
 
-        def ask() -> tuple:
-            got = catalog or (self._client.get("/api/stats/catalog") or {}).get("stats", [])
-            items = ",".join(prefs.shown(self._prefs, got)) or NO_ITEMS
-            return got, self._client.get("/api/stats?items=" + items)
-        self._run(ask, self._took)
-        return False
-
-    def _took(self, got: tuple) -> None:
-        self._catalog, stats = got
-        if not stats or "rows" not in stats:
-            self._item.set_active(False)
-            self._listing, self._rows, self._seq = None, None, None
+    def _told(self, event: dict) -> None:
+        """One event of the stream: figures to show, or what changed."""
+        if event.get("kind") == "stats":
+            chosen = prefs.shown(self._prefs, self._catalog)
+            self._rows = event["stats"]["rows"] if chosen else None
             self._repaint()
-            GLib.timeout_add(RETRY_MS, self._refresh)
-            return
-        self._item.set_active(True)
-        self._rows = stats["rows"] if prefs.shown(self._prefs, self._catalog) else None
-        if self._listing is None or stats["preset_seq"] != self._seq:
-            self._run(lambda: self._client.get("/api/presets"), self._listed)
-        self._seq = stats["preset_seq"]
+        elif event.get("kind") == "changed":
+            self._item.set_active(True)
+            if not self._catalog:
+                self._run(lambda: self._client.get("/api/stats/catalog"), self._catalogued)
+            if LISTING_TOPICS.intersection(event["topics"]):
+                self._run(lambda: self._client.get("/api/presets"), self._listed)
+
+    def _down(self) -> None:
+        self._item.set_active(False)
+        self._listing, self._rows = None, None
         self._repaint()
-        GLib.timeout_add(stats["poll_ms"] if self._rows else IDLE_MS, self._refresh)
+
+    def _catalogued(self, reply: dict | None) -> None:
+        """The figures there are: the stream again, for those chosen."""
+        if reply and reply.get("stats"):
+            self._catalog = reply["stats"]
+            self._repaint()
+            self._follow()
 
     def _listed(self, listing: dict | None) -> None:
         if listing is not None:

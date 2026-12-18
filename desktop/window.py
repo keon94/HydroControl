@@ -24,7 +24,6 @@ from __future__ import annotations
 import glob
 import os
 import shutil
-import socket
 import subprocess
 import sys
 
@@ -32,7 +31,7 @@ from vendors.compat import override
 
 from hydroc.security import trust
 from install.deploy import INSTALL_ROOT
-from desktop.consts_shell import APP_ID, HOST, PORT, URL
+from desktop.consts_shell import APP_ID, URL
 
 # -- WebKit on an NVIDIA-only machine ------------------------------------
 #
@@ -116,6 +115,8 @@ gi.require_version("WebKit", "6.0")
 
 from gi.repository import Gio, GLib, Gtk, WebKit      # noqa: E402
 
+from desktop.stream.feed import EventFeed                # noqa: E402
+
 def palette_path() -> str:
     """Where matugen writes the generated token sheet.
 
@@ -131,17 +132,9 @@ def palette_path() -> str:
 
 
 SERVICE = "hydroc-server.service"
-POLL_MS = 1000
-CONNECT_TIMEOUT_S = 0.35
-
-
-def daemon_up() -> bool:
-    """Is anything listening on the loopback port?"""
-    try:
-        with socket.create_connection((HOST, PORT), CONNECT_TIMEOUT_S):
-            return True
-    except OSError:
-        return False
+EVENTS = URL + "api/events"
+RETRY_MS = 1000                             # the daemon down: how soon to look again
+START_WAIT_S = 20                           # asked to start: how long before saying it didn't
 
 
 def service_installed() -> bool:
@@ -411,10 +404,16 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self._status_page(), "status")
 
         self._loaded = False
-        self._waited: int | None = None
+        self._described = False
+        self._waiting = 0
         self._action: str | None = "start"
-        self._poll = GLib.timeout_add(POLL_MS, self._tick)
-        self._tick()
+        # The daemon's stream says it is up (its first event) and when it
+        # stops (the stream breaks); while it is down, the stream is tried
+        # again every RETRY_MS. Only the changes are asked for: the page
+        # reads its own figures.
+        self._feed = EventFeed(EVENTS, on_event=self._on_event, on_down=self._on_down,
+                               retry_ms=RETRY_MS)
+        self._feed.open({"telemetry": "false"})
 
     def _on_page_message(self, _content: WebKit.UserContentManager, value) -> None:
         """window.webkit.messageHandlers.hydroc.postMessage("close")."""
@@ -555,19 +554,21 @@ class Window(Gtk.ApplicationWindow):
             self.primary.set_sensitive(True)
             return
         self.primary.set_label("Waiting for it to start\u2026")
-        self._waited = 0
+        self._waiting = GLib.timeout_add_seconds(START_WAIT_S, self._gave_up)
 
-    # -- polling -----------------------------------------------------------
+    # -- following the daemon -----------------------------------------------
 
-    def _tick(self) -> bool:
-        if daemon_up():
-            if not self._loaded:
-                self._loaded = True
-                self._waited = None
-                self.view.load_uri(app_url())
-                self.stack.set_visible_child_name("app")
-            return GLib.SOURCE_CONTINUE
+    def _on_event(self, _event: dict) -> None:
+        """The daemon is up: its page, if it isn't shown already."""
+        if self._loaded:
+            return
+        self._loaded, self._described = True, False
+        self._stop_waiting()
+        self.view.load_uri(app_url())
+        self.stack.set_visible_child_name("app")
 
+    def _on_down(self) -> None:
+        """The daemon can't be reached (told again at each try while down)."""
         if self._loaded:
             # It went away under us. Never leave a stale page up implying the
             # readings on screen are still live.
@@ -577,27 +578,30 @@ class Window(Gtk.ApplicationWindow):
             self.status_title.set_markup("<span size='x-large' weight='bold'>"
                                          "HydroControl stopped</span>")
             self.primary.set_sensitive(True)
-            return GLib.SOURCE_CONTINUE
-
-        if self._waited is None:
+            self._described = True
+        elif not self._described:
             # First time on this page: work out what to say.
             self.stack.set_visible_child_name("status")
             self._describe()
-            self._waited = -1
-        elif self._waited >= 0:
-            # We asked it to start. Do not spin forever pretending.
-            self._waited += 1
-            if self._waited > 20:
-                reason = daemon_failure_reason()
-                self.status_detail.set_text(
-                    "It was started but never came up.\n\n"
-                    + (reason or "There is nothing in the logs to explain why. "
-                                 "Try starting it from a terminal to see the error:\n"
-                                 "sudo systemctl start hydroc-server"))
-                self.primary.set_label("Try again")
-                self.primary.set_sensitive(True)
-                self._waited = -1
-        return GLib.SOURCE_CONTINUE
+            self._described = True
+
+    def _gave_up(self) -> bool:
+        """Asked to start, it never came up. Do not spin forever pretending."""
+        self._waiting = 0
+        reason = daemon_failure_reason()
+        self.status_detail.set_text(
+            "It was started but never came up.\n\n"
+            + (reason or "There is nothing in the logs to explain why. "
+                         "Try starting it from a terminal to see the error:\n"
+                         "sudo systemctl start hydroc-server"))
+        self.primary.set_label("Try again")
+        self.primary.set_sensitive(True)
+        return GLib.SOURCE_REMOVE
+
+    def _stop_waiting(self) -> None:
+        if self._waiting:
+            GLib.source_remove(self._waiting)
+            self._waiting = 0
 
 
 def start_tray() -> None:

@@ -27,6 +27,7 @@ from hydroc.server.app import create_app
 from hydroc.server.consts_server import HOST, PORT
 from hydroc.server.daemon import Daemon
 from hydroc.support import logs
+from vendors.compat import override
 
 log = logging.getLogger("hydroc.server")
 
@@ -127,6 +128,20 @@ def _terminate(signum, _frame) -> None:
     raise SystemExit(f"signal {signal.Signals(signum).name}")
 
 
+class DaemonServer(uvicorn.Server):
+    """uvicorn, ending the daemon's event streams when it stops: it waits
+    for every reply to finish first, and a stream's never would."""
+
+    def __init__(self, config: uvicorn.Config, daemon: Daemon) -> None:
+        super().__init__(config)
+        self._daemon = daemon
+
+    @override
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        self._daemon.broadcast.close()
+        await super().shutdown(sockets)
+
+
 def serve(daemon: Daemon, sock: socket.socket) -> None:
     """The daemon's services and its HTTP server, until it's told to stop.
 
@@ -141,7 +156,7 @@ def serve(daemon: Daemon, sock: socket.socket) -> None:
                             timeout_graceful_shutdown=GRACE_S)
     log.info("listening on http://%s:%d (loopback only)", *sock.getsockname()[:2])
     try:
-        uvicorn.Server(config).run(sockets=[sock])
+        DaemonServer(config, daemon).run(sockets=[sock])
     except KeyboardInterrupt:
         log.info("stopped (Ctrl-C)")
     except SystemExit as e:

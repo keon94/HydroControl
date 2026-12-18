@@ -25,12 +25,14 @@ validates exactly as it does for the app.
 
 - Changes carry the token from `/run/hydroc/token`, which the daemon hands to
   the user at the keyboard. Without it the flyout is read-only.
-- The bar polls every 5 s (configurable); the flyout reads once a second only
-  while open. The daemon shares one EC read between every client.
+- It asks on no timer: `curl` keeps the daemon's event stream
+  (`/api/events`) open, which brings the readings at the interval picked in
+  the app's Settings (one EC read shared by every client) and says what
+  changed, which is then asked for again. It needs `curl`.
 
 ## Install
 
-Needs hydroc-server v0.9.10 or later running.
+Needs a hydroc-server with `/api/events` running, and `curl`.
 
 `sudo make install` links this directory into
 `~/.config/DankMaterialShell/plugins/hydroControl` for the user who ran it, when

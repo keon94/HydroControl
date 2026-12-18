@@ -86,8 +86,8 @@ export function plotSpokes(frame: Frame, readings: readonly number[]): Spoke[] {
 }
 
 /** What the graphs span, from how often the daemon samples. */
-export function describeSpan(pollMs: number): string {
-  const seconds = Math.round((HISTORY_LENGTH * pollMs) / 1000);
+export function describeSpan(sampleMs: number): string {
+  const seconds = Math.round((HISTORY_LENGTH * sampleMs) / 1000);
   if (seconds === 60) return "the last minute";
   if (seconds < 120) return `the last ${String(seconds)} s`;
   return `the last ${String(Math.round(seconds / 60))} min`;

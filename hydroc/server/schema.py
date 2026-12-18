@@ -53,10 +53,24 @@ def _add_token(schema: dict) -> None:
 def _type_streams(schema: dict) -> None:
     """An event stream's schema is its events' model: FastAPI adds "type":
     "string" beside the model's $ref, as for any reply that isn't JSON,
-    and the two can't both hold."""
+    and the two can't both hold; or, for its own streams, puts it in
+    itemSchema."""
     for ops in schema["paths"].values():
         for op in ops.values():
             for reply in op.get("responses", {}).values():
-                stream = reply.get("content", {}).get(STREAM, {}).get("schema", {})
+                content = reply.get("content", {}).get(STREAM, {})
+                _item_as_schema(content)
+                stream = content.get("schema", {})
                 if "$ref" in stream:
                     stream.pop("type", None)
+
+
+def _item_as_schema(content: dict) -> None:
+    """FastAPI's own event streams describe each event as OpenAPI 3.2's
+    itemSchema, its data's model inside; the generators read `schema`, so
+    the data's model goes there (as the log stream's always has)."""
+    item = content.pop("itemSchema", None)
+    data = (item or {}).get("properties", {}).get("data", {}).get("contentSchema")
+    if data is not None:
+        data.pop("title", None)
+        content["schema"] = data

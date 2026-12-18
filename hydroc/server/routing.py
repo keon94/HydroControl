@@ -21,6 +21,7 @@ from fastapi.routing import APIRoute
 
 from hydroc.server import guard
 from hydroc.server.models.base import Failure
+from hydroc.server.models.events import TOPICS
 
 log = logging.getLogger("hydroc.server")
 
@@ -56,6 +57,16 @@ def _log_post(request: Request, response: Response) -> None:
         log.warning("POST %s -> %d: %s", route, code, err or "failed (no error given)")
 
 
+def _tell_changed(request: Request, response: Response, tags: list) -> None:
+    """A POST that went through may have changed its part of the machine,
+    and what the hardware holds: every open stream is told to look again."""
+    if request.method != "POST" or response.status_code >= 400:
+        return
+    topics = [t for t in (*tags, "system") if t in TOPICS]
+    request.app.state.daemon.broadcast.publish(list(dict.fromkeys(topics)),
+                                               f"POST {request.url.path}")
+
+
 class DaemonRoute(APIRoute):
     """A route behind the guard, with its failures caught and its POSTs
     logged."""
@@ -77,6 +88,7 @@ class DaemonRoute(APIRoute):
             except (Exception, SystemExit) as e:            # noqa: BLE001
                 response = _failed(request, e)
             _log_post(request, response)
+            _tell_changed(request, response, self.tags)
             return response
 
         return guarded

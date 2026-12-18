@@ -38,6 +38,7 @@ from hydroc.performance import cooling as preset_cooling
 from hydroc.performance import presets as preset_list
 from hydroc.performance.button import ProfileButton
 from hydroc.performance.service import PresetService
+from hydroc.server.broadcast import Broadcaster
 from hydroc.server.consts_server import NEXT_DIR, PAGE_DIR
 from hydroc.security import apitoken
 from hydroc.support import monitoring
@@ -156,6 +157,8 @@ class Daemon:
             load=self.load, update=self.update,
             samplers={monitoring.EC: [self.ec_telemetry],
                       monitoring.KERNEL: [self.kernel_telemetry, self.gpu_telemetry]})
+        # What every client is told unasked (/api/events).
+        self.broadcast = Broadcaster(self)
         self.services = Services()
 
     def load(self) -> tuple[dict, str | None]:

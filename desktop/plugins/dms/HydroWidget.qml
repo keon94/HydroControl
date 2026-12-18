@@ -10,17 +10,19 @@ import qs.DCommon.Widgets as DC
 // 127.0.0.1:8781. Nothing here touches hardware; every change is a request the
 // daemon validates exactly as it does for the full app.
 //
-// The daemon shares one EC read between all clients (DESIGN.md 4.2: sustained
-// EC traffic has stopped the fans), so the bar polls slowly and the flyout at
-// 1 Hz only while open. Changes carry the token from /run/hydroc/token, which
-// the daemon hands to the user at the keyboard; without it this is read-only.
+// It asks on no timer: it follows the daemon's event stream (/api/events),
+// read by curl a line at a time. The daemon sends the readings at the
+// interval picked in the app's Settings, one EC read shared by every client
+// (DESIGN.md 4.2: sustained EC traffic has stopped the fans), and says which
+// parts changed, which are then asked for again. Changes carry the token from
+// /run/hydroc/token, which the daemon hands to the user at the keyboard;
+// without it this is read-only.
 PluginComponent {
     id: root
     layerNamespacePlugin: "hydrocontrol"
 
     readonly property string baseUrl: "http://127.0.0.1:8781"
     readonly property string pillMetric: pluginData.pillMetric || "cpu"
-    readonly property int pillInterval: parseInt(pluginData.pillInterval || "5000")
 
     // ── what the daemon last told us ──────────────────────────────────────
     property bool online: false
@@ -73,7 +75,6 @@ PluginComponent {
 
     function get(path, done) {
         request("GET", path, undefined, (status, data) => {
-            root.online = status === 200;
             if (status === 200 && data)
                 done(data);
         });
@@ -122,15 +123,33 @@ PluginComponent {
         post("/api/apply", { settings: settings, persist: true });
     }
 
-    function refreshTelemetry() {
-        get("/api/telemetry", d => {
-            root.tel = Object.assign({}, d, d.sensors || {});   // the sensors beside the rest
-            if (typeof d.package_w === "number") {
-                const h = root.pkgHist.slice(-59);
-                h.push(d.package_w);
-                root.pkgHist = h;
-            }
-        });
+    function took(d) {
+        root.tel = Object.assign({}, d, d.sensors || {});   // the sensors beside the rest
+        if (typeof d.package_w === "number") {
+            const h = root.pkgHist.slice(-59);
+            h.push(d.package_w);
+            root.pkgHist = h;
+        }
+    }
+
+    // One event of the stream (its lines up to the blank one): the readings,
+    // or what changed -- which on connecting is everything.
+    function told(block) {
+        const data = block.split("\n").filter(l => l.startsWith("data:"))
+                          .map(l => l.slice(5).replace(/^ /, "")).join("\n");
+        if (!data)
+            return;                                         // a keep-alive ping
+        let event = null;
+        try {
+            event = JSON.parse(data);
+        } catch (e) {
+            return;
+        }
+        root.online = true;
+        if (event.kind === "telemetry")
+            took(event.telemetry);
+        else if (event.kind === "changed")
+            refreshAll();
     }
 
     function refreshAll() {
@@ -192,30 +211,35 @@ PluginComponent {
         return pillMetric === "power" ? w : pillMetric === "both" ? t + " · " + w : t;
     }
 
-    // ── polling ───────────────────────────────────────────────────────────
-    Timer {
-        interval: root.interactionActive ? 1000 : root.pillInterval
-        repeat: true
+    // ── the daemon's stream ───────────────────────────────────────────────
+    // curl keeps it open; an event ends at a blank line. When curl ends (the
+    // daemon stopped, or isn't up yet) the stream is tried again shortly.
+    Process {
+        id: events
+        command: ["curl", "-sfN", "-H", "Accept: text/event-stream", root.baseUrl + "/api/events"]
         running: true
-        triggeredOnStart: true
-        onTriggered: root.refreshTelemetry()
-    }
-
-    Timer {
-        interval: 15000
-        repeat: true
-        running: root.interactionActive
-        onTriggered: root.refreshAll()
-    }
-
-    onInteractionActiveChanged: {
-        if (interactionActive) {
-            say("", false);
-            refreshAll();
+        stdout: SplitParser {
+            splitMarker: "\n\n"
+            onRead: block => root.told(block)
+        }
+        onRunningChanged: {
+            if (!running) {
+                root.online = false;
+                retry.restart();
+            }
         }
     }
 
-    Component.onCompleted: refreshAll()
+    Timer {
+        id: retry
+        interval: 3000
+        onTriggered: events.running = true
+    }
+
+    onInteractionActiveChanged: {
+        if (interactionActive)
+            say("", false);
+    }
 
     // ── bar ───────────────────────────────────────────────────────────────
     horizontalBarPill: Component {

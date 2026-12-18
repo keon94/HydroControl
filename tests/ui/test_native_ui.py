@@ -203,7 +203,8 @@ class UIExposesNativeModesTest(unittest.TestCase):
         menu = self.src[self.src.index("function onPowerCard"):]
         self.assertIn("no=modeRefusal(b.id,src)", menu[:2500])
         self.assertIn('disabled title="${esc(no)}"', menu[:2500])
-        self.assertIn("t.power_source!==S.powerSeen", self.src)   # re-drawn on unplug
+        changed = self.src[self.src.index("function changed(topics)"):][:200]
+        self.assertIn("'battery'", changed)                        # re-drawn on unplug
 
     def test_the_presets_on_power_are_on_the_system_page(self):
         sys_ = self.src[self.src.index("function vSys(){"):]
@@ -521,8 +522,10 @@ class UIExposesNativeModesTest(unittest.TestCase):
         self.assertIn('id="tbRunning"', self.src)
 
     def test_a_press_elsewhere_reaches_an_open_window(self):
-        i = self.src.index("async function poll")
-        self.assertIn("t.preset_seq", self.src[i:i + 600])
+        """The daemon says the performance changed; the state is read again."""
+        i = self.src.index("function changed(topics)")
+        self.assertIn("['system','performance','dock','battery'].some(", self.src[i:i + 200])
+        self.assertIn("refreshState()", self.src[i:i + 200])
 
 
 if __name__ == "__main__":

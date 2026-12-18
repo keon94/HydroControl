@@ -16,7 +16,7 @@ from hydroc.lpp.events import AIR
 from hydroc.security import apitoken
 from hydroc.server.app import create_app
 from hydroc.server.daemon import Daemon
-from hydroc.server.main import bind
+from hydroc.server.main import DaemonServer, bind
 
 BASE = "http://127.0.0.1:8781"
 
@@ -89,8 +89,9 @@ def serve(case: unittest.TestCase, daemon: Daemon) -> int:
 def start(daemon: Daemon) -> tuple[int, Callable[[], None]]:
     """The daemon's app on a real socket: the port, and what stops it."""
     sock = bind("127.0.0.1", 0)
-    server = uvicorn.Server(uvicorn.Config(create_app(daemon), log_config=None,
-                                           access_log=False, timeout_graceful_shutdown=1))
+    server = DaemonServer(uvicorn.Config(create_app(daemon), log_config=None,
+                                         access_log=False, timeout_graceful_shutdown=1),
+                          daemon)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
 

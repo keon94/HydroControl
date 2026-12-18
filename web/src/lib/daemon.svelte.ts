@@ -7,31 +7,19 @@
  * a new reading replaces it, and only then. `$state.raw` is watched by
  * replacement only (not deep), which fits replies that are swapped whole.
  *
- * Telemetry is asked for once per sampling interval. The daemon has no push
- * channel for it yet; when it does (it streams its log already), the loop in
- * `#schedule` becomes a subscription.
+ * Nothing here asks on a timer. The daemon's stream (`events`) brings the
+ * readings and says which parts changed; this class fetches those parts
+ * again. A section follows its own parts the same way, through `events`.
  */
 import {
-  dockStatus, performancePresets, systemHealth, systemState, systemTelemetry,
+  dockStatus, performancePresets, systemHealth, systemState,
   type Health, type PresetListing, type StateReply, type Telemetry,
 } from "$client";
 import type { Client } from "$client/client";
 import { connectApi } from "./api";
-import { GRAPHS, HISTORY_LENGTH, POLL_MS_DEFAULT } from "./consts";
+import { GRAPHS, HISTORY_LENGTH, SAMPLE_MS_DEFAULT } from "./consts";
 import { readFigure, type GraphKey, type History, type Session } from "./models";
-
-/** What the polls compare to notice a change made elsewhere. */
-interface Seen {
-  presetSeq?: number | null;
-  cooling?: string | null;
-  ui?: string;
-}
-
-export interface DaemonOptions {
-  readonly session: Session;
-  /** Whether the next reading should include the GPU's figures (they can wake it). */
-  readonly wantGpu: () => boolean;
-}
+import { EventStream } from "./stream.svelte";
 
 export class Daemon {
   tel = $state.raw<Telemetry>({});
@@ -40,80 +28,58 @@ export class Daemon {
   presets = $state.raw<PresetListing | null>(null);
   dockRunning = $state(false);
   history = $state.raw<History>({});
-  offline = $state(false);
   readOnly = $state(false);
 
-  readonly #client: Client;
-  readonly #wantGpu: () => boolean;
-  #seen: Seen = {};
-  #timer: ReturnType<typeof setTimeout> | undefined;
+  /** The daemon's stream: subscribe to what it says. */
+  readonly events: EventStream;
+  /** The generated client, set up for this page: pass it as `{ client }`. */
+  readonly client: Client;
+  #ui: string | undefined;
 
-  constructor(options: DaemonOptions) {
-    this.#wantGpu = options.wantGpu;
-    this.readOnly = !options.session.token;
-    this.#client = connectApi(options.session, { onReadOnly: () => { this.readOnly = true; } });
+  constructor(session: Session) {
+    this.readOnly = !session.token;
+    this.client = connectApi(session, { onReadOnly: () => { this.readOnly = true; } });
+    this.events = new EventStream(this.client);
+    this.events.on("telemetry", ({ telemetry }) => { this.#took(telemetry); });
+    this.events.onChanged(["system"], () => { void this.#loadState(); });
+    this.events.onChanged(["performance"], () => { void this.#loadPresets(); });
+    this.events.onChanged(["dock"], () => { void this.#loadDock(); });
   }
 
-  /** Reads everything once, then follows the telemetry. */
-  start(): void {
-    void this.refresh().then(() => {
-      this.#schedule(0);
-    });
-  }
-
-  stop(): void {
-    clearTimeout(this.#timer);
+  /** Whether the daemon can't be reached. */
+  get offline(): boolean {
+    return this.events.offline;
   }
 
   /** How often the daemon samples: the faster of its two sources. */
-  get pollMs(): number {
+  get sampleMs(): number {
     const m = this.reply?.monitoring;
-    return m ? Math.min(m.ec.ms, m.kernel.ms) : POLL_MS_DEFAULT;
+    return m ? Math.min(m.ec.ms, m.kernel.ms) : SAMPLE_MS_DEFAULT;
   }
 
-  /** Reads the state, health, presets and dock: what changes rarely. */
-  async refresh(): Promise<void> {
-    const client = this.#client;
-    const { data } = await systemState({ client });
-    if (!data) {
-      this.offline = true;
-      return;
+  #took(tel: Telemetry): void {
+    this.tel = tel;
+    this.history = appendHistory({ history: this.history, tel });
+  }
+
+  async #loadState(): Promise<void> {
+    const client = this.client;
+    const [state, health] = await Promise.all([systemState({ client }), systemHealth({ client })]);
+    if (state.data) {
+      this.#followBuild(state.data.ui);
+      this.reply = state.data;
     }
-    this.#followBuild(data.ui);
-    this.reply = data;
-    const [health, presets, dock] = await Promise.all([
-      systemHealth({ client }), performancePresets({ client }), dockStatus({ client })]);
-    this.health = health.data ?? null;
-    this.presets = presets.data ?? null;
-    this.dockRunning = dock.data?.running ?? false;
+    this.health = health.data ?? this.health;
   }
 
-  /** The next telemetry, `delay` ms from now, and the one after it. */
-  #schedule(delay: number): void {
-    this.#timer = setTimeout(() => {
-      void this.#poll().finally(() => {
-        this.#schedule(this.pollMs);
-      });
-    }, delay);
+  async #loadPresets(): Promise<void> {
+    const { data } = await performancePresets({ client: this.client });
+    this.presets = data ?? this.presets;
   }
 
-  async #poll(): Promise<void> {
-    const query = this.#wantGpu() ? { gpu: 1 } : {};
-    const { data } = await systemTelemetry({ client: this.#client, query });
-    this.offline = !data;
-    if (!data) return;
-    this.tel = data;
-    this.history = appendHistory({ history: this.history, tel: data });
-    this.#followChanges(data);
-  }
-
-  /** A preset put in force elsewhere (the button, the tray) or the dock coming or going. */
-  #followChanges(tel: Telemetry): void {
-    const was = this.#seen;
-    this.#seen = { ...was, presetSeq: tel.preset_seq, cooling: tel.cooling };
-    const changed = (was.presetSeq !== undefined && was.presetSeq !== tel.preset_seq)
-      || (was.cooling !== undefined && was.cooling !== tel.cooling);
-    if (changed) void this.refresh();
+  async #loadDock(): Promise<void> {
+    const { data } = await dockStatus({ client: this.client });
+    this.dockRunning = data?.running ?? false;
   }
 
   /**
@@ -121,8 +87,8 @@ export class Daemon {
    * the window was open. Nothing here can be half-edited yet, so it reloads.
    */
   #followBuild(ui: string): void {
-    if (this.#seen.ui === undefined) this.#seen.ui = ui;
-    else if (this.#seen.ui !== ui) location.reload();
+    if (this.#ui === undefined) this.#ui = ui;
+    else if (this.#ui !== ui) location.reload();
   }
 }
 

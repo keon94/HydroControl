@@ -986,41 +986,51 @@ function closeApp(){
   document.getElementById('gate').innerHTML=
     '<p>HydroControl isn\'t running. You can close this tab.</p>';
 }
-async function poll(){
-  const t=await api('/api/telemetry'+(wantGpu()?'?gpu=1':''));
-  if(t){
-    S.tel=t;S.status.offline=false;
-    // The gate shut (the service restarted on unverified firmware) or opened.
-    if(t.held!==undefined&&t.held!==S.held)checkGate();
-    // A preset was put in force elsewhere (the button, another window).
-    if(t.preset_seq!==undefined){
-      if(S.presetSeq!==undefined&&t.preset_seq!==S.presetSeq)refreshState();
-      S.presetSeq=t.preset_seq;}
-    // The fan curves were read or written: only they are fetched again.
-    if(t.fan_seq!==undefined){
-      if(S.fanSeq!==undefined&&t.fan_seq!==S.fanSeq)
-        loadFan().then(()=>{if(S.section==='fans')render();});
-      S.fanSeq=t.fan_seq;}
-    // The dock connected or left: the settings in force follow it.
-    if(t.cooling!==undefined){
-      if(S.coolSeen!==undefined&&t.cooling!==S.coolSeen)refreshState();
-      S.coolSeen=t.cooling;}
-    // Plugged in or out: what can be applied changes with it.
-    if(t.power_source!==S.powerSeen){if(S.powerSeen!==undefined)render();S.powerSeen=t.power_source;}
-    const push=(k,v)=>{if(v===null||v===undefined)return;
-      const a=S.hist[k]||(S.hist[k]=[]);a.push(v);if(a.length>60)a.shift();};
-    push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
-    GRAPHS.forEach(g=>push(g.key,t[g.key]));
-  }else{S.status.offline=true;}
+// The daemon's stream (/api/events): the readings at the interval picked in
+// Settings, the figures the pane shows, and which parts changed, which are
+// then fetched again. Opened again when what it's asked for changes; the
+// browser opens it again by itself when it breaks.
+const EV={src:null,query:null};
+function follow(){
+  const q=new URLSearchParams(),shown=statsShown();
+  if(wantGpu())q.set('gpu','true');
+  if(shown.length)q.set('stats',shown.map(s=>s.id).join(','));
+  const query=q.toString();if(EV.src&&query===EV.query)return;
+  if(EV.src)EV.src.close();EV.query=query;
+  const src=EV.src=new EventSource('/api/events'+(query?'?'+query:''));
+  src.onmessage=e=>{let ev;try{ev=fromWire(JSON.parse(e.data));}catch(_){return;}told(ev);};
+  src.onerror=()=>{if(!S.status.offline){S.status.offline=true;renderTitlebar();renderHealth();}};
+}
+function told(ev){
+  S.status.offline=false;
+  if(ev.kind==='telemetry')took(ev.telemetry);
+  else if(ev.kind==='stats'){
+    S.statRows=Object.fromEntries(ev.stats.rows.map(x=>[x.id,x]));paintStats();}
+  else if(ev.kind==='changed')changed(ev.topics);
+}
+// What changed, the server says: a change that went through (here, the tray,
+// the button), a preset put in force, the fan curves read or written, the dock
+// coming or going, plugged in or out, or the hardware no longer holding what
+// was set. The fan curves are fetched alone; the rest comes with the state.
+function changed(topics){
+  if(['system','performance','dock','battery'].some(t=>topics.includes(t)))refreshState();
+  if(topics.includes('fans'))loadFan().then(()=>{if(S.section==='fans')render();});
+}
+function took(t){
+  S.tel=t;
+  // The gate shut (the service restarted on unverified firmware) or opened.
+  if(t.held!==undefined&&t.held!==S.held)checkGate();
+  const push=(k,v)=>{if(v===null||v===undefined)return;
+    const a=S.hist[k]||(S.hist[k]=[]);a.push(v);if(a.length>60)a.shift();};
+  push('pkg',t.package_w);push('cpu',t.cpu_temp_c);push('gpu',t.gpu_temp_c);
+  GRAPHS.forEach(g=>push(g.key,t[g.key]));
   renderTitlebar();renderHealth();
   paintTelemetry();
   if(S.section==='lpp')paintLpp();
-  pollStats();
+  follow();      // a GPU graph or a figure shown or hidden since
 }
-// Asked for once the faster source's interval; the service reads each
-// source no more often than its own, whoever asks.
+// How often the daemon samples: the faster source's interval.
 function pollMs(){const m=S.monitoring;return m?Math.min(m.ec.ms,m.kernel.ms):1000;}
-async function pollLoop(){await poll();setTimeout(pollLoop,pollMs());}
 // What the graphs span: 60 readings.
 function graphSpan(){const s=Math.round(60*pollMs()/1000);
   return s===60?'the last minute':s<120?`the last ${s} s`:`the last ${Math.round(s/60)} min`;}
@@ -1303,12 +1313,6 @@ async function loadCatalog(){
   const c=await api('/api/stats/catalog');if(!c)return;
   STATS=c.stats;STAT_GROUPS=c.groups;STAT_BY_ID=Object.fromEntries(STATS.map(s=>[s.id,s]));
   renderStats();if(S.section==='settings')render();
-}
-// The shown figures' rows, as the server reads them now.
-async function pollStats(){
-  const shown=statsShown();if(!shown.length)return;
-  const r=await api('/api/stats?items='+shown.map(s=>s.id).join(','));
-  if(r&&r.rows){S.statRows=Object.fromEntries(r.rows.map(x=>[x.id,x]));paintStats();}
 }
 // A section's box, in its colour.
 function statBox(g){const c=STAT_COLOR_BY_ID[ST.colors[g]];
@@ -3997,7 +4001,7 @@ window.addEventListener('resize',()=>paintGraphs());
 // The nav needs no live data, so it does not wait for the first EC read.
 // Escape would dismiss the gate's question without an answer.
 document.getElementById('gate').addEventListener('cancel',e=>e.preventDefault());
-renderNav();loadCatalog();checkGate();refreshState();pollLoop();setInterval(refreshState,10000);
+renderNav();loadCatalog();checkGate();refreshState();follow();
 logBind();if(loadShowLogs())setShowLogs(true);
 </script>
 </body>

@@ -18,7 +18,8 @@ class StatsPane(unittest.TestCase):
 
     def test_the_figures_come_from_the_server(self):
         self.assertIn("api('/api/stats/catalog')", self.src)
-        self.assertIn("api('/api/stats?items='+shown.map(s=>s.id).join(','))", self.src)
+        self.assertIn("q.set('stats',shown.map(s=>s.id).join(','))", self.src)
+        self.assertIn("ev.kind==='stats'", self.src)
         self.assertNotIn("const STATS=[", self.src)
 
     def test_the_label_follows_the_server(self):
@@ -50,10 +51,12 @@ class MonitoringIntervals(unittest.TestCase):
             self.src.index("const MONITOR_SOURCES"):self.src.index("function monitoringCard")])),
             {"ec", "kernel"})
 
-    def test_the_window_asks_at_the_faster_interval(self):
-        self.assertIn("Math.min(m.ec.ms,m.kernel.ms)", self.src)
-        self.assertIn("setTimeout(pollLoop,pollMs())", self.src)
-        self.assertNotIn("setInterval(poll,", self.src)
+    def test_the_window_is_told_at_the_interval_the_daemon_samples(self):
+        """The readings come on the daemon's stream; the page asks on no timer."""
+        self.assertIn("Math.min(m.ec.ms,m.kernel.ms)", self.src)   # what the graphs span
+        self.assertIn("new EventSource('/api/events'", self.src)
+        self.assertNotIn("api('/api/telemetry'", self.src)
+        self.assertNotIn("setInterval(refreshState", self.src)
 
     def test_the_graphs_say_what_they_span(self):
         self.assertIn("${graphSpan()}", self.src)

@@ -5,7 +5,6 @@
   display choices -- and hands them down as props.
 -->
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { GRAPHS, SECTIONS } from "./lib/consts";
   import { Daemon } from "./lib/daemon.svelte";
   import type { SectionId } from "./lib/models";
@@ -25,13 +24,15 @@
 
   let section: SectionId = $state("overview");
   const prefs = new Prefs();
-  // The GPU's figures are asked for only while one of its graphs is in view.
-  const daemon = new Daemon({
-    session,
-    wantGpu: () => section === "overview" && GRAPHS.some((g) => g.gpu && prefs.graphs.includes(g.id)),
+  const daemon = new Daemon(session);
+  // The GPU's figures are asked for only while one of its graphs is in view:
+  // reading them can wake it. The stream is opened again when that changes,
+  // and closed with the page.
+  const gpu = $derived(section === "overview" && GRAPHS.some((g) => g.gpu && prefs.graphs.includes(g.id)));
+  $effect(() => {
+    daemon.events.open({ gpu });
   });
-  daemon.start();
-  onDestroy(() => { daemon.stop(); });
+  $effect(() => () => { daemon.events.close(); });
 
   const current = $derived(SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]);
 </script>

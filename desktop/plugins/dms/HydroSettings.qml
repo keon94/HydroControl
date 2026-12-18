@@ -17,16 +17,4 @@ PluginSettings {
         ]
         defaultValue: "cpu"
     }
-
-    SelectionSetting {
-        settingKey: "pillInterval"
-        label: "Bar refresh"
-        description: "How often the bar reads while the flyout is closed. Open, it reads every second. Every client shares one EC read, so this sets how often the daemon wakes for the bar alone."
-        options: [
-            { label: "2 seconds", value: "2000" },
-            { label: "5 seconds", value: "5000" },
-            { label: "10 seconds", value: "10000" }
-        ]
-        defaultValue: "5000"
-    }
 }

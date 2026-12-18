@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### One event stream for every client
+
+- `GET /api/events` tells every client what it used to ask for on a timer:
+  the readings, at the interval picked in Settings; the figures a client
+  names (`?stats=`); and which parts of the machine changed, so a client
+  fetches only those again. A change made anywhere (the page, the tray, the
+  profile button, the hardware no longer holding what was set) reaches
+  every open window at once.
+- It is FastAPI's own Server-Sent Events, typed in the schema, so the
+  generated TypeScript and Python clients read it as a union of three
+  records.
+- The page (both the new one and the old), the tray, the window and the DMS
+  widget read it; none polls. The tray and the window use libsoup 3, which
+  comes with WebKitGTK 6. The widget needs `curl`, and loses its own
+  refresh setting: the daemon sets the pace for every client.
+- The tray's icon folder pointed at a place the split had moved.
+
 ### The page moves to Svelte and TypeScript
 
 - `web/` is now a Svelte 5 + TypeScript project. `vite build` turns it into

@@ -87,6 +87,42 @@ are; there is no translation layer. `lib/api.ts` makes the page's client: it
 adds the token header to every change, and notices when the daemon refuses
 one for want of it. Every call passes that client (`{ client }`).
 
+### Being told, not asking
+
+The page asks on no timer. It keeps one stream open, `GET /api/events`
+(Server-Sent Events: a response that never ends, one event per blank-line
+separated block), and the daemon says when there is something to say:
+
+```
+data: {"kind":"changed","topics":["system","performance",...],"cause":"connected"}
+
+data: {"kind":"telemetry","telemetry":{"package_w":19.8,...}}
+
+data: {"kind":"changed","topics":["fans","system"],"cause":"POST /api/fan"}
+```
+
+The generated `eventsStream` reads it, typed: each event is a union told
+apart by `kind`, so `if (event.kind === "telemetry")` narrows it to the
+readings. Two pieces in `lib/` sit on it:
+
+- `stream.svelte.ts` (`EventStream`) keeps the stream open, opens it again
+  for a new query (the GPU's graphs shown or hidden) or after the daemon
+  went away, and holds `offline` as a rune.
+- `dispatch.ts` (`Dispatcher`) is the fan-out: `on(kind, handler)` and
+  `onChanged(topics, handler)`, each returning its undo. A section follows
+  its own parts with an `$effect`, whose cleanup is that undo:
+
+  ```ts
+  $effect(() => daemon.events.onChanged(["fans"], () => { void load(); }));
+  ```
+
+  It fetches its data once on connecting (everything has changed then),
+  and again only when the daemon says its part changed.
+
+How often the readings come is not the page's to choose: it is the
+interval picked in Settings (`POST /api/monitoring`), the daemon's own
+sampling, shared by every client.
+
 The token and `lite` arrive in the URL fragment from the desktop window
 (`desktop/window.py`); `lib/session.ts` reads them once and clears the
 address bar.
@@ -102,7 +138,9 @@ lib/               no markup: records, tables, the API, state
   consts.ts        the fixed tables: sections, graphs, readings, thresholds
   session.ts       the token and lite flag from the window
   api.ts           the generated client, set up for this page
-  daemon.svelte.ts the daemon's replies as reactive state; the telemetry loop
+  stream.svelte.ts the daemon's event stream, kept open
+  dispatch.ts      its fan-out: who wants which event
+  daemon.svelte.ts the daemon's replies as reactive state, kept by the stream
   prefs.svelte.ts  display choices kept in this browser
 shell/             the frame's parts: title bar, nav, health, banners
 overview/          the Overview section; its geometry in gauges.ts, charts.ts
@@ -129,5 +167,7 @@ AGENTS.md's practices carry over; where a tool can hold one, it does:
 | constants in consts.py | `lib/consts.ts` | review |
 | verb function names, docs on nontrivial ones | as in Python | review |
 | a class with private methods | a class with `#private` members | review |
+| composition over inheritance | `EventStream` holds a `Dispatcher` | review |
+| no polling | the event stream; no `setInterval` on the daemon | review |
 
 `npm run verify` runs all of it; `make install` runs that first.

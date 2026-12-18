@@ -694,6 +694,104 @@
         ]
       }
     },
+    "/api/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Stream",
+        "description": "Every part on connecting, then the readings once a sample (`gpu`:\nwith the GPU's), the figures `stats` names (comma-separated; empty for\nall, absent for none) and each change, until the client goes or the\ndaemon stops.",
+        "operationId": "events_stream",
+        "parameters": [
+          {
+            "name": "telemetry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Telemetry"
+            }
+          },
+          {
+            "name": "gpu",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Gpu"
+            }
+          },
+          {
+            "name": "stats",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stats"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/TelemetryEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StatsEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangedEvent"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "kind",
+                    "mapping": {
+                      "telemetry": "#/components/schemas/TelemetryEvent",
+                      "stats": "#/components/schemas/StatsEvent",
+                      "changed": "#/components/schemas/ChangedEvent"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused, or not done: why",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The daemon failed: why",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/logs/stream": {
       "get": {
         "tags": [
@@ -3140,6 +3238,44 @@
         ],
         "title": "Change",
         "description": "A setting written, or that would be (a dry run), and how it went."
+      },
+      "ChangedEvent": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "changed",
+            "title": "Kind",
+            "default": "changed"
+          },
+          "topics": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "system",
+                "performance",
+                "fans",
+                "dock",
+                "lighting",
+                "battery",
+                "desk"
+              ]
+            },
+            "type": "array",
+            "title": "Topics"
+          },
+          "cause": {
+            "type": "string",
+            "title": "Cause"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "topics",
+          "cause"
+        ],
+        "title": "ChangedEvent",
+        "description": "What may have changed and why: a client sends those parts' GETs\nagain. On connecting, every part: the client has nothing yet."
       },
       "ChargeEstimate": {
         "properties": {
@@ -9328,6 +9464,26 @@
         ],
         "title": "StatsCatalog"
       },
+      "StatsEvent": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "stats",
+            "title": "Kind",
+            "default": "stats"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/Stats"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stats"
+        ],
+        "title": "StatsEvent",
+        "description": "The figures the stream was opened for, once a sample: what\n/api/stats answers."
+      },
       "Status": {
         "properties": {
           "driver_loaded": {
@@ -9875,6 +10031,26 @@
         "type": "object",
         "title": "Telemetry",
         "description": "The readings: the kernel's, the EC's (its sensors by the machine's\nids, with their unit's suffix: cpu_temp_c, fan1_rpm), the battery's and,\nwhen asked, the GPU's; with what a window follows (the count of presets\nput in force, of fan curve changes, the cooling, the gate). A reading\nnot taken yet is absent; one that failed, None."
+      },
+      "TelemetryEvent": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "telemetry",
+            "title": "Kind",
+            "default": "telemetry"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/Telemetry"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "telemetry"
+        ],
+        "title": "TelemetryEvent",
+        "description": "The readings, once a sample: what /api/telemetry answers."
       },
       "ToolRun": {
         "properties": {

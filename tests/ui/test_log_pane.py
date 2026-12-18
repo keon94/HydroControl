@@ -39,7 +39,7 @@ class LogPaneTest(unittest.TestCase):
         body = self.body("async function logConnect", "function logMatch")
         self.assertIn("/api/logs/stream", body)
         self.assertIn("'X-HydroControl-Token':TOKEN", body)
-        self.assertNotIn("new EventSource", self.src)
+        self.assertNotIn("new EventSource", body)
         self.assertIn("after=", body, "a reconnect resumes where it left off")
 
     def test_the_setting_is_kept(self):

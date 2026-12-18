@@ -546,6 +546,41 @@ since the sequence restarts with it. The route is gated like a POST (Host/Origin
 and the app token): the log names devices, paths and errors. The token goes in its
 header, so the page reads the stream with `fetch()`, not `EventSource`.
 
+**What it tells every client.** `GET /api/events` is the one stream every
+client reads (FastAPI's own Server-Sent Events, `EventSourceResponse`); no
+client asks on a timer. Each event is one of three records, told apart by
+`kind` (`hydroc/server/models/events.py`), so both generated clients type
+the union:
+
+- `telemetry`: the readings, as `/api/telemetry` serves them;
+- `stats`: the figures `?stats=a,b` names (as `/api/stats`), for whoever
+  asked;
+- `changed`: which parts of the machine changed (`system`, `performance`,
+  `fans`, `dock`, `lighting`, `battery`, `desk`: the routers' tags), and
+  why. A client fetches those parts again.
+
+Everything has changed on connecting. After that, a part has changed when:
+- a POST through its router went through (with `system`: the routing class
+  tells, `routing.py`, so no route is left out);
+- a mark in the readings moved (`feed.MARKS`: the count of presets put in
+  force, the fan curves read or written, the cooling, the power source, the
+  gate);
+- what the hardware holds, its drift or the health checks differ from the
+  last look, every 10 s (`system`).
+
+`hydroc/server/broadcast.py` keeps the open streams and the one task that
+samples for them, at the interval picked in Settings, only while one is
+open. The machine is read once for all of them. Each listener has a queue
+of 32 and loses its oldest events if it falls behind. A stop ends the
+streams first (`DaemonServer`), so the server doesn't wait out its grace
+period for them. The readings and figures are composed once
+(`hydroc/server/feed.py`), for their GETs and the stream alike.
+
+The page reads the stream with the generated client and fans it out
+(`web/src/lib/stream.svelte.ts`, `dispatch.ts`). The tray and the window
+read it with libsoup 3 on their GLib loop (`desktop/stream/`). The DMS
+widget reads it through `curl` in a Quickshell `Process`.
+
 **Where it's kept.** `hydroc/storage/` is how the app keeps things, apart
 from what it keeps. A `Store` hands out `Section`s by name; a section is a
 set of keys with JSON values, read whole and changed by `update(change)`:
@@ -682,12 +717,13 @@ name. The engine's own `EC` object writes nothing. See
      cost the hardware no more than one. The intervals are the profile's
      (`monitor_ec_ms`, `monitor_kernel_ms`), set by `POST /api/monitoring`
      within the bounds of `config/app.yaml`; a saved one outside them, after
-     the bounds move, is the default. The app asks at the faster interval.
+     the bounds move, is the default. The event stream (`/api/events`)
+     sends the readings at the faster interval, so the pace is the daemon's.
    - The figures shown, in the window's Statistics pane and the tray's
      tooltip, are defined once (`hydroc/support/stats.py`): each reads keys
      of the telemetry, and of the dock's status, and is served as text by
-     `GET /api/stats?items=…`, with the count of presets put in force and
-     how soon to ask again. The GPU is asked only for the GPU's figures,
+     `GET /api/stats?items=…` and on the event stream (`?stats=…`), with the
+     count of presets put in force. The GPU is asked only for the GPU's figures,
      the dock only for its own. `GET /api/stats/catalog` lists them.
    - The battery's charge and rate between the EC's reports
      (`hydroc/battery/estimate.py`): the EC can report the charge in
@@ -779,6 +815,10 @@ name. The engine's own `EC` object writes nothing. See
    - The one timer left is Power Saver's re-assert while it is engaged.
      What it guards against (a Wi-Fi reconnect resetting power save)
      announces nothing.
+   - The clients are told the same way: by the daemon's event stream
+     (`/api/events`, section 6), not by asking again on a timer. The
+     daemon's own sampling for it, and its look at what the hardware holds
+     every 10 s, run only while a client is listening.
 
 ### Privilege model
 

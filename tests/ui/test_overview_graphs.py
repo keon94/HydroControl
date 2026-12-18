@@ -28,7 +28,7 @@ class OverviewGraphs(unittest.TestCase):
         self.assertIn("@container (min-width:760px){.graphs{grid-template-columns:1fr 1fr}}", self.src)
 
     def test_the_gpu_is_asked_for_only_while_a_graph_of_it_shows(self):
-        self.assertIn("api('/api/telemetry'+(wantGpu()?'?gpu=1':''))", self.src)
+        self.assertIn("if(wantGpu())q.set('gpu','true');", self.src)
         self.assertIn("S.section==='overview'&&S.graphs.some(id=>GRAPH_BY_ID[id].gpu)", self.src)
 
 
