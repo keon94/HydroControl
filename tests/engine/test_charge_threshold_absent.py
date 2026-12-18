@@ -73,6 +73,17 @@ class ThresholdAbsentTest(unittest.TestCase):
         self.assertEqual(self.drift({"charge_profile": "stationary"}), {})
         self.assertEqual(self.apply({"charge_profile": "stationary"}), [])
 
+    def test_the_doctor_passes_withheld_charge_modes(self):
+        # Withheld is as measured, not broken, and the driver is bound.
+        from hydroc.support.health import Diagnosis
+        doc = Diagnosis(None)
+        doc._charge_modes(False)
+        row = doc._out[-1]
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["detail"], "not on this machine")
+        self.assertIn("charges to full", row["remedy"])
+        self.assertNotIn("not being bound", row["remedy"])
+
     def test_present_attribute_still_drifts(self):
         self.threshold(100)
         self.assertEqual(self.drift({"charge_threshold": 80}),

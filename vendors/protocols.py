@@ -449,6 +449,10 @@ class MachineProtocol(_Capabilities):
             return "kernel"
         return None
 
+    def withholds(self, capability: str) -> bool:
+        """config/ withholds `capability` here: the firmware ignores it."""
+        return capability in self._withheld()
+
     def _withheld(self) -> Mapping[str, str]:
         """What config/ says the firmware ignores here, though the driver or
         the kernel offers it: by capability, with why."""

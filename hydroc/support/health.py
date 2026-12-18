@@ -243,9 +243,21 @@ class Diagnosis:
         h = reader("sensors") is not None
         self._add("hwmon sensors", h, "present" if h else "absent",
                   None if h else "Follows from the driver not being bound -- fix that first.")
-        ct = reader("charge_modes") is not None
-        self._add("battery charge modes", ct, "available" if ct else "absent",
-                  None if ct else "Follows from the driver not being bound.")
+        self._charge_modes(reader("charge_modes") is not None)
+
+    def _charge_modes(self, there: bool) -> None:
+        """The charging modes: absent is a failure unless the machine's
+        config withholds them (its firmware ignores them), which is as
+        measured, not broken."""
+        m = machine.get()
+        if not there and m is not None and m.withholds("charge_modes"):
+            self._add("battery charge modes", True, "not on this machine",
+                      m.unavailable("charge_modes"), optional=True)
+            return
+        why = m.unavailable("charge_modes") if m is not None else \
+            "Follows from the driver not being bound."
+        self._add("battery charge modes", there, "available" if there else "absent",
+                  None if there else why)
 
     def _lighting(self) -> None:
         """The RGB transports: the keyboard's and the chin bar's."""
