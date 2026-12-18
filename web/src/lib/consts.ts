@@ -3,7 +3,7 @@
  * The page's fixed tables: its sections, reading styles, graphs and
  * thresholds. Data, not code -- the components are drawn from these.
  */
-import type { Graph, Reading, Section, Viz } from "./models";
+import type { Graph, Reading, Section, StatColor, Viz } from "./models";
 
 export const SECTIONS: readonly Section[] = [
   { id: "overview", name: "Overview", sub: "live telemetry · 1 Hz",
@@ -78,6 +78,9 @@ export const STORAGE = {
   lite: "hydroc-lite",
   viz: "hydroc-viz",
   graphs: "hydroc.graphs",
+  stats: "hydroc-stats",
+  showLogs: "hydroc-show-logs",
+  logsWidth: "hydroc-logs-width",
 } as const;
 
 /** The header the daemon wants a change to carry (hydroc/security/apitoken.py). */
@@ -94,3 +97,26 @@ export const LOCK_KEYS: readonly { readonly id: "num" | "caps"; readonly name: s
   { id: "num", name: "Num Lock" },
   { id: "caps", name: "Caps Lock" },
 ];
+
+/** The colours a statistics group's box can take; Plain is the pane's own. */
+export const STAT_COLORS: readonly StatColor[] = [
+  { id: "plain", name: "Plain" },
+  { id: "grey", name: "Grey", hex: "#8b9099" }, { id: "red", name: "Red", hex: "#e5484d" },
+  { id: "orange", name: "Orange", hex: "#f76b15" }, { id: "yellow", name: "Yellow", hex: "#ffc53d" },
+  { id: "green", name: "Green", hex: "#46a758" }, { id: "teal", name: "Teal", hex: "#12a594" },
+  { id: "blue", name: "Blue", hex: "#0090ff" }, { id: "purple", name: "Purple", hex: "#8e4ec6" },
+  { id: "pink", name: "Pink", hex: "#d6409f" },
+];
+
+/** The log lines the pane keeps: what the server keeps (hydroc/support/logs.py). */
+export const LOG_MAX = 5000;
+/** How long to wait before opening the log's stream again once it broke. */
+export const LOG_RETRY_MS = 2000;
+/**
+ * The log pane's width, dragged by its left edge: at least LOG_W_MIN, and
+ * never so wide that the content gets less than LOG_MAIN_MIN. An arrow key
+ * moves it by LOG_W_STEP.
+ */
+export const LOG_W_MIN = 260;
+export const LOG_MAIN_MIN = 360;
+export const LOG_W_STEP = 16;

@@ -144,10 +144,12 @@ lib/               no markup: records, tables, the API, state
   daemon.svelte.ts the daemon's replies as reactive state, kept by the stream
   prefs.svelte.ts  display choices kept in this browser
   controls/        the inputs every section uses: Segmented, Switch, Range, Note
-shell/             the frame's parts: title bar, nav, health, banners
+shell/             the frame's parts: title bar, nav, health, banners, the
+                   statistics and log panes, the firmware gate
 overview/          the Overview section; its geometry in gauges.ts, charts.ts
 system/            the System section
 battery/           the Battery section
+settings/          the Settings section
 ```
 
 `lib/controls/Range.svelte` is the one slider. It never sets its own

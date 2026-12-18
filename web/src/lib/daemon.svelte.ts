@@ -12,8 +12,8 @@
  * again. A section follows its own parts the same way, through `events`.
  */
 import {
-  dockStatus, performancePresets, systemHealth, systemState,
-  type Health, type PresetListing, type StateReply, type Telemetry,
+  dockStatus, performancePresets, systemHealth, systemState, systemStatsCatalog,
+  type Health, type PresetListing, type StateReply, type StatRow, type StatsCatalog, type Telemetry,
 } from "$client";
 import type { Client } from "$client/client";
 import { connectApi } from "./api";
@@ -30,7 +30,13 @@ export class Daemon {
   dockRunning = $state(false);
   history = $state.raw<History>({});
   readOnly = $state(false);
+  /** The figures the statistics pane can show: fetched once. */
+  statsCatalog = $state.raw<StatsCatalog | null>(null);
+  /** The shown figures as the stream last told them, by id. */
+  statRows = $state.raw<Readonly<Record<string, StatRow>>>({});
 
+  /** Whether the page was opened with the window's token (the log needs it). */
+  readonly hasToken: boolean;
   /** The daemon's stream: subscribe to what it says. */
   readonly events: EventStream;
   /** The generated client, set up for this page: pass it as `{ client }`. */
@@ -40,12 +46,15 @@ export class Daemon {
   #ui: string | undefined;
 
   constructor(session: Session) {
+    this.hasToken = !!session.token;
     this.readOnly = !session.token;
     this.client = connectApi(session, { onReadOnly: () => { this.readOnly = true; } });
     this.events = new EventStream(this.client);
     this.applier = new Applier(this.client);
     this.events.on("telemetry", ({ telemetry }) => { this.#took(telemetry); });
+    this.events.on("stats", ({ stats }) => { this.statRows = Object.fromEntries(stats.rows.map((r) => [r.id, r])); });
     this.events.onChanged(["system"], () => { void this.#loadState(); });
+    this.events.onChanged(["system"], () => { if (!this.statsCatalog) void this.#loadCatalog(); });
     this.events.onChanged(["performance"], () => { void this.#loadPresets(); });
     this.events.onChanged(["dock"], () => { void this.#loadDock(); });
   }
@@ -74,6 +83,11 @@ export class Daemon {
       this.reply = state.data;
     }
     this.health = health.data ?? this.health;
+  }
+
+  async #loadCatalog(): Promise<void> {
+    const { data } = await systemStatsCatalog({ client: this.client });
+    this.statsCatalog = data ?? this.statsCatalog;
   }
 
   async #loadPresets(): Promise<void> {

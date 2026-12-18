@@ -17,10 +17,11 @@ export interface ApiEvents {
 
 /**
  * Makes a client for `session`: a change (anything but a GET) carries the
- * token, and a refusal for want of it is reported once through `events`.
+ * token, as does a GET the API marks as guarded (the log's stream), and a
+ * refusal for want of it is reported once through `events`.
  */
 export function connectApi(session: Session, events: ApiEvents): Client {
-  const client = createClient(createConfig({ baseUrl: "" }));
+  const client = createClient(createConfig({ baseUrl: "", auth: session.token || undefined }));
   client.interceptors.request.use((request) => {
     if (request.method !== "GET") request.headers.set(TOKEN_HEADER, session.token);
     return request;

@@ -4,7 +4,7 @@
  * daemon says (those shapes are the generated client's, `$client`).
  * The TypeScript counterpart of a Python `models.py`.
  */
-import type { Telemetry } from "$client";
+import type { LogEvent, Telemetry } from "$client";
 
 /** What the page was opened with: the window's token, and whether to skip motion. */
 export interface Session {
@@ -153,3 +153,32 @@ export interface DockLightDraft {
   readonly effect: string;
   readonly color: string;
 }
+
+/** Where the statistics pane sits: under the title bar, or under everything. */
+export type StatsPlace = "top" | "bottom";
+
+/**
+ * The statistics pane's choices, kept in this browser. `items` null is every
+ * figure the server offers; `colors` is a group's colour, by its name.
+ */
+export interface StatsPrefs {
+  readonly on: boolean;
+  readonly pos: StatsPlace;
+  readonly items: readonly string[] | null;
+  readonly colors: Readonly<Record<string, string>>;
+}
+
+/** A colour a statistics group's box can take; none (`hex` left out) is the pane's own. */
+export interface StatColor {
+  readonly id: string;
+  readonly name: string;
+  readonly hex?: string;
+}
+
+/**
+ * A line in the log pane: one the server logged, or the mark where it
+ * restarted. `k` numbers them in order of arrival in this page.
+ */
+export type LogLine =
+  | (LogEvent & { readonly k: number; readonly marker?: false })
+  | { readonly k: number; readonly marker: true; readonly msg: string };

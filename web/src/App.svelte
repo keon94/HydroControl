@@ -10,14 +10,20 @@
   import type { SectionId } from "./lib/models";
   import { Prefs } from "./lib/prefs.svelte";
   import { readSession } from "./lib/session";
+  import { statsQuery, statsShown } from "./lib/stats";
 
   import Battery from "./battery/Battery.svelte";
   import Lighting from "./lighting/Lighting.svelte";
   import { LightingPage } from "./lighting/lighting.svelte";
   import Overview from "./overview/Overview.svelte";
+  import Settings from "./settings/Settings.svelte";
   import Banners from "./shell/Banners.svelte";
+  import GateDialog from "./shell/GateDialog.svelte";
   import HealthBox from "./shell/HealthBox.svelte";
+  import { LogFeed } from "./shell/logs.svelte";
+  import LogPane from "./shell/LogPane.svelte";
   import Nav from "./shell/Nav.svelte";
+  import StatsPane from "./shell/StatsPane.svelte";
   import TitleBar from "./shell/TitleBar.svelte";
   import VizSwitch from "./shell/VizSwitch.svelte";
   import System from "./system/System.svelte";
@@ -32,22 +38,28 @@
   // Kept here, not in the section: the keyboard can't be read back, so what
   // was painted and picked lives only in the page, and outlives a visit.
   const lighting = new LightingPage(daemon);
+  // The server's log, kept while its pane is hidden: shown again, it picks up after the last line.
+  const logs = new LogFeed(daemon.client);
+  let sideWidth = $state(0);
   // The GPU's figures are asked for only while one of its graphs is in view:
-  // reading them can wake it. The stream is opened again when that changes,
-  // and closed with the page.
+  // reading them can wake it. The statistics pane's figures, while it shows
+  // them. The stream is opened again when either changes, and closed with the page.
   const gpu = $derived(section === "overview" && GRAPHS.some((g) => g.gpu && prefs.graphs.includes(g.id)));
+  const stats = $derived(statsQuery(statsShown({ prefs: prefs.stats, offered: daemon.statsCatalog?.stats ?? [] })));
   $effect(() => {
-    daemon.events.open({ gpu });
+    daemon.events.open({ gpu, stats });
   });
   $effect(() => () => { daemon.events.close(); });
 
   const current = $derived(SECTIONS.find((s) => s.id === section) ?? SECTIONS[0]);
 </script>
 
+<GateDialog {daemon} />
 <div class="app">
   <TitleBar {daemon}><VizSwitch {prefs} /></TitleBar>
+  <StatsPane {daemon} {prefs} />
   <div class="layout">
-    <aside class="side">
+    <aside class="side" bind:clientWidth={sideWidth}>
       <Nav bind:current={section} dockRunning={daemon.dockRunning} />
       <HealthBox {daemon} />
     </aside>
@@ -63,6 +75,8 @@
           <Lighting {daemon} page={lighting} />
         {:else if section === "sys"}
           <System {daemon} />
+        {:else if section === "settings"}
+          <Settings {daemon} {prefs} />
         {:else}
           <div class="card">
             <div class="kick">Not moved yet</div>
@@ -71,12 +85,16 @@
         {/if}
       </div>
     </main>
+    {#if prefs.showLogs && daemon.hasToken}
+      <LogPane feed={logs} {prefs} side={sideWidth} />
+    {/if}
   </div>
 </div>
 
 <style>
   .app { display: flex; flex-direction: column; height: 100vh; }
-  .layout { flex: 1; display: flex; min-height: 0; }
+  /* Between the statistics pane's two places (StatsPane's order 1 and 3). */
+  .layout { flex: 1; display: flex; min-height: 0; order: 2; }
   .side {
     flex: none; width: 240px; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px;
     background: color-mix(in oklab, var(--surface) 40%, transparent); border-right: 1px solid var(--border-soft);
