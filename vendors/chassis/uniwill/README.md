@@ -35,7 +35,7 @@ Five independent paths reach a Uniwill machine's hardware. They do not overlap.
 | `uniwill-laptop` sysfs | platform toggles, hwmon, battery | the stock driver, built by DKMS with this machine's entry from `patches/` |
 | ACPI `ECRR`/`ECRW` | the entire EC address space | `acpi_call`, MMIO (G1 `0xFE410000`, G2 `0xFED50000`) |
 | UEFI variables | the GPU mode | efivarfs; applied by the BIOS at the next boot (`engine/gpu/mode.py`) |
-| hidraw feature reports | chin bar | `HIDIOCSFEATURE(9)`, 8-byte packets |
+| hidraw feature reports | lightbar | `HIDIOCSFEATURE(9)`, 8-byte packets |
 | libusb | keyboard RGB | `ite8291r3` |
 
 ### The EC has two windows, both via ECRR/ECRW
@@ -94,7 +94,7 @@ All were measured on the G1 unless marked. On the G2 they are strong leads, not 
 | **`WQBA` WMI MOF** | Decodes to Microsoft's stock `AcpiTest_*` sample template (GUIDs `ABBC0F60`–`ABBC0F72`). `GetSetULong` is the generic pipe; no semantics. Command meanings live in `GamingCenter3_Cross.dll`. |
 | **`ec_sys` / `/sys/kernel/debug/ec/ec0/io`** | The true EmbeddedControl region (`ECMP`) holds only `XSEC` at 0x40 and `DEVS` at 0x7B. Everything interesting is in the MMIO windows. |
 
-**Process note:** the chin bar protocol and the TDP latch both came from published
+**Process note:** the lightbar protocol and the TDP latch both came from published
 drivers (`ite_8291_lb.c`, tuxedo-drivers) after extended blind probing. **Check prior art
 before probing.**
 
@@ -275,7 +275,7 @@ after every boot, so it is volatile too. The rest has not been measured there.
 | Setting | Storage | Survives power cycle? |
 |---|---|---|
 | Keyboard effect / per-key | 8291 onboard flash (`save=1`) | **Yes** — restored by the keyboard itself |
-| Chin bar colour/effect | 8233 RAM | No — now saved in the profile and re-sent by `engine.cli apply` |
+| Lightbar colour/effect | 8233 RAM | No — now saved in the profile and re-sent by `engine.cli apply` |
 | LPP fan / pump | dock RAM | No — the server's dock service re-sends intent on every reconnect |
 | Charging profile (`0x07A6`) | EC RAM | **No** — observed reverting to `HIGH_CAPACITY` after reboot |
 | Custom-profile latch (`0x0727` bit 6) | EC RAM | No |
@@ -311,7 +311,7 @@ only a power cycle does. `tools/diagnostics/hydroc16_g1/fan_write_probe.py` refu
 **Never read the fan tacho registers** (measured on the G1; assume the same on the G2) (`0x0464/5`, `0x046C/D`) through `ECRR`.
 It correlates with the fans stopping. hwmon reports the same values safely.
 
-**G1: the EC lightbar registers are inert** (`0x0748`–`0x074B`). The chin bar is ITE
+**G1: the EC lightbar registers are inert** (`0x0748`–`0x074B`). The lightbar is ITE
 8233 over hidraw, full stop.
 
 ## `tools/compat_probe.py` — is another Uniwill laptop close enough?

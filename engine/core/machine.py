@@ -117,7 +117,7 @@ def peripherals() -> Peripherals:
     panel profile, dock), as config/ gives them.
 
     The identified machine's when there is one. Otherwise the one variant
-    these DMI strings name, unless it's refused: the chin bar is restored
+    these DMI strings name, unless it's refused: the lightbar is restored
     at boot, which may be before acpi_call loads and the chassis can be
     read. Nothing at all for a machine config/ doesn't know."""
     global _peripherals

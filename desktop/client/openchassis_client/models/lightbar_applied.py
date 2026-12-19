@@ -8,11 +8,11 @@ from typing_extensions import Self
 
 from ..types import UNSET, Unset
 
-T = TypeVar("T", bound="ChinBarApplied")
+T = TypeVar("T", bound="LightbarApplied")
 
 
 @_attrs_define
-class ChinBarApplied:
+class LightbarApplied:
     """The bar's mode, and where it was saved as intent (or why not).
 
     Attributes:
@@ -84,11 +84,11 @@ class ChinBarApplied:
 
         persisted = _parse_persisted(d.pop("persisted", UNSET))
 
-        chin_bar_applied = cls(
+        lightbar_applied = cls(
             ok=ok,
             mode=mode,
             error=error,
             persisted=persisted,
         )
 
-        return chin_bar_applied
+        return lightbar_applied

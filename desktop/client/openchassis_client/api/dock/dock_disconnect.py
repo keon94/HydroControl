@@ -14,7 +14,7 @@ def _get_kwargs() -> dict[str, Any]:
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/lpp/disconnect",
+        "url": "/api/dock/disconnect",
     }
 
     return _kwargs

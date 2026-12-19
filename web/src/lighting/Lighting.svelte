@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!--
-  The lights: the keyboard, the chin bar, and the cooling dock's light while
+  The lights: the keyboard, the lightbar, and the cooling dock's light while
   its service runs. `page` outlives the section (App keeps it), so what was
   picked and not yet sent is still here on coming back.
 -->
 <script lang="ts">
   import type { Daemon } from "../lib/daemon.svelte";
-  import ChinCard from "./ChinCard.svelte";
+  import LightbarCard from "./LightbarCard.svelte";
   import DockLightCard from "./DockLightCard.svelte";
   import KeyboardCard from "./KeyboardCard.svelte";
   import { dockLightOffered } from "./lighting";
@@ -21,7 +21,7 @@
 
 <div class="cards">
   <KeyboardCard {page} readOnly={daemon.readOnly} />
-  <ChinCard {page} readOnly={daemon.readOnly} />
+  <LightbarCard {page} readOnly={daemon.readOnly} />
   {#if page.dock && dockLight}
     <DockLightCard {page} dock={page.dock} shown={dockLight} readOnly={daemon.readOnly} />
   {/if}

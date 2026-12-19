@@ -29,7 +29,7 @@ class LogLine:
     seq: int
     t: float                          # seconds since the epoch
     level: str                        # INFO, WARNING, ...
-    name: str                         # the logger: openchassis.lpp, openchassis.server
+    name: str                         # the logger: openchassis.dock, openchassis.server
     msg: str                          # the message, a traceback's lines included
 
 

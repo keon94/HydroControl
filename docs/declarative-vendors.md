@@ -849,7 +849,7 @@ its driver block's `requires`, which the doctor checks.
   - Groups can share firmware state. Where two share a latch, neither
     group's release clears it while the other holds it.
 - **Not everything is the laptop.** The cooling dock speaks Bluetooth LE,
-  runs in its own thread in the server (`engine/lpp/service.py`) and needs
+  runs in its own thread in the server (`engine/dock/service.py`) and needs
   `bleak`, which most machines don't have. Its frames are its brand's
   (`vendors/brands/eluktronics/lpp.py`) and its data the family's `dock:`;
   the link stays the engine's. A second dock, or one shared between brands,

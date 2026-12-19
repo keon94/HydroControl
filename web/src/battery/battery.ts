@@ -19,11 +19,11 @@ export const SAVER_MODES: readonly Described[] = [
   { id: "off", name: "Off", desc: "Never on." },
 ];
 
-/** The keyboard and chin bar while unplugged; the server gives them back on AC. */
+/** The keyboard and lightbar while unplugged; the server gives them back on AC. */
 export const LIGHTING_MODES: readonly Described[] = [
   { id: "keep", name: "Keep", desc: "Lighting is not touched on battery." },
-  { id: "dim", name: "Dim", desc: "Keyboard to 10 / 50 at most, chin bar to 20%. Restored on AC." },
-  { id: "off", name: "Off", desc: "Keyboard and chin bar off on battery. Restored on AC." },
+  { id: "dim", name: "Dim", desc: "Keyboard to 10 / 50 at most, lightbar to 20%. Restored on AC." },
+  { id: "off", name: "Off", desc: "Keyboard and lightbar off on battery. Restored on AC." },
 ];
 
 /**

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 """
-engine.lpp.profile_service — the dock profiles, kept, and sent to the dock.
+engine.dock.profile_service — the dock profiles, kept, and sent to the dock.
 
 What the routes about dock profiles do, and what a preset puts in force
 for the dock, in one place. Profiles are made and changed here; which is
 in force is the preset's to say, so the only send of its own is a save of
 the profile in force: the change is seen at once. The dock's link
-(engine.lpp.service) follows what it's sent, connected or not: it's
+(engine.dock.service) follows what it's sent, connected or not: it's
 intent, in force on the next connect.
 """
 
@@ -16,10 +16,10 @@ import logging
 from collections.abc import Callable
 
 from engine.core.models import NO_REFS, ProfileRefs
-from engine.lpp import curves, profiles
-from engine.lpp.curves import CurveError
+from engine.dock import curves, profiles
+from engine.dock.curves import CurveError
 
-log = logging.getLogger("openchassis.lpp")
+log = logging.getLogger("openchassis.dock")
 
 Reply = tuple[dict, int]
 
@@ -40,7 +40,7 @@ class DockProfiles:
         self.refs = refs
 
     def reply(self, profile: dict) -> dict:
-        """GET /api/lpp/profiles: the profiles, the one last sent to the
+        """GET /api/dock/profiles: the profiles, the one last sent to the
         dock, and the limits a curve is made within."""
         a = self._adapter()
         if a is None:

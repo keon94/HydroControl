@@ -16,23 +16,23 @@ class RgbStatus:
     Attributes:
         keyboard (bool):
         keyboard_error (str):
-        chinbar (bool):
-        chinbar_error (str):
+        lightbar (bool):
+        lightbar_error (str):
     """
 
     keyboard: bool
     keyboard_error: str
-    chinbar: bool
-    chinbar_error: str
+    lightbar: bool
+    lightbar_error: str
 
     def to_dict(self) -> dict[str, Any]:
         keyboard = self.keyboard
 
         keyboard_error = self.keyboard_error
 
-        chinbar = self.chinbar
+        lightbar = self.lightbar
 
-        chinbar_error = self.chinbar_error
+        lightbar_error = self.lightbar_error
 
         field_dict: dict[str, Any] = {}
 
@@ -40,8 +40,8 @@ class RgbStatus:
             {
                 "keyboard": keyboard,
                 "keyboard_error": keyboard_error,
-                "chinbar": chinbar,
-                "chinbar_error": chinbar_error,
+                "lightbar": lightbar,
+                "lightbar_error": lightbar_error,
             }
         )
 
@@ -54,15 +54,15 @@ class RgbStatus:
 
         keyboard_error = d.pop("keyboard_error")
 
-        chinbar = d.pop("chinbar")
+        lightbar = d.pop("lightbar")
 
-        chinbar_error = d.pop("chinbar_error")
+        lightbar_error = d.pop("lightbar_error")
 
         rgb_status = cls(
             keyboard=keyboard,
             keyboard_error=keyboard_error,
-            chinbar=chinbar,
-            chinbar_error=chinbar_error,
+            lightbar=lightbar,
+            lightbar_error=lightbar_error,
         )
 
         return rgb_status

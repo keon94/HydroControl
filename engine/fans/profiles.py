@@ -4,7 +4,7 @@ engine.fans.profiles — named fan curves, a list of them per cooling.
 
 A fan profile is a curve for every fan, under a name, for one cooling the
 machine can be in: air, or a dock's while one is connected
-(engine.lpp.events). Each cooling has its own profiles, apart from the
+(engine.dock.events). Each cooling has its own profiles, apart from the
 others': a profile for water is made, changed and named on its own. The
 machine's own (FanCurves.presets) are offered in every cooling.
 

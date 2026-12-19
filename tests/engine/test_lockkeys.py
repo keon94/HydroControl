@@ -231,7 +231,7 @@ class ApplyExitCodeTest(unittest.TestCase):
         failed = {"skipped": None, "results": [
             {"lock": "num", "ok": False, "now": None, "error": "no compositor"}]}
         with mock.patch.object(apply.found, "capture", return_value={"differences": []}), \
-                mock.patch("engine.lighting.rgb.apply_chinbar_profile",
+                mock.patch("engine.lighting.rgb.apply_lightbar_profile",
                            return_value={"ok": True}), \
                 mock.patch("engine.battery.supplies.on_external_power", return_value=True), \
                 mock.patch("engine.keyboard.lockkeys.apply_at_boot", return_value=failed):

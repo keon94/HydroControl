@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-engine.server.models.lighting — the keyboard's RGB and the chin bar.
+engine.server.models.lighting — the keyboard's RGB and the lightbar.
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ class RgbStatus(ApiModel):
 
     keyboard: bool
     keyboard_error: str
-    chinbar: bool
-    chinbar_error: str
+    lightbar: bool
+    lightbar_error: str
 
 
 class PerKey(Request):
@@ -56,14 +56,14 @@ class EffectApplied(Done):
     note: str | None = None
 
 
-class ChinBar(Request):
+class Lightbar(Request):
     mode: str = "static"
     color: str = "#8CBF73"
     brightness: int = 100
     speed: int = 5
 
 
-class ChinBarApplied(Done):
+class LightbarApplied(Done):
     """The bar's mode, and where it was saved as intent (or why not)."""
 
     mode: str

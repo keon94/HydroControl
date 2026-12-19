@@ -28,7 +28,7 @@ measurement window, so every row is "everything above, plus this":
 Everything is put back afterwards, the EC limits by re-applying the saved
 profile exactly as boot does (`engine.cli apply`).
 
-The keyboard and chin bar are not measured: openchassis-server owns the keyboard,
+The keyboard and lightbar are not measured: openchassis-server owns the keyboard,
 and battery_lighting already covers them.
 
 HOW TO RUN

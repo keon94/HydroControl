@@ -22,7 +22,7 @@ Examples:
 | `ec_dump.py` | The EC register space, through the firmware's own ACPI accessors |
 | `efivar_capture.py` | Every EFI variable, plus a diff of two snapshots |
 | `kb_identity.py` | Which keyboard panel this is |
-| `lb_set_color.py` | Sets the chin lightbar from a script |
+| `lb_set_color.py` | Sets the lightbar lightbar from a script |
 | `power_saver_probe.py` | What each power-saving lever is worth on this machine |
 | `shadow_probe.py` | Does the EC's charge-limit code run? |
 | `charge_path_probe.py` | Compares the two charge-threshold write paths (**G1 only**, see below) |

@@ -18,7 +18,7 @@ export interface Icon {
   readonly circles?: readonly { cx: number; cy: number; r: number; filled?: boolean }[];
 }
 
-export type SectionId = "overview" | "perf" | "batt" | "fans" | "light" | "lpp" | "sys" | "settings";
+export type SectionId = "overview" | "perf" | "batt" | "fans" | "light" | "dock" | "sys" | "settings";
 
 /** A page in the sidebar. `optional`: shown only while its hardware is there. */
 export interface Section {
@@ -140,8 +140,8 @@ export interface KeyboardDraft {
   readonly speed: number;
 }
 
-/** The chin bar as shown: its mode, colour, brightness and speed (the page's scale: higher is faster). */
-export interface ChinDraft {
+/** The lightbar as shown: its mode, colour, brightness and speed (the page's scale: higher is faster). */
+export interface LightbarDraft {
   readonly mode: string;
   readonly color: string;
   readonly brightness: number;

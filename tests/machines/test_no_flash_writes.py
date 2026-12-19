@@ -8,7 +8,7 @@ flash" and that was wrong in two places:
   the bar's off()   1A 00 00 00 00 00 00 01   timeout off, SAVE
   probe "commit"    1A 00 01 04 00 00 00 01   idle timeout 4, SAVE
 
-The first ran on every chin-bar off. The second additionally persisted a
+The first ran on every lightbar off. The second additionally persisted a
 4-unit idle timeout into the device, which is the first thing to suspect if a
 keyboard or bar ever goes dark by itself after sitting idle.
 

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 """
-engine.lpp.curves — the cooling dock's fan and pump as curves of
+engine.dock.curves — the cooling dock's fan and pump as curves of
 temperature.
 
 The dock has no temperature of its own to go by, and no curve: it runs at
 what it was last told. So the curves are ours, followed by the daemon
-(engine.lpp.service), against the hotter of the CPU and the GPU, since the
+(engine.dock.service), against the hotter of the CPU and the GPU, since the
 water cools both.
 
 Each of the fan and the pump is the system's or a curve:
@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-from engine.lpp.models import Curve, CurvePoint, DockCurves
+from engine.dock.models import Curve, CurvePoint, DockCurves
 
 TEMP_MIN_C, TEMP_MAX_C = 30, 100
 MAX_POINTS = 16

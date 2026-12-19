@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: MIT
 """
-engine.battery.dimming — dim or switch off the keyboard and chin bar on battery.
+engine.battery.dimming — dim or switch off the keyboard and lightbar on battery.
 
     battery_lighting: "keep" | "dim" | "off"      (profile key, default "keep")
 
 Unplugging applies it; plugging back in restores what was there. Runs inside
 openchassis-server, because the keyboard is a libusb device with one owner per
 process and the transition needs something that is always listening. `cli
-apply` honours it for the chin bar only, at boot and resume: the bar is
+apply` honours it for the lightbar only, at boot and resume: the bar is
 fire-and-forget hidraw, and without that a boot on battery would light it
 from the saved profile before the server got a say.
 
@@ -18,7 +18,7 @@ flash (tests/machines/test_no_flash_writes.py). The level before dimming is kept
 /run, and is restored on AC only if the keyboard still reads what we set: a
 brightness the user picked on battery is new intent, not ours to undo.
 
-Chin bar: volatile and write-only, so there is nothing to read back. Off sends
+Lightbar: volatile and write-only, so there is nothing to read back. Off sends
 off; dim re-sends the saved profile at reduced brightness; AC re-sends the
 saved profile as is.
 
@@ -39,9 +39,9 @@ from engine.lighting.keyboard import BRIGHTNESS_MAX as KEYBOARD_MAX
 MODES = ("keep", "dim", "off")
 KEY = "battery_lighting"
 DIM_KEYBOARD = 10          # of KEYBOARD_MAX
-DIM_CHIN = 20              # percent
+DIM_LIGHTBAR = 20              # percent
 FALLBACK_KEYBOARD = 25
-STATE_PATH = "/run/engine/battery-lighting.json"
+STATE_PATH = "/run/openchassis/battery-lighting.json"
 
 
 def mode_of(profile: dict) -> str:
@@ -49,14 +49,14 @@ def mode_of(profile: dict) -> str:
     return m if m in MODES else "keep"
 
 
-def chin_override(profile: dict, on_battery: bool) -> dict | None:
-    """What the chin bar should run instead of the saved profile, or None."""
+def lightbar_override(profile: dict, on_battery: bool) -> dict | None:
+    """What the lightbar should run instead of the saved profile, or None."""
     m = mode_of(profile)
     if not on_battery or m == "keep":
         return None
     if m == "off":
-        return {"chin_mode": "off"}
-    return {"chin_brightness": min(int(profile.get("chin_brightness", 100)), DIM_CHIN)}
+        return {"lightbar_mode": "off"}
+    return {"lightbar_brightness": min(int(profile.get("lightbar_brightness", 100)), DIM_LIGHTBAR)}
 
 
 class BatteryLighting:
@@ -64,7 +64,7 @@ class BatteryLighting:
 
     kbd_get()    -> int | None   current keyboard brightness, None if absent
     kbd_set(n)   -> None
-    chin(profile)-> dict          re-send chin bar intent from a profile dict
+    lightbar(profile)-> dict          re-send lightbar intent from a profile dict
 
     The keyboard's brightness readback is not trusted outside 0..KEYBOARD_MAX.
     On the development machine it read 100 against a settable range of
@@ -73,10 +73,10 @@ class BatteryLighting:
     (`profile["kb_brightness"]`), else FALLBACK_KEYBOARD.
     """
 
-    def __init__(self, kbd_get, kbd_set, chin, state_path: str = STATE_PATH):
+    def __init__(self, kbd_get, kbd_set, lightbar, state_path: str = STATE_PATH):
         self.kbd_get = kbd_get
         self.kbd_set = kbd_set
-        self.chin = chin
+        self.lightbar = lightbar
         self.state_path = state_path
 
     @staticmethod
@@ -114,7 +114,7 @@ class BatteryLighting:
 
         The keyboard comes back from sleep dark: nothing in the host resends
         its lighting, and kbctrl's daemon -- whose sleep hook used to -- is no
-        longer running. The chin bar is handled by `cli apply` at resume; the
+        longer running. The lightbar is handled by `cli apply` at resume; the
         keyboard cannot be, because openchassis-server owns it.
 
         The level is whatever it should be now: battery lighting's own, if it
@@ -158,8 +158,8 @@ class BatteryLighting:
                 actions.append(f"keyboard {cur} -> {saved}")
             elif cur is not None:
                 actions.append(f"keyboard left at {cur} (changed on battery)")
-            self.chin(profile)
-            actions.append("chin bar: saved profile")
+            self.lightbar(profile)
+            actions.append("lightbar: saved profile")
             self._save(None)
             return {"changed": True, "mode": None, "actions": actions}
 
@@ -174,7 +174,7 @@ class BatteryLighting:
             target = 0 if want == "off" else min(saved, DIM_KEYBOARD)
             self.kbd_set(target)
             actions.append(f"keyboard {saved} -> {target}")
-        self.chin({**profile, **chin_override(profile, True)})
-        actions.append(f"chin bar: {want}")
+        self.lightbar({**profile, **lightbar_override(profile, True)})
+        actions.append(f"lightbar: {want}")
         self._save({"mode": want, "kbd_saved": saved, "kbd_set": target})
         return {"changed": True, "mode": want, "actions": actions}

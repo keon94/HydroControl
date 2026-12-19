@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """
-engine.lpp.profiles — the cooling dock's fan and pump, together, by name.
+engine.dock.profiles — the cooling dock's fan and pump, together, by name.
 
-A dock profile is a fan curve and a pump curve (engine.lpp.curves), each a
+A dock profile is a fan curve and a pump curve (engine.dock.curves), each a
 curve or the system's, under one name. SYSTEM, the dock's own, leaves both
 to the system and can't change. Which profile is in force isn't chosen
 here: a preset names one for each dock cooling (engine.performance
@@ -17,9 +17,9 @@ last sent to the dock is "dock_profile" (absent: the system's).
 
 from __future__ import annotations
 
-from engine.lpp import curves
-from engine.lpp.curves import CurveError
-from engine.lpp.models import DockCurves
+from engine.dock import curves
+from engine.dock.curves import CurveError
+from engine.dock.models import DockCurves
 
 KEY = "dock_profiles"          # profile: {name: {"fan": ..., "pump": ...}}
 LAST_KEY = "dock_profile"      # profile: the one last sent to the dock

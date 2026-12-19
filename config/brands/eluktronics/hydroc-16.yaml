@@ -347,7 +347,7 @@ variants:
         white_balance:
           - { request: "#FFFFFF", send: "#7DFFB9" }
           - { request: "#FFA500", send: "#FF7D00" }
-      lightbar:                       # the chin bar
+      lightbar:                       # the lightbar
         controller: ite8233
         usb: { vendor: 0x048D, product: 0x7001 }
 

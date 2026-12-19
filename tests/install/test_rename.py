@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: MIT
 """install.rename: an install under the former name, moved, never overwritten."""
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from unittest import mock
 
 from install import rename
@@ -89,3 +91,51 @@ class MoveOldInstallTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RenameLightbarKeysTest(unittest.TestCase):
+    """The profile's chin_* keys take their lightbar_* names."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.root, "var/lib/openchassis"))
+        self.db = os.path.join(self.root, "var/lib/openchassis/openchassis.db")
+        with closing(sqlite3.connect(self.db)) as con, con:
+            con.execute("CREATE TABLE entries (section TEXT NOT NULL, key TEXT NOT NULL, "
+                        "value TEXT NOT NULL, PRIMARY KEY (section, key))")
+
+    def put(self, section: str, key: str, value: str) -> None:
+        with closing(sqlite3.connect(self.db)) as con, con:
+            con.execute("INSERT INTO entries VALUES (?, ?, ?)", (section, key, value))
+
+    def rows(self) -> dict:
+        with closing(sqlite3.connect(self.db)) as con:
+            return {(s, k): v for s, k, v in con.execute("SELECT * FROM entries")}
+
+    def test_the_keys_take_their_new_names_and_keep_their_values(self):
+        self.put("profile", "chin_mode", '"wave"')
+        self.put("profile", "chin_brightness", "40")
+        self.put("profile", "kb_brightness", "2")
+        rename.move_old_install(self.root)
+        self.assertEqual(self.rows(), {("profile", "lightbar_mode"): '"wave"',
+                                       ("profile", "lightbar_brightness"): "40",
+                                       ("profile", "kb_brightness"): "2"})
+
+    def test_a_new_key_already_saved_is_kept(self):
+        self.put("profile", "chin_mode", '"wave"')
+        self.put("profile", "lightbar_mode", '"static"')
+        rename.rename_lightbar_keys(self.root)
+        self.assertEqual(self.rows(), {("profile", "lightbar_mode"): '"static"'})
+
+    def test_other_sections_and_a_second_run_are_left_alone(self):
+        self.put("dock", "chin_mode", '"x"')
+        self.put("profile", "chin_speed", "3")
+        rename.rename_lightbar_keys(self.root)
+        rename.rename_lightbar_keys(self.root)
+        self.assertEqual(self.rows(), {("dock", "chin_mode"): '"x"',
+                                       ("profile", "lightbar_speed"): "3"})
+
+    def test_no_store_is_nothing_done(self):
+        os.remove(self.db)
+        rename.rename_lightbar_keys(self.root)
+        self.assertFalse(os.path.exists(self.db))

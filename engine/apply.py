@@ -6,7 +6,7 @@ Almost nothing the machine holds survives a power cycle or a sleep, so the
 server puts the saved profile back at boot and after every resume (the
 "apply" service, below), and `engine.cli apply` does the same by hand.
 
-What is applied: the EC settings (Hardware.apply), then the chin bar, which
+What is applied: the EC settings (Hardware.apply), then the lightbar, which
 is its own device and not EC state, then the lock keys. Before any of it,
 what the hardware held is recorded (engine.core.found), so it stays
 answerable which settings survived on their own.
@@ -70,7 +70,7 @@ def apply_saved(hw, profile: dict, source: str, reason: str,
     if dry_run:
         return out
 
-    # The chin bar is not an EC setting, so Hardware.apply() cannot reach it --
+    # The lightbar is not an EC setting, so Hardware.apply() cannot reach it --
     # it is the light bar's own adapter. Without this it comes up dark after every power
     # cycle and nothing ever restores it.
     from engine.battery import dimming as batterylight, supplies
@@ -78,15 +78,15 @@ def apply_saved(hw, profile: dict, source: str, reason: str,
     # Battery lighting owns the bar while unplugged: lighting it from the
     # profile here would undo that at every boot and resume on battery.
     ext = supplies.on_external_power()
-    over = batterylight.chin_override(profile, ext is False)
-    res = rgb.apply_chinbar_profile({**profile, **over} if over else profile)
+    over = batterylight.lightbar_override(profile, ext is False)
+    res = rgb.apply_lightbar_profile({**profile, **over} if over else profile)
     if res.get("skipped"):
-        out.lines.append(f"  chin bar: skipped -- {res.get('error')}")
+        out.lines.append(f"  lightbar: skipped -- {res.get('error')}")
     elif res.get("ok"):
-        out.lines.append(f"  chin bar: {profile.get('chin_mode', 'static')}")
+        out.lines.append(f"  lightbar: {profile.get('lightbar_mode', 'static')}")
     else:
         out.ok = False
-        out.warnings.append(f"  chin bar: FAILED -- {res.get('error')}")
+        out.warnings.append(f"  lightbar: FAILED -- {res.get('error')}")
 
     # Lock keys are not EC state either -- they belong to whoever reads the
     # keyboard. On a VT that is the kernel; once a compositor holds it, only

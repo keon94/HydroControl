@@ -8,11 +8,11 @@ from typing_extensions import Self
 
 from ..types import UNSET, Unset
 
-T = TypeVar("T", bound="ChinBar")
+T = TypeVar("T", bound="Lightbar")
 
 
 @_attrs_define
-class ChinBar:
+class Lightbar:
     """
     Attributes:
         mode (str | Unset):  Default: 'static'.
@@ -60,11 +60,11 @@ class ChinBar:
 
         speed = d.pop("speed", UNSET)
 
-        chin_bar = cls(
+        lightbar = cls(
             mode=mode,
             color=color,
             brightness=brightness,
             speed=speed,
         )
 
-        return chin_bar
+        return lightbar

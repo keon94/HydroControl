@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, ServerSentEventsResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { BatteryLightingData, BatteryLightingErrors, BatteryLightingResponses, BatterySaverData, BatterySaverErrors, BatterySaverResponses, BatterySetLightingData, BatterySetLightingErrors, BatterySetLightingResponses, BatterySetSaverData, BatterySetSaverErrors, BatterySetSaverResponses, DeskFetchIccData, DeskFetchIccErrors, DeskFetchIccResponses, DeskIccData, DeskIccErrors, DeskIccResponses, DeskLocksData, DeskLocksErrors, DeskLocksResponses, DeskSetLockData, DeskSetLockErrors, DeskSetLockResponses, DockDeleteProfileData, DockDeleteProfileErrors, DockDeleteProfileResponses, DockDisconnectData, DockDisconnectErrors, DockDisconnectResponses, DockLightData, DockLightErrors, DockLightResponses, DockPrimeData, DockPrimeErrors, DockPrimeResponses, DockProfilesData, DockProfilesErrors, DockProfilesResponses, DockReconnectData, DockReconnectErrors, DockReconnectResponses, DockRenameProfileData, DockRenameProfileErrors, DockRenameProfileResponses, DockSaveProfileData, DockSaveProfileErrors, DockSaveProfileResponses, DockStatusData, DockStatusErrors, DockStatusResponses, EventsStreamData, EventsStreamErrors, EventsStreamResponse, EventsStreamResponses, FansDeleteProfileData, FansDeleteProfileErrors, FansDeleteProfileResponses, FansFansData, FansFansErrors, FansFansResponses, FansRenameProfileData, FansRenameProfileErrors, FansRenameProfileResponses, FansSaveProfileData, FansSaveProfileErrors, FansSaveProfileResponses, LightingChinBarData, LightingChinBarErrors, LightingChinBarResponses, LightingEffectData, LightingEffectErrors, LightingEffectResponses, LightingEffectsData, LightingEffectsErrors, LightingEffectsResponses, LightingOffData, LightingOffErrors, LightingOffResponses, LightingPerKeyData, LightingPerKeyErrors, LightingPerKeyResponses, LightingStatusData, LightingStatusErrors, LightingStatusResponses, LogstreamStreamData, LogstreamStreamErrors, LogstreamStreamResponse, LogstreamStreamResponses, PerformanceActivatePresetData, PerformanceActivatePresetErrors, PerformanceActivatePresetResponses, PerformanceApplyNativeData, PerformanceApplyNativeErrors, PerformanceApplyNativeResponses, PerformanceApplyPresetData, PerformanceApplyPresetErrors, PerformanceApplyPresetResponses, PerformanceDeletePresetData, PerformanceDeletePresetErrors, PerformanceDeletePresetResponses, PerformanceGpuModeData, PerformanceGpuModeErrors, PerformanceGpuModeResponses, PerformancePowerLimitsData, PerformancePowerLimitsErrors, PerformancePowerLimitsResponses, PerformancePresetsData, PerformancePresetsErrors, PerformancePresetsResponses, PerformanceRenamePresetData, PerformanceRenamePresetErrors, PerformanceRenamePresetResponses, PerformanceSavePresetData, PerformanceSavePresetErrors, PerformanceSavePresetResponses, PerformanceSetGpuModeData, PerformanceSetGpuModeErrors, PerformanceSetGpuModeResponses, PerformanceSetPresetOnPowerData, PerformanceSetPresetOnPowerErrors, PerformanceSetPresetOnPowerResponses, PerformanceToolRunsData, PerformanceToolRunsErrors, PerformanceToolRunsResponses, SystemAnswerGateData, SystemAnswerGateErrors, SystemAnswerGateResponses, SystemApplyData, SystemApplyErrors, SystemApplyResponses, SystemFoundAtBootData, SystemFoundAtBootErrors, SystemFoundAtBootResponses, SystemGateData, SystemGateErrors, SystemGateResponses, SystemHealthData, SystemHealthErrors, SystemHealthResponses, SystemRepairData, SystemRepairErrors, SystemRepairResponses, SystemServicesData, SystemServicesErrors, SystemServicesResponses, SystemSetChargeEstimateData, SystemSetChargeEstimateErrors, SystemSetChargeEstimateResponses, SystemSetMonitoringData, SystemSetMonitoringErrors, SystemSetMonitoringResponses, SystemStateData, SystemStateErrors, SystemStateResponses, SystemStatsCatalogData, SystemStatsCatalogErrors, SystemStatsCatalogResponses, SystemStatsNowData, SystemStatsNowErrors, SystemStatsNowResponses, SystemStatusData, SystemStatusErrors, SystemStatusResponses, SystemTelemetryData, SystemTelemetryErrors, SystemTelemetryResponses } from './types.gen';
+import type { BatteryLightingData, BatteryLightingErrors, BatteryLightingResponses, BatterySaverData, BatterySaverErrors, BatterySaverResponses, BatterySetLightingData, BatterySetLightingErrors, BatterySetLightingResponses, BatterySetSaverData, BatterySetSaverErrors, BatterySetSaverResponses, DeskFetchIccData, DeskFetchIccErrors, DeskFetchIccResponses, DeskIccData, DeskIccErrors, DeskIccResponses, DeskLocksData, DeskLocksErrors, DeskLocksResponses, DeskSetLockData, DeskSetLockErrors, DeskSetLockResponses, DockDeleteProfileData, DockDeleteProfileErrors, DockDeleteProfileResponses, DockDisconnectData, DockDisconnectErrors, DockDisconnectResponses, DockLightData, DockLightErrors, DockLightResponses, DockPrimeData, DockPrimeErrors, DockPrimeResponses, DockProfilesData, DockProfilesErrors, DockProfilesResponses, DockReconnectData, DockReconnectErrors, DockReconnectResponses, DockRenameProfileData, DockRenameProfileErrors, DockRenameProfileResponses, DockSaveProfileData, DockSaveProfileErrors, DockSaveProfileResponses, DockStatusData, DockStatusErrors, DockStatusResponses, EventsStreamData, EventsStreamErrors, EventsStreamResponse, EventsStreamResponses, FansDeleteProfileData, FansDeleteProfileErrors, FansDeleteProfileResponses, FansFansData, FansFansErrors, FansFansResponses, FansRenameProfileData, FansRenameProfileErrors, FansRenameProfileResponses, FansSaveProfileData, FansSaveProfileErrors, FansSaveProfileResponses, LightingEffectData, LightingEffectErrors, LightingEffectResponses, LightingEffectsData, LightingEffectsErrors, LightingEffectsResponses, LightingLightbarData, LightingLightbarErrors, LightingLightbarResponses, LightingOffData, LightingOffErrors, LightingOffResponses, LightingPerKeyData, LightingPerKeyErrors, LightingPerKeyResponses, LightingStatusData, LightingStatusErrors, LightingStatusResponses, LogstreamStreamData, LogstreamStreamErrors, LogstreamStreamResponse, LogstreamStreamResponses, PerformanceActivatePresetData, PerformanceActivatePresetErrors, PerformanceActivatePresetResponses, PerformanceApplyNativeData, PerformanceApplyNativeErrors, PerformanceApplyNativeResponses, PerformanceApplyPresetData, PerformanceApplyPresetErrors, PerformanceApplyPresetResponses, PerformanceDeletePresetData, PerformanceDeletePresetErrors, PerformanceDeletePresetResponses, PerformanceGpuModeData, PerformanceGpuModeErrors, PerformanceGpuModeResponses, PerformancePowerLimitsData, PerformancePowerLimitsErrors, PerformancePowerLimitsResponses, PerformancePresetsData, PerformancePresetsErrors, PerformancePresetsResponses, PerformanceRenamePresetData, PerformanceRenamePresetErrors, PerformanceRenamePresetResponses, PerformanceSavePresetData, PerformanceSavePresetErrors, PerformanceSavePresetResponses, PerformanceSetGpuModeData, PerformanceSetGpuModeErrors, PerformanceSetGpuModeResponses, PerformanceSetPresetOnPowerData, PerformanceSetPresetOnPowerErrors, PerformanceSetPresetOnPowerResponses, PerformanceToolRunsData, PerformanceToolRunsErrors, PerformanceToolRunsResponses, SystemAnswerGateData, SystemAnswerGateErrors, SystemAnswerGateResponses, SystemApplyData, SystemApplyErrors, SystemApplyResponses, SystemFoundAtBootData, SystemFoundAtBootErrors, SystemFoundAtBootResponses, SystemGateData, SystemGateErrors, SystemGateResponses, SystemHealthData, SystemHealthErrors, SystemHealthResponses, SystemRepairData, SystemRepairErrors, SystemRepairResponses, SystemServicesData, SystemServicesErrors, SystemServicesResponses, SystemSetChargeEstimateData, SystemSetChargeEstimateErrors, SystemSetChargeEstimateResponses, SystemSetMonitoringData, SystemSetMonitoringErrors, SystemSetMonitoringResponses, SystemStateData, SystemStateErrors, SystemStateResponses, SystemStatsCatalogData, SystemStatsCatalogErrors, SystemStatsCatalogResponses, SystemStatsNowData, SystemStatsNowErrors, SystemStatsNowResponses, SystemStatusData, SystemStatusErrors, SystemStatusResponses, SystemTelemetryData, SystemTelemetryErrors, SystemTelemetryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -424,15 +424,15 @@ export const lightingOff = <ThrowOnError extends boolean = false>(options?: Opti
 });
 
 /**
- * Chin Bar
+ * Lightbar
  *
  * The bar set, and recorded as intent, as /api/apply does: it is
  * volatile and reports nothing back, so the profile is the only place the
  * setting survives a power cycle.
  */
-export const lightingChinBar = <ThrowOnError extends boolean = false>(options: Options<LightingChinBarData, ThrowOnError>): RequestResult<LightingChinBarResponses, LightingChinBarErrors, ThrowOnError> => (options.client ?? client).post<LightingChinBarResponses, LightingChinBarErrors, ThrowOnError>({
+export const lightingLightbar = <ThrowOnError extends boolean = false>(options: Options<LightingLightbarData, ThrowOnError>): RequestResult<LightingLightbarResponses, LightingLightbarErrors, ThrowOnError> => (options.client ?? client).post<LightingLightbarResponses, LightingLightbarErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/rgb/chinbar',
+    url: '/api/rgb/lightbar',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -479,21 +479,21 @@ export const batterySetSaver = <ThrowOnError extends boolean = false>(options: O
 /**
  * Status
  */
-export const dockStatus = <ThrowOnError extends boolean = false>(options?: Options<DockStatusData, ThrowOnError>): RequestResult<DockStatusResponses, DockStatusErrors, ThrowOnError> => (options?.client ?? client).get<DockStatusResponses, DockStatusErrors, ThrowOnError>({ url: '/api/lpp', ...options });
+export const dockStatus = <ThrowOnError extends boolean = false>(options?: Options<DockStatusData, ThrowOnError>): RequestResult<DockStatusResponses, DockStatusErrors, ThrowOnError> => (options?.client ?? client).get<DockStatusResponses, DockStatusErrors, ThrowOnError>({ url: '/api/dock', ...options });
 
 /**
  * Profiles
  *
  * The dock profiles, each a fan and a pump curve, and the one in force.
  */
-export const dockProfiles = <ThrowOnError extends boolean = false>(options?: Options<DockProfilesData, ThrowOnError>): RequestResult<DockProfilesResponses, DockProfilesErrors, ThrowOnError> => (options?.client ?? client).get<DockProfilesResponses, DockProfilesErrors, ThrowOnError>({ url: '/api/lpp/profiles', ...options });
+export const dockProfiles = <ThrowOnError extends boolean = false>(options?: Options<DockProfilesData, ThrowOnError>): RequestResult<DockProfilesResponses, DockProfilesErrors, ThrowOnError> => (options?.client ?? client).get<DockProfilesResponses, DockProfilesErrors, ThrowOnError>({ url: '/api/dock/profiles', ...options });
 
 /**
  * Save Profile
  */
 export const dockSaveProfile = <ThrowOnError extends boolean = false>(options: Options<DockSaveProfileData, ThrowOnError>): RequestResult<DockSaveProfileResponses, DockSaveProfileErrors, ThrowOnError> => (options.client ?? client).post<DockSaveProfileResponses, DockSaveProfileErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/profiles/save',
+    url: '/api/dock/profiles/save',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -506,7 +506,7 @@ export const dockSaveProfile = <ThrowOnError extends boolean = false>(options: O
  */
 export const dockRenameProfile = <ThrowOnError extends boolean = false>(options: Options<DockRenameProfileData, ThrowOnError>): RequestResult<DockRenameProfileResponses, DockRenameProfileErrors, ThrowOnError> => (options.client ?? client).post<DockRenameProfileResponses, DockRenameProfileErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/profiles/rename',
+    url: '/api/dock/profiles/rename',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -519,7 +519,7 @@ export const dockRenameProfile = <ThrowOnError extends boolean = false>(options:
  */
 export const dockDeleteProfile = <ThrowOnError extends boolean = false>(options: Options<DockDeleteProfileData, ThrowOnError>): RequestResult<DockDeleteProfileResponses, DockDeleteProfileErrors, ThrowOnError> => (options.client ?? client).post<DockDeleteProfileResponses, DockDeleteProfileErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/profiles/delete',
+    url: '/api/dock/profiles/delete',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -535,7 +535,7 @@ export const dockDeleteProfile = <ThrowOnError extends boolean = false>(options:
  */
 export const dockLight = <ThrowOnError extends boolean = false>(options: Options<DockLightData, ThrowOnError>): RequestResult<DockLightResponses, DockLightErrors, ThrowOnError> => (options.client ?? client).post<DockLightResponses, DockLightErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/light',
+    url: '/api/dock/light',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -551,7 +551,7 @@ export const dockLight = <ThrowOnError extends boolean = false>(options: Options
  */
 export const dockPrime = <ThrowOnError extends boolean = false>(options?: Options<DockPrimeData, ThrowOnError>): RequestResult<DockPrimeResponses, DockPrimeErrors, ThrowOnError> => (options?.client ?? client).post<DockPrimeResponses, DockPrimeErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/prime',
+    url: '/api/dock/prime',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -566,7 +566,7 @@ export const dockPrime = <ThrowOnError extends boolean = false>(options?: Option
  */
 export const dockDisconnect = <ThrowOnError extends boolean = false>(options?: Options<DockDisconnectData, ThrowOnError>): RequestResult<DockDisconnectResponses, DockDisconnectErrors, ThrowOnError> => (options?.client ?? client).post<DockDisconnectResponses, DockDisconnectErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/disconnect',
+    url: '/api/dock/disconnect',
     ...options
 });
 
@@ -577,7 +577,7 @@ export const dockDisconnect = <ThrowOnError extends boolean = false>(options?: O
  */
 export const dockReconnect = <ThrowOnError extends boolean = false>(options?: Options<DockReconnectData, ThrowOnError>): RequestResult<DockReconnectResponses, DockReconnectErrors, ThrowOnError> => (options?.client ?? client).post<DockReconnectResponses, DockReconnectErrors, ThrowOnError>({
     security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
-    url: '/api/lpp/reconnect',
+    url: '/api/dock/reconnect',
     ...options
 });
 

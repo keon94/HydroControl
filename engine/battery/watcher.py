@@ -31,7 +31,7 @@ def on_battery(ext: bool | None) -> bool | None:
 
 class PowerWatcher:
     """Power Saver and battery lighting: `light` dims the keyboard and the
-    chin bar, `saver` engages Power Saver, `load` and `save` read and keep
+    lightbar, `saver` engages Power Saver, `load` and `save` read and keep
     the saved profile, and `hub` says when the machine wakes.
 
     Power Saver goes first, and lighting sees its effect: while engaged,

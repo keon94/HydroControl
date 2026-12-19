@@ -18,8 +18,8 @@ narrow JSON surface (FastAPI, served by uvicorn):
     POST /api/presets/on-power   {source: "ac"|"usbc"|"battery", id|null}: the preset a change to it applies
     POST /api/fan/profiles/{save,rename,delete}  a cooling's fan profiles; saving the one
                           in force writes it (which is in force is the preset's to say)
-    GET  /api/lpp/profiles                    the dock profiles: a fan and a pump curve each
-    POST /api/lpp/profiles/{save,rename,delete}  the same, for the dock
+    GET  /api/dock/profiles                    the dock profiles: a fan and a pump curve each
+    POST /api/dock/profiles/{save,rename,delete}  the same, for the dock
     POST /api/apply       reconcile hardware to the settings given; persist saves them
 
 and the rest, a module each in routes/: lighting, battery, the cooling dock,

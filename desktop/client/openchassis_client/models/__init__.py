@@ -16,8 +16,6 @@ from .charge_estimate_choice import ChargeEstimateChoice
 from .charge_estimate_set import ChargeEstimateSet
 from .charge_mode import ChargeMode
 from .check import Check
-from .chin_bar import ChinBar
-from .chin_bar_applied import ChinBarApplied
 from .cooling import Cooling
 from .coolings import Coolings
 from .cpu_freq import CpuFreq
@@ -92,6 +90,8 @@ from .icc_fetched import IccFetched
 from .interval import Interval
 from .light import Light
 from .light_effect import LightEffect
+from .lightbar import Lightbar
+from .lightbar_applied import LightbarApplied
 from .lighting_effects_response_lighting_effects import (
     LightingEffectsResponseLightingEffects,
 )
@@ -204,8 +204,6 @@ __all__ = (
     "ChargeEstimateSet",
     "ChargeMode",
     "Check",
-    "ChinBar",
-    "ChinBarApplied",
     "Cooling",
     "Coolings",
     "CpuFreq",
@@ -280,6 +278,8 @@ __all__ = (
     "Interval",
     "Light",
     "LightEffect",
+    "Lightbar",
+    "LightbarApplied",
     "LightingEffectsResponseLightingEffects",
     "LightingRun",
     "LockChoice",

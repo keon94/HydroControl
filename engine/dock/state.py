@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-engine.lpp.state — what the dock link keeps between runs: the address it
+engine.dock.state — what the dock link keeps between runs: the address it
 found the dock at, what the dock advertises as, whether the owner let it
 go, and the curves and light it is sent on every connect. A section of the
 machine's store, written only by the service's link.

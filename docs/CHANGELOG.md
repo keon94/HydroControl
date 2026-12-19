@@ -21,7 +21,15 @@
 - The page's own preferences (which statistics are shown, the panes'
   layout) are kept in the browser under the new name, so they start from
   their defaults once.
-- **The docs name no machine outside `vendors/`.** The chin bar's and the
+- **The chin bar is the lightbar, and `engine/lpp` is `engine/dock`.** The
+  lighting route is `/api/rgb/lightbar` (was `/api/rgb/chinbar`), the
+  profile's keys `lightbar_mode`, `lightbar_color`, `lightbar_brightness`
+  and `lightbar_speed` (were `chin_*`), the dock's routes `/api/dock/*`
+  (were `/api/lpp/*`), its log `openchassis.dock` and its environment
+  `OPENCHASSIS_DOCK` and `OPENCHASSIS_DOCK_MAC`. `sudo make install` renames
+  the saved `chin_*` keys, so the lightbar comes back as it was left; a
+  drop-in that sets `OPENCHASSIS_LPP*` needs the new names.
+- **The docs name no machine outside `vendors/`.** The lightbar's and the
   cooling dock's write-ups moved next to their code
   (`vendors/components/ite8233.md`, `vendors/brands/eluktronics/lpp.md`);
   the engine's docs describe the concepts.
@@ -257,7 +265,7 @@
 
 - What the service keeps is in one SQLite file, `/var/lib/openchassis/openchassis.db`:
   the profile (was `/etc/openchassis/profile.json`), the dock's state (was
-  `/etc/engine/lpp.json`), the firmware the owner accepted and the last
+  `/etc/openchassis/lpp.json`), the firmware the owner accepted and the last
   capture taken at boot (were beside it in `/var/lib/openchassis`). What each
   user keeps is in `~/.local/state/openchassis/user.db` (`$XDG_STATE_HOME`):
   the tray's figures (were in `~/.config/openchassis`). The page's layout stays in the browser.
@@ -577,7 +585,7 @@ they're missing.
 - A **Cooling dock** card on the Lighting page sets the dock's light:
   System (left as the dock sets it on connect, nothing sent), Static,
   Breathe, Rainbow, Breathe rainbow, or Off, with a colour for the effects
-  that take one. It's kept in /etc/engine/lpp.json and sent again on every
+  that take one. It's kept in /etc/openchassis/lpp.json and sent again on every
   connect, so it can be set while the dock is away.
 - The effects are the family's `dock.light` in config/, documented for this
   dock by watercooler-manager and Uniwill Control Utility; not yet
@@ -865,7 +873,7 @@ they're missing.
   up, so the fan doesn't hunt around a point.
 - The fixed fan slider and pump buttons are gone; a flat curve does the
   same. A saved fixed fan and pump become flat curves, so the dock runs as
-  it did. The curves are kept in `/etc/engine/lpp.json` and put back each
+  it did. The curves are kept in `/etc/openchassis/lpp.json` and put back each
   time the dock connects, including when they were set while it wasn't.
 - `POST /api/lpp/curves` (`{"fan": curve|null, "pump": curve|null}`, a
   curve being `{"points": [[°C, value], ...], "hysteresis_c": n}`)

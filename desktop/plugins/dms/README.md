@@ -14,7 +14,7 @@ what you reach for often:
 - **Graphics** — the current mode; switching opens the full app, because it is
   a firmware write that needs a reboot
 
-Per-key lighting, the chin bar, power-limit sliders, the curve editor, display
+Per-key lighting, the lightbar, power-limit sliders, the curve editor, display
 modes and the cooling dock stay in the full app (the ↗ button opens it).
 
 ## How it works

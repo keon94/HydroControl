@@ -10,7 +10,7 @@ import unittest
 from vendors.models import Cooling
 from vendors.protocols import DockAdapter
 
-from engine.lpp import events as lpp_events
+from engine.dock import events as dock_events
 from engine.support import bluez
 from engine.support.models import BtDevice
 from engine.storage.jsonfile import JsonFileSection
@@ -42,7 +42,7 @@ SPEAKER = BtDevice("11:22:33:44:55:66", "Speaker", True)
 
 
 def watch(devices, adapter=StubDock(), address=None):
-    return lpp_events.CoolingWatch(adapter=lambda: adapter,
+    return dock_events.CoolingWatch(adapter=lambda: adapter,
                                    connected=lambda: devices,
                                    address=lambda: address)
 
@@ -67,29 +67,29 @@ class CoolingWatchTest(unittest.TestCase):
     def test_bluez_unreachable_is_an_error_not_air(self):
         def broken():
             raise OSError("BlueZ: not running")
-        w = lpp_events.CoolingWatch(adapter=StubDock, connected=broken,
+        w = dock_events.CoolingWatch(adapter=StubDock, connected=broken,
                                     address=lambda: None)
         w.check()
         self.assertIsNone(w.state)
         self.assertIn("BlueZ", w.error)
 
     def test_kinds(self):
-        self.assertEqual([c.id for c in lpp_events.kinds(None)], ["air"])
-        self.assertEqual([c.name for c in lpp_events.kinds(StubDock())],
+        self.assertEqual([c.id for c in dock_events.kinds(None)], ["air"])
+        self.assertEqual([c.name for c in dock_events.kinds(StubDock())],
                          ["💨 Air", "💧 Water"])
 
     def test_listens_to_bluetooth(self):
-        self.assertEqual(lpp_events.cooling.subsystems, ("bluetooth",))
-        self.assertGreater(len(lpp_events.cooling.settle), 1,
+        self.assertEqual(dock_events.cooling.subsystems, ("bluetooth",))
+        self.assertGreater(len(dock_events.cooling.settle), 1,
                            "BlueZ lags the kernel's link: read again")
 
     def test_saved_address(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "lpp.json")
-            self.assertIsNone(lpp_events.saved_address(JsonFileSection(p)))
+            self.assertIsNone(dock_events.saved_address(JsonFileSection(p)))
             with open(p, "w") as f:
                 json.dump({"address": "eb:e8:ba:43:ba:17"}, f)
-            self.assertEqual(lpp_events.saved_address(JsonFileSection(p)), "EB:E8:BA:43:BA:17")
+            self.assertEqual(dock_events.saved_address(JsonFileSection(p)), "EB:E8:BA:43:BA:17")
 
 
 class BluezTest(unittest.TestCase):

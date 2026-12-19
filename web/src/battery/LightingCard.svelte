@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!--
-  The keyboard and chin bar while unplugged. The server applies the choice
-  on unplug, and gives back the keyboard's level and the chin bar on AC.
+  The keyboard and lightbar while unplugged. The server applies the choice
+  on unplug, and gives back the keyboard's level and the lightbar on AC.
 -->
 <script lang="ts">
   import type { BatteryLighting } from "$client";

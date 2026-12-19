@@ -325,52 +325,6 @@ export type Check = {
 };
 
 /**
- * ChinBar
- */
-export type ChinBar = {
-    /**
-     * Mode
-     */
-    mode?: string;
-    /**
-     * Color
-     */
-    color?: string;
-    /**
-     * Brightness
-     */
-    brightness?: number;
-    /**
-     * Speed
-     */
-    speed?: number;
-};
-
-/**
- * ChinBarApplied
- *
- * The bar's mode, and where it was saved as intent (or why not).
- */
-export type ChinBarApplied = {
-    /**
-     * Ok
-     */
-    ok: boolean;
-    /**
-     * Error
-     */
-    error?: string | null;
-    /**
-     * Mode
-     */
-    mode: string;
-    /**
-     * Persisted
-     */
-    persisted?: string | null;
-};
-
-/**
  * Cooling
  */
 export type Cooling = {
@@ -1839,6 +1793,52 @@ export type LightEffect = {
 };
 
 /**
+ * Lightbar
+ */
+export type Lightbar = {
+    /**
+     * Mode
+     */
+    mode?: string;
+    /**
+     * Color
+     */
+    color?: string;
+    /**
+     * Brightness
+     */
+    brightness?: number;
+    /**
+     * Speed
+     */
+    speed?: number;
+};
+
+/**
+ * LightbarApplied
+ *
+ * The bar's mode, and where it was saved as intent (or why not).
+ */
+export type LightbarApplied = {
+    /**
+     * Ok
+     */
+    ok: boolean;
+    /**
+     * Error
+     */
+    error?: string | null;
+    /**
+     * Mode
+     */
+    mode: string;
+    /**
+     * Persisted
+     */
+    persisted?: string | null;
+};
+
+/**
  * LightingRun
  *
  * What battery lighting did: whether it changed the lights, to which
@@ -2958,13 +2958,13 @@ export type RgbStatus = {
      */
     keyboard_error: string;
     /**
-     * Chinbar
+     * Lightbar
      */
-    chinbar: boolean;
+    lightbar: boolean;
     /**
-     * Chinbar Error
+     * Lightbar Error
      */
-    chinbar_error: string;
+    lightbar_error: string;
 };
 
 /**
@@ -3228,21 +3228,21 @@ export type Settings = {
      */
     power_saver?: string | null;
     /**
-     * Chin Mode
+     * Lightbar Mode
      */
-    chin_mode?: string | null;
+    lightbar_mode?: string | null;
     /**
-     * Chin Color
+     * Lightbar Color
      */
-    chin_color?: string | null;
+    lightbar_color?: string | null;
     /**
-     * Chin Brightness
+     * Lightbar Brightness
      */
-    chin_brightness?: number | null;
+    lightbar_brightness?: number | null;
     /**
-     * Chin Speed
+     * Lightbar Speed
      */
-    chin_speed?: number | null;
+    lightbar_speed?: number | null;
     /**
      * Kb Brightness
      */
@@ -4987,14 +4987,14 @@ export type LightingOffResponses = {
 
 export type LightingOffResponse = LightingOffResponses[keyof LightingOffResponses];
 
-export type LightingChinBarData = {
-    body: ChinBar;
+export type LightingLightbarData = {
+    body: Lightbar;
     path?: never;
     query?: never;
-    url: '/api/rgb/chinbar';
+    url: '/api/rgb/lightbar';
 };
 
-export type LightingChinBarErrors = {
+export type LightingLightbarErrors = {
     /**
      * Refused, or not done: why
      */
@@ -5005,16 +5005,16 @@ export type LightingChinBarErrors = {
     '5XX': Failure;
 };
 
-export type LightingChinBarError = LightingChinBarErrors[keyof LightingChinBarErrors];
+export type LightingLightbarError = LightingLightbarErrors[keyof LightingLightbarErrors];
 
-export type LightingChinBarResponses = {
+export type LightingLightbarResponses = {
     /**
      * Successful Response
      */
-    200: ChinBarApplied;
+    200: LightbarApplied;
 };
 
-export type LightingChinBarResponse = LightingChinBarResponses[keyof LightingChinBarResponses];
+export type LightingLightbarResponse = LightingLightbarResponses[keyof LightingLightbarResponses];
 
 export type BatteryLightingData = {
     body?: never;
@@ -5136,7 +5136,7 @@ export type DockStatusData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/lpp';
+    url: '/api/dock';
 };
 
 export type DockStatusErrors = {
@@ -5165,7 +5165,7 @@ export type DockProfilesData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/lpp/profiles';
+    url: '/api/dock/profiles';
 };
 
 export type DockProfilesErrors = {
@@ -5194,7 +5194,7 @@ export type DockSaveProfileData = {
     body: DockProfileSave;
     path?: never;
     query?: never;
-    url: '/api/lpp/profiles/save';
+    url: '/api/dock/profiles/save';
 };
 
 export type DockSaveProfileErrors = {
@@ -5223,7 +5223,7 @@ export type DockRenameProfileData = {
     body: DockProfileRename;
     path?: never;
     query?: never;
-    url: '/api/lpp/profiles/rename';
+    url: '/api/dock/profiles/rename';
 };
 
 export type DockRenameProfileErrors = {
@@ -5252,7 +5252,7 @@ export type DockDeleteProfileData = {
     body: DockProfileName;
     path?: never;
     query?: never;
-    url: '/api/lpp/profiles/delete';
+    url: '/api/dock/profiles/delete';
 };
 
 export type DockDeleteProfileErrors = {
@@ -5281,7 +5281,7 @@ export type DockLightData = {
     body: Light;
     path?: never;
     query?: never;
-    url: '/api/lpp/light';
+    url: '/api/dock/light';
 };
 
 export type DockLightErrors = {
@@ -5313,7 +5313,7 @@ export type DockPrimeData = {
     body?: Prime | null;
     path?: never;
     query?: never;
-    url: '/api/lpp/prime';
+    url: '/api/dock/prime';
 };
 
 export type DockPrimeErrors = {
@@ -5342,7 +5342,7 @@ export type DockDisconnectData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/lpp/disconnect';
+    url: '/api/dock/disconnect';
 };
 
 export type DockDisconnectErrors = {
@@ -5371,7 +5371,7 @@ export type DockReconnectData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/lpp/reconnect';
+    url: '/api/dock/reconnect';
 };
 
 export type DockReconnectErrors = {

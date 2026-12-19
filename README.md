@@ -4,7 +4,7 @@
 
 Linux control for laptops whose maker ships only a Windows control centre:
 performance modes, GPU mode, fans and temperatures, battery charging policy,
-keyboard and chin bar RGB, and an external cooling dock. It runs as a browser
+keyboard and lightbar RGB, and an external cooling dock. It runs as a browser
 UI, a desktop app and a tray icon on one small privileged daemon.
 
 OpenChassis is an engine, not a port for one model. What a machine is lives
@@ -19,7 +19,7 @@ Adding a machine means describing it, not changing the application.
 OpenChassis began as a fork of
 [HydroControl](https://github.com/Gumwars/HydroControl), by Avram Stanton and
 Gumwars: a Linux replacement for the Eluktronics Control Center, written for
-one machine, the HYDROC-16 G1. Its EC findings, the chin bar and dock
+one machine, the HYDROC-16 G1. Its EC findings, the lightbar and dock
 protocols, and its safety rules are the ground this project stands on. The
 fork was taken at HydroControl's commit `4a75553` (2026-12-03).
 
@@ -276,7 +276,7 @@ pipx install --force ite8291r3-ctl==0.4
 
 **Colours apply but revert, or writes fail intermittently** — something else is
 holding the device. One owner per device: openchassis-server drives the keyboard
-and the chin bar, so stop anything else that talks to `048d:600b` or
+and the lightbar, so stop anything else that talks to `048d:600b` or
 `048d:7001` (an old `kbctrld` from earlier versions, OpenRGB):
 
 ```bash
@@ -294,16 +294,16 @@ Hard-reload the page: `Ctrl+Shift+R`.
 The scripts in `tools/` ship alongside the app ([tools/README.md](tools/README.md)).
 None is needed for normal use — they exist so you can answer hardware questions
 on *your* machine instead of trusting what was observed on the development one.
-The chin bar ones write only to the chin bar, which is volatile: a full power
+The lightbar ones write only to the lightbar, which is volatile: a full power
 cycle clears anything they do. A chassis may have its own, described on its page.
 
-### Chin bar effects
+### Lightbar effects
 
-Which effects the chin bar runs, and how that was established, is in
+Which effects the lightbar runs, and how that was established, is in
 [vendors/components/ite8233.md](vendors/components/ite8233.md). A bar that
 disagrees with its table is a firmware difference worth reporting.
 
-### `tools/lb_set_color.py` — set the chin bar from a script
+### `tools/lb_set_color.py` — set the lightbar from a script
 
 A minimal one-shot setter with no dependencies on the rest of the app — useful
 for confirming the bar responds at all without starting the daemon, and for
@@ -463,7 +463,7 @@ With no dock in range it rescans once a minute. If you don't have one, or
 want another program to drive it, turn the link off:
 
 ```bash
-sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_LPP=off
+sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_DOCK=off
 sudo systemctl restart openchassis-server
 ```
 
@@ -496,7 +496,7 @@ address instead of by name:
 
 ```bash
 bluetoothctl devices                  # find its MAC
-sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_LPP_MAC=XX:XX:...
+sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_DOCK_MAC=XX:XX:...
 ```
 
 ---
@@ -543,8 +543,8 @@ uname -r
 
 Plus what you expected versus what happened. If a control did nothing, the
 server's terminal output matters — it logs the per-setting result of every
-apply. For anything involving the chin bar, include the table from
-the chin bar effect table under [Diagnostic scripts](#diagnostic-scripts).
+apply. For anything involving the lightbar, include the table from
+the lightbar effect table under [Diagnostic scripts](#diagnostic-scripts).
 
 Particularly interested in:
 

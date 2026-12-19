@@ -52,7 +52,7 @@
   const dock = new DockPage(daemon);
   // The dock's section is listed while its link runs: it goes when the link does.
   $effect(() => {
-    if (section === "lpp" && !daemon.dockRunning) section = "overview";
+    if (section === "dock" && !daemon.dockRunning) section = "overview";
   });
   const perf = new PerfPage(daemon);
 
@@ -90,14 +90,14 @@
         {#if section === "overview"}
           <Overview {daemon} {prefs} />
         {:else if section === "perf"}
-          <Perf {daemon} page={perf} onOpenFans={openFans} onOpenDock={() => { section = "lpp"; }} />
+          <Perf {daemon} page={perf} onOpenFans={openFans} onOpenDock={() => { section = "dock"; }} />
         {:else if section === "batt"}
           <Battery {daemon} />
         {:else if section === "light"}
           <Lighting {daemon} page={lighting} />
         {:else if section === "fans"}
           <Fans {daemon} page={fans} />
-        {:else if section === "lpp"}
+        {:else if section === "dock"}
           <Dock {daemon} page={dock} />
         {:else if section === "sys"}
           <System {daemon} />

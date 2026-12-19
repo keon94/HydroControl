@@ -118,11 +118,11 @@ class Served(unittest.TestCase):
 
     def test_the_gpu_and_the_dock_asked_only_for_their_own(self):
         with mock.patch.object(self.d.gpu_telemetry, "get", return_value={}) as gpu, \
-             mock.patch.object(self.d, "lpp", return_value={"present": False}) as lpp:
+             mock.patch.object(self.d, "ask_dock", return_value={"present": False}) as dock:
             self.client.get("/api/stats?items=cpu_temp,battery_pct")
-            self.assertEqual((gpu.call_count, lpp.call_count), (0, 0))
+            self.assertEqual((gpu.call_count, dock.call_count), (0, 0))
             self.client.get("/api/stats?items=gpu_core,dock_pump")
-            self.assertEqual((gpu.call_count, lpp.call_count), (1, 1))
+            self.assertEqual((gpu.call_count, dock.call_count), (1, 1))
 
     def test_full_is_where_the_saved_charge_mode_stops(self):
         self.d.hw._charge_modes = lambda: [{"id": "balanced", "limit_pct": 80}]

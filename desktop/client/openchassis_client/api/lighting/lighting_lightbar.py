@@ -5,21 +5,21 @@ import httpx2
 
 from ... import errors
 from ...client import AuthenticatedClient, Client
-from ...models.chin_bar import ChinBar
-from ...models.chin_bar_applied import ChinBarApplied
 from ...models.failure import Failure
+from ...models.lightbar import Lightbar
+from ...models.lightbar_applied import LightbarApplied
 from ...types import Response
 
 
 def _get_kwargs(
     *,
-    body: ChinBar,
+    body: Lightbar,
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/rgb/chinbar",
+        "url": "/api/rgb/lightbar",
     }
 
     _kwargs["json"] = body.to_dict()
@@ -32,9 +32,9 @@ def _get_kwargs(
 
 def _parse_response(
     *, client: AuthenticatedClient | Client, response: httpx2.Response
-) -> ChinBarApplied | Failure | None:
+) -> Failure | LightbarApplied | None:
     if response.status_code == 200:
-        response_200 = ChinBarApplied.from_dict(response.json())
+        response_200 = LightbarApplied.from_dict(response.json())
 
         return response_200
 
@@ -56,7 +56,7 @@ def _parse_response(
 
 def _build_response(
     *, client: AuthenticatedClient | Client, response: httpx2.Response
-) -> Response[ChinBarApplied | Failure]:
+) -> Response[Failure | LightbarApplied]:
     return Response(
         status_code=HTTPStatus(response.status_code),
         content=response.content,
@@ -68,23 +68,23 @@ def _build_response(
 def sync_detailed(
     *,
     client: AuthenticatedClient,
-    body: ChinBar,
-) -> Response[ChinBarApplied | Failure]:
-    """Chin Bar
+    body: Lightbar,
+) -> Response[Failure | LightbarApplied]:
+    """Lightbar
 
      The bar set, and recorded as intent, as /api/apply does: it is
     volatile and reports nothing back, so the profile is the only place the
     setting survives a power cycle.
 
     Args:
-        body (ChinBar):
+        body (Lightbar):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx2.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[ChinBarApplied | Failure]
+        Response[Failure | LightbarApplied]
     """
 
     kwargs = _get_kwargs(
@@ -101,23 +101,23 @@ def sync_detailed(
 def sync(
     *,
     client: AuthenticatedClient,
-    body: ChinBar,
-) -> ChinBarApplied | Failure | None:
-    """Chin Bar
+    body: Lightbar,
+) -> Failure | LightbarApplied | None:
+    """Lightbar
 
      The bar set, and recorded as intent, as /api/apply does: it is
     volatile and reports nothing back, so the profile is the only place the
     setting survives a power cycle.
 
     Args:
-        body (ChinBar):
+        body (Lightbar):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx2.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        ChinBarApplied | Failure
+        Failure | LightbarApplied
     """
 
     return sync_detailed(
@@ -129,23 +129,23 @@ def sync(
 async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
-    body: ChinBar,
-) -> Response[ChinBarApplied | Failure]:
-    """Chin Bar
+    body: Lightbar,
+) -> Response[Failure | LightbarApplied]:
+    """Lightbar
 
      The bar set, and recorded as intent, as /api/apply does: it is
     volatile and reports nothing back, so the profile is the only place the
     setting survives a power cycle.
 
     Args:
-        body (ChinBar):
+        body (Lightbar):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx2.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[ChinBarApplied | Failure]
+        Response[Failure | LightbarApplied]
     """
 
     kwargs = _get_kwargs(
@@ -160,23 +160,23 @@ async def asyncio_detailed(
 async def asyncio(
     *,
     client: AuthenticatedClient,
-    body: ChinBar,
-) -> ChinBarApplied | Failure | None:
-    """Chin Bar
+    body: Lightbar,
+) -> Failure | LightbarApplied | None:
+    """Lightbar
 
      The bar set, and recorded as intent, as /api/apply does: it is
     volatile and reports nothing back, so the profile is the only place the
     setting survives a power cycle.
 
     Args:
-        body (ChinBar):
+        body (Lightbar):
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
         httpx2.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        ChinBarApplied | Failure
+        Failure | LightbarApplied
     """
 
     return (

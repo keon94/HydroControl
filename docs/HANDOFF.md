@@ -106,7 +106,7 @@ engine/            the engine: knows no machine, asks vendors/ for capabilities
   performance/     the firmware's own modes, presets, the profile button
   fans/            fan curves: checks, profiles per cooling, the service for them
   gpu/ battery/    one package per feature the user sees ...
-  lighting/ keyboard/ display/ lpp/
+  lighting/ keyboard/ display/ dock/
   security/        the API token and trusted paths
   support/         dependency probes, kernel module checks
 web/               the page: Svelte + TypeScript in src/, built to dist/ (make web)

@@ -1933,19 +1933,19 @@
         ]
       }
     },
-    "/api/rgb/chinbar": {
+    "/api/rgb/lightbar": {
       "post": {
         "tags": [
           "lighting"
         ],
-        "summary": "Chin Bar",
+        "summary": "Lightbar",
         "description": "The bar set, and recorded as intent, as /api/apply does: it is\nvolatile and reports nothing back, so the profile is the only place the\nsetting survives a power cycle.",
-        "operationId": "lighting_chin_bar",
+        "operationId": "lighting_lightbar",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChinBar"
+                "$ref": "#/components/schemas/Lightbar"
               }
             }
           },
@@ -1957,7 +1957,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ChinBarApplied"
+                  "$ref": "#/components/schemas/LightbarApplied"
                 }
               }
             }
@@ -2180,7 +2180,7 @@
         ]
       }
     },
-    "/api/lpp": {
+    "/api/dock": {
       "get": {
         "tags": [
           "dock"
@@ -2221,7 +2221,7 @@
         }
       }
     },
-    "/api/lpp/profiles": {
+    "/api/dock/profiles": {
       "get": {
         "tags": [
           "dock"
@@ -2263,7 +2263,7 @@
         }
       }
     },
-    "/api/lpp/profiles/save": {
+    "/api/dock/profiles/save": {
       "post": {
         "tags": [
           "dock"
@@ -2319,7 +2319,7 @@
         ]
       }
     },
-    "/api/lpp/profiles/rename": {
+    "/api/dock/profiles/rename": {
       "post": {
         "tags": [
           "dock"
@@ -2375,7 +2375,7 @@
         ]
       }
     },
-    "/api/lpp/profiles/delete": {
+    "/api/dock/profiles/delete": {
       "post": {
         "tags": [
           "dock"
@@ -2431,7 +2431,7 @@
         ]
       }
     },
-    "/api/lpp/light": {
+    "/api/dock/light": {
       "post": {
         "tags": [
           "dock"
@@ -2488,7 +2488,7 @@
         ]
       }
     },
-    "/api/lpp/prime": {
+    "/api/dock/prime": {
       "post": {
         "tags": [
           "dock"
@@ -2552,7 +2552,7 @@
         ]
       }
     },
-    "/api/lpp/disconnect": {
+    "/api/dock/disconnect": {
       "post": {
         "tags": [
           "dock"
@@ -2599,7 +2599,7 @@
         ]
       }
     },
-    "/api/lpp/reconnect": {
+    "/api/dock/reconnect": {
       "post": {
         "tags": [
           "dock"
@@ -3435,75 +3435,6 @@
         ],
         "title": "Check",
         "description": "One check of the install and the hardware."
-      },
-      "ChinBar": {
-        "properties": {
-          "mode": {
-            "type": "string",
-            "title": "Mode",
-            "default": "static"
-          },
-          "color": {
-            "type": "string",
-            "title": "Color",
-            "default": "#8CBF73"
-          },
-          "brightness": {
-            "type": "integer",
-            "title": "Brightness",
-            "default": 100
-          },
-          "speed": {
-            "type": "integer",
-            "title": "Speed",
-            "default": 5
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "ChinBar"
-      },
-      "ChinBarApplied": {
-        "properties": {
-          "ok": {
-            "type": "boolean",
-            "title": "Ok"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "mode": {
-            "type": "string",
-            "title": "Mode"
-          },
-          "persisted": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Persisted"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "ok",
-          "mode"
-        ],
-        "title": "ChinBarApplied",
-        "description": "The bar's mode, and where it was saved as intent (or why not)."
       },
       "Cooling": {
         "properties": {
@@ -6427,6 +6358,75 @@
         "title": "LightEffect",
         "description": "An effect the dock's light runs; `own_colors`: the colour is ignored."
       },
+      "Lightbar": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "static"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color",
+            "default": "#8CBF73"
+          },
+          "brightness": {
+            "type": "integer",
+            "title": "Brightness",
+            "default": 100
+          },
+          "speed": {
+            "type": "integer",
+            "title": "Speed",
+            "default": 5
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Lightbar"
+      },
+      "LightbarApplied": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "persisted": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persisted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ok",
+          "mode"
+        ],
+        "title": "LightbarApplied",
+        "description": "The bar's mode, and where it was saved as intent (or why not)."
+      },
       "LightingRun": {
         "properties": {
           "changed": {
@@ -8513,13 +8513,13 @@
             "type": "string",
             "title": "Keyboard Error"
           },
-          "chinbar": {
+          "lightbar": {
             "type": "boolean",
-            "title": "Chinbar"
+            "title": "Lightbar"
           },
-          "chinbar_error": {
+          "lightbar_error": {
             "type": "string",
-            "title": "Chinbar Error"
+            "title": "Lightbar Error"
           }
         },
         "additionalProperties": false,
@@ -8527,8 +8527,8 @@
         "required": [
           "keyboard",
           "keyboard_error",
-          "chinbar",
-          "chinbar_error"
+          "lightbar",
+          "lightbar_error"
         ],
         "title": "RgbStatus",
         "description": "Whether each light is there; why not, or what drives it."
@@ -9147,7 +9147,7 @@
             ],
             "title": "Power Saver"
           },
-          "chin_mode": {
+          "lightbar_mode": {
             "anyOf": [
               {
                 "type": "string"
@@ -9156,9 +9156,9 @@
                 "type": "null"
               }
             ],
-            "title": "Chin Mode"
+            "title": "Lightbar Mode"
           },
-          "chin_color": {
+          "lightbar_color": {
             "anyOf": [
               {
                 "type": "string"
@@ -9167,9 +9167,9 @@
                 "type": "null"
               }
             ],
-            "title": "Chin Color"
+            "title": "Lightbar Color"
           },
-          "chin_brightness": {
+          "lightbar_brightness": {
             "anyOf": [
               {
                 "type": "integer"
@@ -9178,9 +9178,9 @@
                 "type": "null"
               }
             ],
-            "title": "Chin Brightness"
+            "title": "Lightbar Brightness"
           },
-          "chin_speed": {
+          "lightbar_speed": {
             "anyOf": [
               {
                 "type": "integer"
@@ -9189,7 +9189,7 @@
                 "type": "null"
               }
             ],
-            "title": "Chin Speed"
+            "title": "Lightbar Speed"
           },
           "kb_brightness": {
             "anyOf": [

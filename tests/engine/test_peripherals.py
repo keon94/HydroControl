@@ -44,7 +44,7 @@ class MachinePeripherals(unittest.TestCase):
             return machine.peripherals()
 
     def test_before_the_chassis_can_be_read_dmi_names_the_variant(self):
-        """The chin bar is restored at boot, maybe before acpi_call loads."""
+        """The lightbar is restored at boot, maybe before acpi_call loads."""
         p = self.by_dmi(G2_DMI)
         self.assertIsNotNone(p.keyboard)
         self.assertIsNotNone(p.lightbar)

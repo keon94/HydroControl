@@ -6,7 +6,7 @@ import {
   buildKeys, clicked, clickOf, defaultColors, KEYS, labelSize, paintKeys, regionKeys, regionOf, selectionText, shortcutOf,
 } from "./keys";
 import {
-  appliedText, chinFromProfile, chinTakes, dockLightChoices, dockLightColor, dockLightOffered, dockLightShown,
+  appliedText, lightbarFromProfile, lightbarTakes, dockLightChoices, dockLightColor, dockLightOffered, dockLightShown,
   effectChoices, effectColorName, effectTakes, keyboardTab, lightMissing, lightTag, shownEffect, wireSpeed,
 } from "./lighting";
 
@@ -207,30 +207,30 @@ describe("the keyboard's views", () => {
   });
 });
 
-describe("the chin bar", () => {
+describe("the lightbar", () => {
   it("is the profile's until changed, its speed read back from the wire", () => {
-    expect(chinFromProfile({ chin_mode: "wave", chin_color: "#112233", chin_brightness: 40, chin_speed: 3 }))
+    expect(lightbarFromProfile({ lightbar_mode: "wave", lightbar_color: "#112233", lightbar_brightness: 40, lightbar_speed: 3 }))
       .toEqual({ mode: "wave", color: "#112233", brightness: 40, speed: 8 });
-    expect(chinFromProfile(null)).toEqual({ mode: "static", color: "#8CBF73", brightness: 100, speed: 5 });
+    expect(lightbarFromProfile(null)).toEqual({ mode: "static", color: "#8CBF73", brightness: 100, speed: 5 });
   });
 
   it("offers speed only where the mode animates, and colour only where it uses one", () => {
-    expect(chinTakes("static")).toEqual({ speed: false, color: true });
-    expect(chinTakes("breathing")).toEqual({ speed: true, color: true });
-    expect(chinTakes("wave")).toEqual({ speed: true, color: false });
-    expect(chinTakes("catchup")).toEqual({ speed: true, color: false });
+    expect(lightbarTakes("static")).toEqual({ speed: false, color: true });
+    expect(lightbarTakes("breathing")).toEqual({ speed: true, color: true });
+    expect(lightbarTakes("wave")).toEqual({ speed: true, color: false });
+    expect(lightbarTakes("catchup")).toEqual({ speed: true, color: false });
   });
 });
 
 describe("the lights' tags", () => {
-  const status = { keyboard: true, keyboard_error: "ite8291r3-ctl 0.4", chinbar: false, chinbar_error: "no bar in config/" };
+  const status = { keyboard: true, keyboard_error: "ite8291r3-ctl 0.4", lightbar: false, lightbar_error: "no bar in config/" };
 
   it("say what drives a light, or that it isn't there and why", () => {
     expect(lightTag(status, "keyboard")).toBe("ite8291r3-ctl 0.4");
     expect(lightMissing(status, "keyboard")).toBeNull();
-    expect(lightTag(status, "chinbar")).toBe("not found");
-    expect(lightMissing(status, "chinbar")).toBe("no bar in config/");
-    expect(lightTag({ ...status, chinbar: true, chinbar_error: "" }, "chinbar")).toBeNull();
+    expect(lightTag(status, "lightbar")).toBe("not found");
+    expect(lightMissing(status, "lightbar")).toBe("no bar in config/");
+    expect(lightTag({ ...status, lightbar: true, lightbar_error: "" }, "lightbar")).toBeNull();
     expect(lightTag(null, "keyboard")).toBeNull();
   });
 });

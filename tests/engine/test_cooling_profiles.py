@@ -23,11 +23,11 @@ from unittest import mock
 
 from engine.fans import profiles as fp
 from engine.fans.curves import as_lists
-from engine.lpp import events as lpp_events
-from engine.lpp import profiles as dp
-from engine.lpp.curves import CurveError, check_fan
-from engine.lpp.models import DockCurves
-from engine.lpp.profile_service import DockProfiles
+from engine.dock import events as dock_events
+from engine.dock import profiles as dp
+from engine.dock.curves import CurveError, check_fan
+from engine.dock.models import DockCurves
+from engine.dock.profile_service import DockProfiles
 from engine.core.models import ProfileRefs
 from engine.performance import cooling as pc
 from engine.performance import presets
@@ -59,7 +59,7 @@ def fans_and_dock() -> dict:
 
 
 class DockProfileList(unittest.TestCase):
-    """engine.lpp.profiles: the dock's profiles, by name."""
+    """engine.dock.profiles: the dock's profiles, by name."""
 
     def test_the_systems_first_then_the_users(self):
         got = dp.profiles(DOCK, fans_and_dock())
@@ -215,13 +215,13 @@ class Driven(ServerStub):
     force; the pages only make and change them."""
 
     def setUp(self):
-        p = mock.patch.object(lpp_events, "dock", return_value=DOCK)
+        p = mock.patch.object(dock_events, "dock", return_value=DOCK)
         p.start()
         self.addCleanup(p.stop)
         super().setUp()
         self.now = "air"
         self.cooling = lambda: self.now
-        self.kinds = lambda: [lpp_events.AIR, WATER]
+        self.kinds = lambda: [dock_events.AIR, WATER]
         self.profile = fans_and_dock()
         p = mock.patch.object(self.d.dock, "call", return_value={"ok": True})
         self.link = p.start()

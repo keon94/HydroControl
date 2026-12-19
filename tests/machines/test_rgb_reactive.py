@@ -148,10 +148,10 @@ class ColourCorrectionTest(unittest.TestCase):
             rgb.apply_per_key({"m3_7": "#FFFFFF"}, correct=False)
         self.assertEqual(kb.per_key[0][0], {(0, 0): (0xFF, 0xFF, 0xFF)})
 
-    def test_the_chin_bar_is_not_corrected(self):
+    def test_the_lightbar_is_not_corrected(self):
         """A different device type. The doc is explicit: raw RGB."""
         import inspect
-        src = inspect.getsource(rgb.chinbar)
+        src = inspect.getsource(rgb.lightbar)
         self.assertNotIn("correct_rgb", src)
 
 

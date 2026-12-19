@@ -21,7 +21,7 @@ stands for, what the button puts in force when it reaches that mode, and
 the button walks the categories in the machine's order.
 
 Each preset has settings for each cooling the machine can be in: air, its
-own, and a dock's while one is connected (engine.lpp.events). They're the
+own, and a dock's while one is connected (engine.dock.events). They're the
 same preset, in the same category, active or not as one; which settings
 are in force follows the cooling. A built-in's are the same in every
 cooling. The user's are stored under "cooling", by cooling id; one with
@@ -35,7 +35,7 @@ in force. Neither named, a change of power source changes no preset.
 
 Each cooling's settings also name what cools: a fan profile of that
 cooling (engine.fans.profiles), and in a dock's cooling a dock profile
-(engine.lpp.profiles); each None for the system's. Putting the preset in
+(engine.dock.profiles); each None for the system's. Putting the preset in
 force puts those in force, so the Fans and Cooling Dock pages only make
 and change profiles. A built-in leaves both to the system.
 
@@ -54,9 +54,9 @@ import re
 from collections.abc import Mapping
 
 from engine.battery.events import AC, BATTERY, USBC
+from engine.dock import profiles as dockprofiles
+from engine.dock.events import AIR
 from engine.fans import profiles as fanprofiles
-from engine.lpp import profiles as dockprofiles
-from engine.lpp.events import AIR
 from engine.performance import modes, tools
 from engine.performance.models import Preset
 

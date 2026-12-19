@@ -618,14 +618,14 @@ class CoolingApplying(ServerStub):
 
     def setUp(self):
         super().setUp()
-        from engine.lpp import events as lpp_events
+        from engine.dock import events as dock_events
         from vendors.models import Cooling
         self.water = Cooling("water", "Water", "💧")
-        self.watch = lpp_events.cooling
+        self.watch = dock_events.cooling
         was = self.watch.state
         self.addCleanup(setattr, self.watch, "state", was)
         self.watch.state = "water"
-        self.kinds = lambda: [lpp_events.AIR, self.water]
+        self.kinds = lambda: [dock_events.AIR, self.water]
         self.profile = {presets.KEY: [mine(**WET)]}
 
     def test_applies_the_settings_for_the_cooling_in_force(self):
@@ -742,7 +742,7 @@ class PowerFollowing(ServerStub):
         hub = mock.Mock()
         with mock.patch.object(daemon.events, "hub", hub), \
              mock.patch.object(daemon.battery_events, "power_source", power), \
-             mock.patch.object(daemon.lpp_events, "cooling", cooling), \
+             mock.patch.object(daemon.dock_events, "cooling", cooling), \
              mock.patch.object(self.d.presets, "follow_power") as fp, \
              mock.patch.object(self.d.presets, "follow_cooling") as fc:
             self.d._subscribe()

@@ -216,11 +216,11 @@ def check_prerequisites(plat: Platform) -> dict:
         extra.append(plat.acpi_call_hint())
 
     # tuxedo-drivers blacklists uniwill_laptop (so it is not autoloaded) and
-    # binds its own ite_8291 / ite_8291_lb to the keyboard and chin bar,
+    # binds its own ite_8291 / ite_8291_lb to the keyboard and lightbar,
     # which OpenChassis drives from user space: the two fight over both, and
     # TUXEDO Control Center's daemon crashes when the keyboard is taken.
     if modinfo_ok("ite_8291") or modinfo_ok("tuxedo_keyboard"):
-        warn("tuxedo-drivers is installed: it competes for the keyboard and chin bar RGB\n"
+        warn("tuxedo-drivers is installed: it competes for the keyboard and lightbar RGB\n"
              "       and blacklists uniwill_laptop. Remove it (and TUXEDO Control Center) first.")
 
     if secure_boot_on():
@@ -559,7 +559,7 @@ def has_dock(variant: Variant | None) -> bool:
 
 SERVICE = "openchassis-server"
 # Units an older install put in: their work is now openchassis-server's own
-# (engine.apply's apply service, engine.lpp.service's dock link).
+# (engine.apply's apply service, engine.dock.service's dock link).
 RETIRED_UNITS = ("hydroc-apply", "hydroc-resume", "hydroc-lpp")
 
 

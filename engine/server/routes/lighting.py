@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-engine.server.routes.lighting — the keyboard's RGB and the chin bar.
+engine.server.routes.lighting — the keyboard's RGB and the lightbar.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from engine.lighting import rgb
 from engine.server.daemon import Daemon
 from engine.server.deps import DaemonDep
 from engine.server.models.base import Done
-from engine.server.models.lighting import (ChinBar, ChinBarApplied, Effect, EffectApplied,
+from engine.server.models.lighting import (Lightbar, LightbarApplied, Effect, EffectApplied,
                                            PerKey, PerKeyApplied, RgbStatus)
 from engine.server.routing import router
 
@@ -20,8 +20,8 @@ routes = router("lighting")
 @routes.get("/api/rgb/status")
 def status() -> RgbStatus:
     kb_ok, kb_why = rgb.keyboard_available()
-    cb_ok, cb_why = rgb.chinbar_available()
-    return RgbStatus(keyboard=kb_ok, keyboard_error=kb_why, chinbar=cb_ok, chinbar_error=cb_why)
+    cb_ok, cb_why = rgb.lightbar_available()
+    return RgbStatus(keyboard=kb_ok, keyboard_error=kb_why, lightbar=cb_ok, lightbar_error=cb_why)
 
 
 @routes.get("/api/rgb/effects")
@@ -55,21 +55,21 @@ def off(d: DaemonDep) -> Done:
     return Done.model_validate(res)
 
 
-@routes.post("/api/rgb/chinbar")
-def chin_bar(d: DaemonDep, body: ChinBar) -> ChinBarApplied:
+@routes.post("/api/rgb/lightbar")
+def lightbar(d: DaemonDep, body: Lightbar) -> LightbarApplied:
     """The bar set, and recorded as intent, as /api/apply does: it is
     volatile and reports nothing back, so the profile is the only place the
     setting survives a power cycle."""
-    result = rgb.chinbar(body.mode, hexcol=body.color, brightness=body.brightness,
+    result = rgb.lightbar(body.mode, hexcol=body.color, brightness=body.brightness,
                          speed=body.speed)
     if result.get("ok"):
-        chosen = {"chin_mode": body.mode, "chin_color": body.color,
-                  "chin_brightness": body.brightness, "chin_speed": body.speed}
+        chosen = {"lightbar_mode": body.mode, "lightbar_color": body.color,
+                  "lightbar_brightness": body.brightness, "lightbar_speed": body.speed}
         try:
             result["persisted"] = d.update(lambda profile: {**profile, **chosen})
         except OSError as e:
             result["persisted"] = f"failed: {e}"
-    return ChinBarApplied.model_validate(result)
+    return LightbarApplied.model_validate(result)
 
 
 def _remember_brightness(d: Daemon, result: dict, value: int | None) -> None:

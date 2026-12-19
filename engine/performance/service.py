@@ -16,10 +16,10 @@ from collections.abc import Callable
 
 from engine.core import machine
 from engine.core.hardware import Hardware
+from engine.dock.events import AIR
+from engine.dock.profile_service import DockProfiles
 from engine.fans import profiles as fanprofiles
 from engine.fans.service import FanService
-from engine.lpp.events import AIR
-from engine.lpp.profile_service import DockProfiles
 from engine.performance import modes as nativemode
 from engine.performance import power, presets, tools
 from engine.support import notify

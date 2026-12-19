@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The records engine.lpp passes around."""
+"""The records engine.dock passes around."""
 
 from __future__ import annotations
 

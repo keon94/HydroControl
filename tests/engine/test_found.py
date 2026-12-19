@@ -45,7 +45,7 @@ class DifferencesTest(unittest.TestCase):
     def test_settings_the_hardware_cannot_report_are_skipped(self):
         """Intent carries keys read_state has no reading for. Those are not
         disagreements, they are absences."""
-        self.assertEqual(found.differences({}, {"chin_color": "#FFFFFF"}), [])
+        self.assertEqual(found.differences({}, {"lightbar_color": "#FFFFFF"}), [])
 
     def test_a_reading_of_none_is_an_absence_too(self):
         """read_state() reports charge_threshold as None since the driver

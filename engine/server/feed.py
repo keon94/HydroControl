@@ -47,7 +47,7 @@ def figures(d: Daemon, items: str, readings: dict | None = None) -> Stats:
     needs = {s.needs for s in chosen}
     profile = d.load()[0]
     tel = readings if readings is not None else d.readings(gpu=stats.GPU in needs)
-    f = Figures(tel=tel, dock=d.lpp({"op": "status"}) if stats.DOCK in needs else {},
+    f = Figures(tel=tel, dock=d.ask_dock({"op": "status"}) if stats.DOCK in needs else {},
                 charge_stop=d.hw.charge_stop(profile))
     return Stats(rows=[s.row(f) for s in chosen], preset_seq=d.presets.seq,
                  poll_ms=interval_ms(d))

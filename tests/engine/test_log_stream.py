@@ -38,10 +38,10 @@ class RecentTest(unittest.TestCase):
             r.handle(record(f"old {i}"))
         kept, q = r.subscribe(after=1)
         self.assertEqual([x.msg for x in kept], ["old 1", "old 2"])
-        r.handle(record("new", logging.WARNING, "openchassis.lpp"))
+        r.handle(record("new", logging.WARNING, "openchassis.dock"))
         line = q.get_nowait()
         self.assertEqual((line.seq, line.level, line.name, line.msg),
-                         (4, "WARNING", "openchassis.lpp", "new"))
+                         (4, "WARNING", "openchassis.dock", "new"))
 
     def test_a_listener_that_stops_reading_never_holds_up_the_log(self):
         r = logs.Recent()

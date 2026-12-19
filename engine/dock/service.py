@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-engine.lpp.service — the Bluetooth LE link to the cooling dock, as one of the
+engine.dock.service — the Bluetooth LE link to the cooling dock, as one of the
 server's services.
 
 It runs on a thread of its own, with its own asyncio loop, because bleak
@@ -10,7 +10,7 @@ requests, not the EC. The server reaches it with DockService.call, which
 runs one request on that loop and waits for the answer.
 
 The dock is optional hardware. On a machine with none in config/, without
-bleak importable by root, or with OPENCHASSIS_LPP=off in the server's
+bleak importable by root, or with OPENCHASSIS_DOCK=off in the server's
 environment, the service doesn't start a link, says why, and the UI hides
 the dock's section -- that is the whole failure mode, and nothing else
 degrades. bleak is imported only here, and only when there is a dock to
@@ -22,7 +22,7 @@ Another program holding it (LibreLPP's daemon) has to be stopped.
 What the dock advertises as and the frames it takes come from config/ and
 vendors/, as this machine's DockAdapter (machine.peripherals().dock).
 
-The fan and the pump are each the system's or a curve (engine.lpp.curves).
+The fan and the pump are each the system's or a curve (engine.dock.curves).
 The system's: nothing is sent after the connect sequence, so the dock runs
 at what that sets, or at what other software tells it. A curve: every
 FOLLOW_SECONDS the hotter of the CPU and GPU is read, and the fan or pump
@@ -56,9 +56,9 @@ from vendors.protocols import DockAdapter
 from engine.core import machine
 from engine.core.hardware import reader
 from engine.core.services import Service
-from engine.lpp import curves, light
-from engine.lpp.models import DockCurves
-from engine.lpp.state import open_state
+from engine.dock import curves, light
+from engine.dock.models import DockCurves
+from engine.dock.state import open_state
 from engine.storage.base import Section
 
 SCAN_TIMEOUT = 8.0
@@ -67,8 +67,8 @@ FOLLOW_SECONDS = 2.0                         # how often a curve reads the tempe
 RECONNECT_BACKOFF = (2, 5, 10, 20, 30, 60)   # seconds, then repeats the last
 
 
-_log = logging.getLogger("openchassis.lpp")
-OFF_VALUES = ("off", "0", "no", "false")      # OPENCHASSIS_LPP: the link not started
+_log = logging.getLogger("openchassis.dock")
+OFF_VALUES = ("off", "0", "no", "false")      # OPENCHASSIS_DOCK: the link not started
 
 
 def log(msg: str) -> None:
@@ -342,7 +342,7 @@ class DockLink:
     async def connect(self) -> bool:
         from bleak import BleakScanner
 
-        want_mac = os.environ.get("OPENCHASSIS_LPP_MAC", "").strip().lower()
+        want_mac = os.environ.get("OPENCHASSIS_DOCK_MAC", "").strip().lower()
 
         # Try a known address FIRST, before scanning.
         #
@@ -401,7 +401,7 @@ class DockLink:
                     f"no BLE device named {self.proto.name!r} is advertising "
                     f"({cached}). The dock stops advertising once it has been "
                     "connected and idle -- POWER CYCLE THE DOCK to wake its "
-                    "radio, then this will find it. Set OPENCHASSIS_LPP_MAC to "
+                    "radio, then this will find it. Set OPENCHASSIS_DOCK_MAC to "
                     "target a specific address."
                     if not want_mac else f"no BLE device at {want_mac}")
                 return False
@@ -849,8 +849,8 @@ class DockService(Service):
         self._ready = threading.Event()
 
     def start(self) -> None:
-        if os.environ.get("OPENCHASSIS_LPP", "").strip().lower() in OFF_VALUES:
-            self.why = "turned off (OPENCHASSIS_LPP=off in the server's environment)"
+        if os.environ.get("OPENCHASSIS_DOCK", "").strip().lower() in OFF_VALUES:
+            self.why = "turned off (OPENCHASSIS_DOCK=off in the server's environment)"
             _log.info("dock: %s", self.why)
             return
         proto = machine.peripherals().dock

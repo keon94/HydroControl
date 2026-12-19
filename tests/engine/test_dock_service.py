@@ -14,7 +14,7 @@ from unittest import mock
 from vendors.models import Cooling, DockLight, DockLightEffect, DockStep, Reading
 from vendors.protocols import DockAdapter
 
-from engine.lpp import service as daemon
+from engine.dock import service as daemon
 from engine.storage.jsonfile import JsonFileSection
 
 MODES = ("low", "medium", "high", "max")
@@ -567,7 +567,7 @@ class DockServiceTest(Base):
 
     def setUp(self):
         super().setUp()
-        self.env = mock.patch.dict(os.environ, {"OPENCHASSIS_LPP": ""})
+        self.env = mock.patch.dict(os.environ, {"OPENCHASSIS_DOCK": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
         p = mock.patch.object(daemon, "_log")
@@ -581,14 +581,14 @@ class DockServiceTest(Base):
         self.addCleanup(p.stop)
 
     def test_turned_off_starts_no_link(self):
-        os.environ["OPENCHASSIS_LPP"] = "off"
+        os.environ["OPENCHASSIS_DOCK"] = "off"
         self.machine(StubDock())
         svc = daemon.DockService()
         svc.start()
         self.assertFalse(svc.linked)
         r = svc.call({"op": "status"})
         self.assertEqual((r["ok"], r["running"]), (False, False))
-        self.assertIn("OPENCHASSIS_LPP", r["error"])
+        self.assertIn("OPENCHASSIS_DOCK", r["error"])
 
     def test_no_dock_in_config_starts_no_link(self):
         self.machine(None)

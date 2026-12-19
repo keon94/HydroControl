@@ -4,7 +4,7 @@ engine.performance.cooling — the fan and dock profiles presets name.
 
 A preset names, for each cooling, the fan profile and dock profile that
 cool it (engine.performance.presets). The profiles are kept on their own
-(engine.fans.profiles, engine.lpp.profiles), and know nothing of presets:
+(engine.fans.profiles, engine.dock.profiles), and know nothing of presets:
 what follows a profile's rename or delete through the presets is here.
 
 A fan profile belongs to one cooling, so only that cooling's settings can
@@ -13,7 +13,7 @@ name it. A dock profile is the dock's, named by any dock cooling's.
 
 from __future__ import annotations
 
-from engine.lpp.events import AIR
+from engine.dock.events import AIR
 from engine.performance import presets
 
 def _blocks(profile: dict):

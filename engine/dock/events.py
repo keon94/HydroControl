@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 """
-engine.lpp.events — what cools the machine: its own fans, or the dock's.
+engine.dock.events — what cools the machine: its own fans, or the dock's.
 
     cooling.state       "air", or the dock's cooling ("water") while connected
 
@@ -27,7 +27,7 @@ from vendors.models import Cooling
 from vendors.protocols import DockAdapter
 
 from engine.core.events import Watch
-from engine.lpp.state import open_state
+from engine.dock.state import open_state
 from engine.storage.base import Section
 from engine.support import bluez
 from engine.support.models import BtDevice
@@ -50,7 +50,7 @@ def kinds(adapter: DockAdapter | None) -> list[Cooling]:
 
 
 def saved_address(kept: Section | None = None) -> str | None:
-    """The address engine.lpp.service last found the dock at, if any."""
+    """The address engine.dock.service last found the dock at, if any."""
     try:
         a = (kept or open_state()).read().get("address")
     except OSError:

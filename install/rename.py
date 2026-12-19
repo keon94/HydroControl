@@ -11,6 +11,10 @@ file name), and the launchers, menu entries and icon it put in are removed,
 since the install puts in their successors. A path whose new place is
 already taken is left where it is, with a warning: nothing is overwritten.
 
+The lightbar was once the "chin bar", and the saved profile still keeps its
+settings under chin_* keys in such a store: they take their lightbar_*
+names, so the lightbar comes back as it was left.
+
 One-off: once no install under the former name is left, this module and
 its call in install.main can go.
 """
@@ -19,7 +23,9 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
+from contextlib import closing
 from dataclasses import dataclass
 
 from .platform import ok, step, warn
@@ -45,6 +51,9 @@ SYSTEM_MOVES = (
 STORE_DIR = "/var/lib/openchassis"
 STORE_FILES = tuple(Move("hydroc.db" + s, "openchassis.db" + s)
                     for s in ("", "-wal", "-shm", "-journal"))
+STORE = "openchassis.db"
+LIGHTBAR_KEYS = tuple(Move("chin_" + k, "lightbar_" + k)
+                      for k in ("mode", "color", "brightness", "speed"))
 OLD_FILES = (
     "/usr/local/bin/hydrocontrol",
     "/usr/local/bin/hydrocontrol-tray",
@@ -145,13 +154,43 @@ def move_user_data(home: str) -> None:
             ok("the former palette template removed from matugen's config")
 
 
-def move_old_install(root: str = "/", home: str | None = None) -> None:
-    """Everything above, in order, if anything of the former install is here."""
-    if not found(root, home):
+def rename_lightbar_keys(root: str = "/") -> None:
+    """The saved profile's chin_* keys under their lightbar_* names, in one
+    transaction. A lightbar_* key already there is kept and the chin_* one
+    dropped; a store without them is left as it is."""
+    path = os.path.join(_at(root, STORE_DIR), STORE)
+    if not os.path.isfile(path):
         return
-    step("Moving the install made under the former name")
-    stop_old_service(root)
-    move_system_data(root)
-    remove_old_files(root)
-    if home is not None:
-        move_user_data(home)
+    try:
+        moved = _rename_keys(path)
+    except sqlite3.Error as e:
+        warn(f"the lightbar's saved settings were not renamed: {e}")
+        return
+    if moved:
+        ok("the lightbar's saved settings renamed from chin_* to lightbar_*")
+
+
+def _rename_keys(path: str) -> int:
+    """How many of LIGHTBAR_KEYS the store at `path` had renamed."""
+    moved = 0
+    with closing(sqlite3.connect(path)) as con, con:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'entries'").fetchone():
+            return 0
+        for m in LIGHTBAR_KEYS:
+            moved += con.execute("UPDATE OR IGNORE entries SET key = ? "
+                                 "WHERE section = 'profile' AND key = ?", (m.new, m.old)).rowcount
+            con.execute("DELETE FROM entries WHERE section = 'profile' AND key = ?", (m.old,))
+    return moved
+
+
+def move_old_install(root: str = "/", home: str | None = None) -> None:
+    """Everything above, in order, if anything of the former install is
+    here; then the lightbar's keys, in a store of either name's install."""
+    if found(root, home):
+        step("Moving the install made under the former name")
+        stop_old_service(root)
+        move_system_data(root)
+        remove_old_files(root)
+        if home is not None:
+            move_user_data(home)
+    rename_lightbar_keys(root)

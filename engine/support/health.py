@@ -261,11 +261,11 @@ class Diagnosis:
                   None if there else why)
 
     def _lighting(self) -> None:
-        """The RGB transports: the keyboard's and the chin bar's."""
+        """The RGB transports: the keyboard's and the lightbar's."""
         try:
             from engine.lighting import rgb
             kb_ok, kb_why = rgb.keyboard_available()
-            cb_ok, cb_why = rgb.chinbar_available()
+            cb_ok, cb_why = rgb.lightbar_available()
         except Exception as e:                       # noqa: BLE001 -- a check, never fatal
             kb_ok, kb_why, cb_ok, cb_why = False, str(e), False, str(e)
         self._add("keyboard RGB (ITE 8291)", kb_ok, kb_why or "connected",
@@ -273,8 +273,8 @@ class Diagnosis:
                   "Keyboard lighting only. If this names a version, ite8291r3-ctl changed "
                   "its API -- 0.3 and 0.4 are supported.", needs_root=True)
         bar = machine.peripherals().lightbar
-        self._add(f"chin bar: {bar}" if bar is not None else "chin bar", cb_ok,
-                  cb_why or "found", None if cb_ok else "Chin bar lighting only.",
+        self._add(f"lightbar: {bar}" if bar is not None else "lightbar", cb_ok,
+                  cb_why or "found", None if cb_ok else "Lightbar lighting only.",
                   needs_root=True)
 
     def _dock(self) -> None:
@@ -285,13 +285,13 @@ class Diagnosis:
         bleak = check("bleak")
         self._add("bleak (cooling dock)", bleak["ok"] is True, bleak["detail"],
                   bleak["remedy"], optional=True, needs_root=True)
-        lpp = server_get("/api/lpp")
-        if lpp is None:
+        dock = server_get("/api/dock")
+        if dock is None:
             detail = "openchassis-server not running"
-        elif lpp.get("present"):
-            detail = f"connected at {lpp.get('address')}"
-        elif lpp.get("running"):
-            detail = f"looking, not connected -- {lpp.get('last_error') or 'no dock in range'}"
+        elif dock.get("present"):
+            detail = f"connected at {dock.get('address')}"
+        elif dock.get("running"):
+            detail = f"looking, not connected -- {dock.get('last_error') or 'no dock in range'}"
         else:
-            detail = f"no link: {lpp.get('error')}"
+            detail = f"no link: {dock.get('error')}"
         self._add("cooling dock", True, detail, optional=True)

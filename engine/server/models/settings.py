@@ -136,10 +136,10 @@ class Settings(Request):
     capslock_default: bool | None = None
     battery_lighting: str | None = None
     power_saver: str | None = None
-    chin_mode: str | None = None
-    chin_color: str | None = None
-    chin_brightness: int | None = None
-    chin_speed: int | None = None
+    lightbar_mode: str | None = None
+    lightbar_color: str | None = None
+    lightbar_brightness: int | None = None
+    lightbar_speed: int | None = None
     kb_brightness: int | None = None
     preset: str | None = None
     preset_active: dict[str, str | None] | None = None

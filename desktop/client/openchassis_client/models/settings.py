@@ -52,10 +52,10 @@ class Settings:
             capslock_default (bool | None | Unset):
             battery_lighting (None | str | Unset):
             power_saver (None | str | Unset):
-            chin_mode (None | str | Unset):
-            chin_color (None | str | Unset):
-            chin_brightness (int | None | Unset):
-            chin_speed (int | None | Unset):
+            lightbar_mode (None | str | Unset):
+            lightbar_color (None | str | Unset):
+            lightbar_brightness (int | None | Unset):
+            lightbar_speed (int | None | Unset):
             kb_brightness (int | None | Unset):
             preset (None | str | Unset):
             preset_active (None | SettingsPresetActiveType0 | Unset):
@@ -92,10 +92,10 @@ class Settings:
     capslock_default: bool | None | Unset = UNSET
     battery_lighting: None | str | Unset = UNSET
     power_saver: None | str | Unset = UNSET
-    chin_mode: None | str | Unset = UNSET
-    chin_color: None | str | Unset = UNSET
-    chin_brightness: int | None | Unset = UNSET
-    chin_speed: int | None | Unset = UNSET
+    lightbar_mode: None | str | Unset = UNSET
+    lightbar_color: None | str | Unset = UNSET
+    lightbar_brightness: int | None | Unset = UNSET
+    lightbar_speed: int | None | Unset = UNSET
     kb_brightness: int | None | Unset = UNSET
     preset: None | str | Unset = UNSET
     preset_active: None | SettingsPresetActiveType0 | Unset = UNSET
@@ -288,29 +288,29 @@ class Settings:
         else:
             power_saver = self.power_saver
 
-        chin_mode: None | str | Unset
-        if isinstance(self.chin_mode, Unset):
-            chin_mode = UNSET
+        lightbar_mode: None | str | Unset
+        if isinstance(self.lightbar_mode, Unset):
+            lightbar_mode = UNSET
         else:
-            chin_mode = self.chin_mode
+            lightbar_mode = self.lightbar_mode
 
-        chin_color: None | str | Unset
-        if isinstance(self.chin_color, Unset):
-            chin_color = UNSET
+        lightbar_color: None | str | Unset
+        if isinstance(self.lightbar_color, Unset):
+            lightbar_color = UNSET
         else:
-            chin_color = self.chin_color
+            lightbar_color = self.lightbar_color
 
-        chin_brightness: int | None | Unset
-        if isinstance(self.chin_brightness, Unset):
-            chin_brightness = UNSET
+        lightbar_brightness: int | None | Unset
+        if isinstance(self.lightbar_brightness, Unset):
+            lightbar_brightness = UNSET
         else:
-            chin_brightness = self.chin_brightness
+            lightbar_brightness = self.lightbar_brightness
 
-        chin_speed: int | None | Unset
-        if isinstance(self.chin_speed, Unset):
-            chin_speed = UNSET
+        lightbar_speed: int | None | Unset
+        if isinstance(self.lightbar_speed, Unset):
+            lightbar_speed = UNSET
         else:
-            chin_speed = self.chin_speed
+            lightbar_speed = self.lightbar_speed
 
         kb_brightness: int | None | Unset
         if isinstance(self.kb_brightness, Unset):
@@ -427,14 +427,14 @@ class Settings:
             field_dict["battery_lighting"] = battery_lighting
         if power_saver is not UNSET:
             field_dict["power_saver"] = power_saver
-        if chin_mode is not UNSET:
-            field_dict["chin_mode"] = chin_mode
-        if chin_color is not UNSET:
-            field_dict["chin_color"] = chin_color
-        if chin_brightness is not UNSET:
-            field_dict["chin_brightness"] = chin_brightness
-        if chin_speed is not UNSET:
-            field_dict["chin_speed"] = chin_speed
+        if lightbar_mode is not UNSET:
+            field_dict["lightbar_mode"] = lightbar_mode
+        if lightbar_color is not UNSET:
+            field_dict["lightbar_color"] = lightbar_color
+        if lightbar_brightness is not UNSET:
+            field_dict["lightbar_brightness"] = lightbar_brightness
+        if lightbar_speed is not UNSET:
+            field_dict["lightbar_speed"] = lightbar_speed
         if kb_brightness is not UNSET:
             field_dict["kb_brightness"] = kb_brightness
         if preset is not UNSET:
@@ -772,41 +772,43 @@ class Settings:
 
         power_saver = _parse_power_saver(d.pop("power_saver", UNSET))
 
-        def _parse_chin_mode(data: object) -> None | str | Unset:
+        def _parse_lightbar_mode(data: object) -> None | str | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
                 return data
             return cast(None | str | Unset, data)
 
-        chin_mode = _parse_chin_mode(d.pop("chin_mode", UNSET))
+        lightbar_mode = _parse_lightbar_mode(d.pop("lightbar_mode", UNSET))
 
-        def _parse_chin_color(data: object) -> None | str | Unset:
+        def _parse_lightbar_color(data: object) -> None | str | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
                 return data
             return cast(None | str | Unset, data)
 
-        chin_color = _parse_chin_color(d.pop("chin_color", UNSET))
+        lightbar_color = _parse_lightbar_color(d.pop("lightbar_color", UNSET))
 
-        def _parse_chin_brightness(data: object) -> int | None | Unset:
+        def _parse_lightbar_brightness(data: object) -> int | None | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
                 return data
             return cast(int | None | Unset, data)
 
-        chin_brightness = _parse_chin_brightness(d.pop("chin_brightness", UNSET))
+        lightbar_brightness = _parse_lightbar_brightness(
+            d.pop("lightbar_brightness", UNSET)
+        )
 
-        def _parse_chin_speed(data: object) -> int | None | Unset:
+        def _parse_lightbar_speed(data: object) -> int | None | Unset:
             if data is None:
                 return data
             if isinstance(data, Unset):
                 return data
             return cast(int | None | Unset, data)
 
-        chin_speed = _parse_chin_speed(d.pop("chin_speed", UNSET))
+        lightbar_speed = _parse_lightbar_speed(d.pop("lightbar_speed", UNSET))
 
         def _parse_kb_brightness(data: object) -> int | None | Unset:
             if data is None:
@@ -943,10 +945,10 @@ class Settings:
             capslock_default=capslock_default,
             battery_lighting=battery_lighting,
             power_saver=power_saver,
-            chin_mode=chin_mode,
-            chin_color=chin_color,
-            chin_brightness=chin_brightness,
-            chin_speed=chin_speed,
+            lightbar_mode=lightbar_mode,
+            lightbar_color=lightbar_color,
+            lightbar_brightness=lightbar_brightness,
+            lightbar_speed=lightbar_speed,
             kb_brightness=kb_brightness,
             preset=preset,
             preset_active=preset_active,

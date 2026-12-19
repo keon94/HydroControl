@@ -19,7 +19,7 @@ def _get_kwargs(
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/api/lpp/profiles/save",
+        "url": "/api/dock/profiles/save",
     }
 
     _kwargs["json"] = body.to_dict()

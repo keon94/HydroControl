@@ -29,7 +29,7 @@ One that fails to start is logged and the rest run.
 `install/deploy.py`) and renders these from there, `@INSTALL_DIR@` becoming
 that copy, never the checkout:
 `openchassis-server` into `/etc/systemd/system`, enabled and restarted. It disables and removes the units
-of older installs (`openchassis-apply`, `openchassis-resume`, `openchassis-lpp`). Don't copy
+of older installs (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`). Don't copy
 the units by hand: unrendered, they point nowhere. A drop-in that sets
 `WorkingDirectory` or `PYTHONPATH` elsewhere overrides the unit, and the
 installer names it.
@@ -60,6 +60,6 @@ and verifies every EC write by reading it back.
 - `apply` is idempotent; `sudo python3 -m engine.cli apply` runs it by hand.
 - A restart of the server the same boot doesn't apply again: `/run/openchassis`
   marks that this boot's apply is done.
-- The cooling dock's link: `OPENCHASSIS_LPP=off` in the server's environment
-  (`sudo systemctl edit openchassis-server`) turns it off; `OPENCHASSIS_LPP_MAC` gives
+- The cooling dock's link: `OPENCHASSIS_DOCK=off` in the server's environment
+  (`sudo systemctl edit openchassis-server`) turns it off; `OPENCHASSIS_DOCK_MAC` gives
   the dock's address.

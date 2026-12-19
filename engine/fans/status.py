@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from engine.core.hardware import GROUP, is_system
 from engine.core.machine import read_capability
+from engine.dock.events import AIR
 from engine.fans import profiles
 from engine.fans.curves import as_lists
-from engine.lpp.events import AIR
 from vendors.models import FanCurves
 from vendors.protocols import MachineProtocol
 

@@ -112,8 +112,8 @@ class BindTest(unittest.TestCase):
         """main() builds it before it binds: a loser must not have started
         the token keeper, the profile button or anything else by then."""
         from engine.battery.watcher import PowerWatcher
+        from engine.dock.service import DockService
         from engine.keyboard.lockkeys import SessionWatcher
-        from engine.lpp.service import DockService
         from engine.performance.button import ProfileButton
         from engine.security.apitoken import TokenKeeper
         starts = [mock.patch.object(c, "start") for c in

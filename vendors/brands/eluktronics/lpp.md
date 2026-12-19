@@ -75,7 +75,7 @@ was the fault is **not established**. The init change is correct regardless,
 because matching the reference implementation exactly is the right default; but
 it has not been shown to be the fix. The protocol notes here were derived entirely from reading
 LibreLPP rather than from probing, which is why there was nothing to debug —
-the same lesson as the chin bar and the TDP latch, for the third time.
+the same lesson as the lightbar and the TDP latch, for the third time.
 
 **Writes are unacknowledged.** The TX characteristic is write-without-response, so
 success means "handed to the adapter", never "the dock acted on it". The dock

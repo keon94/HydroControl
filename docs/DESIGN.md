@@ -124,22 +124,22 @@ family's `DockAdapter` (`vendors/protocols.py`), which the engine reaches as
 protocol, and what was learned about it, is in
 [`vendors/brands/eluktronics/lpp.md`](../vendors/brands/eluktronics/lpp.md).
 
-**A service in the server, on its own thread.** `engine.lpp.service`'s
+**A service in the server, on its own thread.** `engine.dock.service`'s
 `DockService` is one of `openchassis-server`'s services (§6). It runs the BLE
-link on a thread with its own asyncio loop, and `/api/lpp/*` runs each request
+link on a thread with its own asyncio loop, and `/api/dock/*` runs each request
 on that loop (`DockService.call`). `bleak` is async and the HTTP server is
 synchronous, so the link has its own loop, and a scan or reconnect backoff
 waits there, not in a request or under the EC lock. The dock is optional
 hardware, so `bleak` is imported only when config/ gives the machine a dock.
 One owner per device — the same rule the lightbar follows — is the server's: a
 second copy can't bind its port and stops before starting anything. With no
-dock in config/, no `bleak`, or `OPENCHASSIS_LPP=off` in the server's
+dock in config/, no `bleak`, or `OPENCHASSIS_DOCK=off` in the server's
 environment there's no link, the UI hides the section, and nothing else
 degrades. `bleak` must be importable **by root**: the server runs under
 systemd, so a `--user` install is invisible to it (§4.4).
 
 **Connected or not is an event, and it decides the cooling.**
-`engine/lpp/events.py` watches the kernel's Bluetooth links
+`engine/dock/events.py` watches the kernel's Bluetooth links
 (`/sys/class/bluetooth/hci0:<handle>`, a uevent when one is made or lost). It
 then asks BlueZ which devices are connected, and the dock adapter whether one
 of them is the dock: by the address the dock service saved, or by name. While
@@ -147,7 +147,7 @@ it is connected the machine is on the dock's cooling, which the family's
 `dock:` names (for example `cooling: water`); otherwise it is on air. This is
 independent of the dock service: it follows the link, not `bleak`.
 
-**Connecting.** The order is: `OPENCHASSIS_LPP_MAC` -> the remembered address
+**Connecting.** The order is: `OPENCHASSIS_DOCK_MAC` -> the remembered address
 -> whatever BlueZ already knows -> a scan -> **a directed BlueZ connect
 (`bluetoothctl connect <addr>`), then attach again**. The last step is for a
 dock that stops advertising once it has been connected and dropped: a scan
@@ -169,7 +169,7 @@ the UI shows it beside the connection.
 independently `null` (the system's) or a curve,
 `{"points": [[°C, value], ...], "hysteresis_c": n}`: 30-100 °C in whole
 degrees, 1-16 points, the value a fan % or a pump mode, never falling as the
-temperature rises (`engine/lpp/curves.py`, pure). The system's sends nothing
+temperature rises (`engine/dock/curves.py`, pure). The system's sends nothing
 after the connect sequence. A dock that never reports its state makes "the
 system's" mean "what the connect sequence set, or what other software sent
 since". Handing a device back sends the connect default once, so it doesn't
@@ -203,12 +203,12 @@ left fill mode and gone back to what the connect sequence sets.
 **The light: the system's, off, or an effect.** The effects a unit runs are the
 adapter's (`light_effects_of`), by the unit's advertised name, which the dock
 link reads from BlueZ on connect and keeps in the dock's state
-(`engine/lpp/state.py`). The user's choice (`engine/lpp/light.py`) is kept in
+(`engine/dock/state.py`). The user's choice (`engine/dock/light.py`) is kept in
 the dock's state as `{"effect", "color"}`: `system` sends nothing beyond the
 connect sequence; anything else is sent when set and again after every
 connect, so it can be chosen while the dock is away. Handing it back sends the
 default once, as the curves do. The Lighting page sets it
-(`POST /api/lpp/light`).
+(`POST /api/dock/light`).
 
 The dock link keeps only its own state (curves, light, the dock's address).
 Another program holding the link has to be stopped.
@@ -362,7 +362,7 @@ As built:
 | `lock-keys` | `engine/keyboard/lockkeys.py` | Num and Caps Lock as a desktop session starts. |
 | `presets` | `engine/performance/service.py` | Presets that follow the cooling and the power source. |
 | `power` | `engine/battery/watcher.py` | Power Saver and lighting on battery. |
-| `dock` | `engine/lpp/service.py` | The cooling dock's BLE link, on its own thread and loop (§3.5). |
+| `dock` | `engine/dock/service.py` | The cooling dock's BLE link, on its own thread and loop (§3.5). |
 | `events` | `engine/core/events.py` | Kernel uevents and logind's wake-ups, for the services above. Last, so their subscriptions are in place when it first reads. |
 
 **The HTTP surface.** `engine/server/` is a FastAPI app over one `Daemon`
@@ -435,7 +435,7 @@ the change gets what is kept and returns what to keep, with nothing else
 writing in between (`base.py`). Behind them: SQLite (`sqlite.py`), a JSON
 file (`jsonfile.py`: a command's `--profile`) and memory (tests). Each concept has its own class or functions
 over a section and doesn't know which it has: the profile
-(`core/profile_store.py`), the dock's state (`lpp/state.py`), the firmware
+(`core/profile_store.py`), the dock's state (`dock/state.py`), the firmware
 the owner accepted (`core/gate.py`), the boot capture (`core/found.py`),
 the tray's figures (`desktop/tray/prefs.py`), the display's modes
 (`display/daemon.py`).
@@ -456,7 +456,7 @@ read-only URI. The schema is `storage/schema.py`: ordered steps, the file's
 write's own transaction; a file from a newer version is refused, not
 written. What a concept keeps has no upgrade step: it's read as it is, and
 a key the code no longer knows is left alone. The files kept before the
-store (`/etc/openchassis/profile.json`, `lpp.json`, `~/.config/openchassis`) aren't
+store (`/etc/hydroc/profile.json`, `lpp.json`, `~/.config/hydroc`) aren't
 read; `openchassis profile import` takes a profile in.
 
 What stays a file: `/run/openchassis` (the EC lock, the token, the mark that
@@ -465,7 +465,7 @@ lighting's state, all for this boot only), the panel's colour profiles in
 `/var/lib/openchassis/icc/`, the desktop's palette in `~/.config/openchassis`, and
 the page's layout in the browser's localStorage.
 
-They were separate units until 2026-12-16 (`openchassis-apply`, `openchassis-resume`, `openchassis-lpp`).
+They were separate units until 2026-12-16 (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`).
 The split bought nothing the packages don't already give, and cost a second owner of
 the hardware at boot and on resume: the oneshots wrote the EC while the server might
 be writing it too. In one process, apply and the subscribers take turns on the hub's
@@ -540,7 +540,7 @@ name. The engine's own `EC` object writes nothing. See
      settings are stored under `cooling: {air: {...}, water: {...}}`; one
      saved before this has its settings flat, which count as air, and a
      missing cooling falls back to air. When the cooling changes
-     (`engine/lpp/events.py`), the running preset's settings for the new
+     (`engine/dock/events.py`), the running preset's settings for the new
      cooling are put in force. If what's running matches no preset,
      nothing is applied. At start nothing is applied either, unless
      what's running is a preset's settings for another cooling.
@@ -619,7 +619,7 @@ name. The engine's own `EC` object writes nothing. See
      dock profile (`dock_profile`); either left out is the system's, and a
      built-in leaves both to the system. Putting the preset in force writes
      the fan profile's curves in the same apply as its mode and power, then
-     sends the dock profile to the dock's link (`engine/lpp/profile_service.py`).
+     sends the dock profile to the dock's link (`engine/dock/profile_service.py`).
      So when the cooling changes, the fans and the dock follow with the
      preset; nothing else moves them. Which fan and dock profile is in
      force (`fan_profile`, `dock_profile` at the top of the profile) counts
@@ -629,7 +629,7 @@ name. The engine's own `EC` object writes nothing. See
      cooling's own: one for water is made, changed and named apart from
      air's, and the same name may be used in each. The machine's own
      curves are offered in every cooling. Dock profiles
-     (`engine/lpp/profiles.py`, under `dock_profiles`) are a fan curve and a
+     (`engine/dock/profiles.py`, under `dock_profiles`) are a fan curve and a
      pump curve each, either the system's; `System` is the dock's own. The
      profiles' packages know nothing of presets: `engine/performance/cooling.py`
      renames a profile in the presets that name it, and a profile a preset

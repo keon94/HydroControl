@@ -31,9 +31,9 @@ from engine.gpu import device as gpu_device
 from engine.gpu.readings import GpuReadings
 from engine.keyboard import lockkeys
 from engine.lighting import rgb
-from engine.lpp import events as lpp_events
-from engine.lpp.profile_service import DockProfiles
-from engine.lpp.service import DockService
+from engine.dock import events as dock_events
+from engine.dock.profile_service import DockProfiles
+from engine.dock.service import DockService
 from engine.performance import cooling as preset_cooling
 from engine.performance import presets as preset_list
 from engine.performance.button import ProfileButton
@@ -54,12 +54,12 @@ UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 
 def cooling_now() -> str:
     """The cooling in force: the dock's while it's connected, else air."""
-    return lpp_events.cooling.state or lpp_events.AIR.id
+    return dock_events.cooling.state or dock_events.AIR.id
 
 
 def coolings() -> list:
     """Every cooling this machine can be in, as records: air, and its dock's."""
-    return lpp_events.kinds(lpp_events.dock())
+    return dock_events.kinds(dock_events.dock())
 
 
 def _refs(key: str) -> ProfileRefs:
@@ -125,8 +125,8 @@ class Daemon:
         self.fans = FanService(hw=self.hw, load=self.load, update=self.update,
                                cooling_now=cooling, coolings=kinds,
                                refs=_refs(preset_list.FAN))
-        self.dock_profiles = DockProfiles(adapter=lpp_events.dock, load=self.load,
-                                          update=self.update, send=self.lpp,
+        self.dock_profiles = DockProfiles(adapter=dock_events.dock, load=self.load,
+                                          update=self.update, send=self.ask_dock,
                                           refs=_refs(preset_list.DOCK))
         self.presets = PresetService(hw=self.hw, load=self.load, update=self.update,
                                      fans=self.fans, dock=self.dock_profiles,
@@ -135,7 +135,7 @@ class Daemon:
         self.button = ProfileButton(self.presets.cycle)
         self.sessions = lockkeys.SessionWatcher(lambda: self.load()[0])
         self.light = dimming.BatteryLighting(rgb.keyboard_brightness, _kbd_set,
-                                             rgb.apply_chinbar_profile)
+                                             rgb.apply_lightbar_profile)
         self.power = PowerWatcher(light=self.light, saver=powersaver.PowerSaver(),
                                   load=self.load, update=self.update)
         dgpu = gpu_device.find_dgpu()
@@ -181,7 +181,7 @@ class Daemon:
                 **self.charge.observe(ec).telemetry(),
                 "power_source": battery_events.power_source.state}
 
-    def lpp(self, request: dict, timeout: float = 12.0) -> dict:
+    def ask_dock(self, request: dict, timeout: float = 12.0) -> dict:
         """One request to the dock's link. With no link (no dock in config/,
         no bleak, turned off), "running": False and why."""
         return self.dock.call(request, timeout)
@@ -215,8 +215,8 @@ class Daemon:
 
     def _subscribe(self) -> None:
         """What the presets follow: the cooling and the power source."""
-        events.hub.add(battery_events.power_source, lpp_events.cooling)
-        lpp_events.cooling.subscribe(
+        events.hub.add(battery_events.power_source, dock_events.cooling)
+        dock_events.cooling.subscribe(
             lambda t: t.now is not None and self.presets.follow_cooling(t.was, t.now, t.cause))
         battery_events.power_source.subscribe(
             lambda t: self.presets.follow_power(t.was, t.now, t.cause))

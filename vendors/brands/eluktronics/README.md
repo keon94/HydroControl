@@ -50,7 +50,7 @@ Measured on the machine:
 
 The stock `uniwill-laptop` driver has no HYDROC-16 entry yet: both variants
 rely on their files in `patches/brands/eluktronics/`.
-OpenChassis refuses every EC write it hasn't measured. The keyboard and chin bar
+OpenChassis refuses every EC write it hasn't measured. The keyboard and lightbar
 use the same controllers as on the G1 (`048d:600b`, `048d:7001`).
 
 ### On the HYDROC-16 G1 (untested)
@@ -85,7 +85,7 @@ What the old code did on the G1, all measured there:
 | **GPU cTGP offset** | watts on top of base TGP |
 | **Battery charging modes** | Stationary · Balanced · Long Haul |
 | **Keyboard RGB** | 9 effects, per-key colour across all 101 keys, save to onboard flash |
-| **Chin bar** | static, breathing, wave, clash, catchup — colour and speed where the effect supports it, restored at boot |
+| **Lightbar** | static, breathing, wave, clash, catchup — colour and speed where the effect supports it, restored at boot |
 | **LPP cooling dock** | fan duty and pump mode over Bluetooth LE, re-applied on reconnect — verified |
 | **Fan curves** | your own curve driven by the EC's own tables — CPU and GPU independently, with hysteresis |
 | **Graphics mode** | Dynamic · dGPU only · iGPU only — a real firmware switch, applied at the next reboot |
@@ -109,7 +109,7 @@ profile LED stays white throughout. See
 
 The Liquid Propulsion Package, the family's Bluetooth LE liquid cooler: its
 frames, pump codes, fill routine, light and what was learned connecting to it
-are in [`lpp.md`](lpp.md), beside its adapter (`lpp.py`). The chin bar is an
+are in [`lpp.md`](lpp.md), beside its adapter (`lpp.py`). The lightbar is an
 ITE 8233: [`vendors/components/ite8233.md`](../../components/ite8233.md).
 
 ## GPU mode
@@ -180,7 +180,7 @@ Yellow is deliberately absent rather than guessed. Its blue byte was not
 recovered from the service, and inventing one would make yellow wrong in a
 new way while looking authoritative.
 
-The chin bar is a different device type and gets NO correction -- raw RGB,
+The lightbar is a different device type and gets NO correction -- raw RGB,
 as we already send it. This applies to the keyboard only.
 
 **Why it is on here, though windows does not do it.**
@@ -195,7 +195,7 @@ branches are:
     21, 22           cheatRGB_HIDKeyboard3   MEZone_3ndSeries    <- table below
     2, 3             cheatRGB_4Zone
     16 / 23 / 24     cheatRGB_HIDLightbar / _HIDLightbar2 / _HIDLightbar3
-    25               none                                        (the chin bar)
+    25               none                                        (the lightbar)
     7, 8, 9, 10      none                    MEZone_3p1ndSeries
 
 The constructor defines MEZone_3p1ndSeries = {7, 8, 9, 10} and the

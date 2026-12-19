@@ -47,18 +47,18 @@ DEFAULT_PROFILE = {
     # to the desktop. Not EC state and never drift -- see engine/keyboard/lockkeys.py.
     "numlock_default": None,
     "capslock_default": None,
-    # "keep" | "dim" | "off": keyboard and chin bar while unplugged. Applied by
+    # "keep" | "dim" | "off": keyboard and lightbar while unplugged. Applied by
     # openchassis-server on unplug, undone on plug-in -- see engine/battery/dimming.py.
     "battery_lighting": "keep",
     # "auto" | "on" | "off": the measured power-saving levers, engaged on unplug
     # by openchassis-server -- see engine/battery/powersaver.py. While engaged the lights
     # are off whatever battery_lighting says.
     "power_saver": "auto",
-    # Chin bar. Volatile like the EC -- restored by `apply`, not by the bar.
-    "chin_mode": "static",
-    "chin_color": "#8CBF73",
-    "chin_brightness": 100,
-    "chin_speed": 5,
+    # Lightbar. Volatile like the EC -- restored by `apply`, not by the bar.
+    "lightbar_mode": "static",
+    "lightbar_color": "#8CBF73",
+    "lightbar_brightness": 100,
+    "lightbar_speed": 5,
 }
 
 

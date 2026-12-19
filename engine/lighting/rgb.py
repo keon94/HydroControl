@@ -6,7 +6,7 @@ Two separate devices, neither reachable through the EC, and both this
 machine's as config/ gives them (machine.peripherals()):
 
     keyboard   per-key RGB, through engine.lighting.keyboard
-    chin bar   one colour, through its LightbarAdapter
+    lightbar   one colour, through its LightbarAdapter
 
 The UI addresses keys by *visual* position (`m3_7` = row 3, 8th main key). The
 hardware addresses them by *matrix* coordinate, a different space entirely:
@@ -185,27 +185,27 @@ def set_brightness(value: int) -> dict:
     return {"ok": True, "brightness": value}
 
 
-# --- chin bar ------------------------------------------------------------
+# --- lightbar ------------------------------------------------------------
 
-def chinbar_available() -> tuple[bool, str]:
+def lightbar_available() -> tuple[bool, str]:
     bar = machine.peripherals().lightbar
     if bar is None:
         return False, "this machine has no light bar in config/"
     return (True, "") if bar.present() else (False, f"{bar} not found")
 
 
-# Chin bar settings that belong in the saved profile. The bar is volatile like
+# Lightbar settings that belong in the saved profile. The bar is volatile like
 # the EC -- it comes up dark after a power cycle and reports nothing back, so
 # there is no drift to detect, only intent to re-send. read_state() must never
 # claim to know these; drift() drops keys the hardware does not report, which is
 # what keeps them out.
-CHIN_KEYS = ("chin_mode", "chin_color", "chin_brightness", "chin_speed")
+LIGHTBAR_KEYS = ("lightbar_mode", "lightbar_color", "lightbar_brightness", "lightbar_speed")
 
-CHIN_DEFAULTS = {
-    "chin_mode": "static",
-    "chin_color": "#8CBF73",
-    "chin_brightness": 100,
-    "chin_speed": 5,
+LIGHTBAR_DEFAULTS = {
+    "lightbar_mode": "static",
+    "lightbar_color": "#8CBF73",
+    "lightbar_brightness": 100,
+    "lightbar_speed": 5,
 }
 
 
@@ -223,21 +223,21 @@ def effect_params() -> dict:
         return {}
 
 
-def apply_chinbar_profile(profile: dict) -> dict:
-    """Re-send saved chin bar intent. Used at boot and after resume."""
-    settings = {k: profile.get(k, CHIN_DEFAULTS[k]) for k in CHIN_KEYS}
-    ok, why = chinbar_available()
+def apply_lightbar_profile(profile: dict) -> dict:
+    """Re-send saved lightbar intent. Used at boot and after resume."""
+    settings = {k: profile.get(k, LIGHTBAR_DEFAULTS[k]) for k in LIGHTBAR_KEYS}
+    ok, why = lightbar_available()
     if not ok:
         return {"ok": False, "error": why, "skipped": True}
-    return chinbar(settings["chin_mode"],
-                   hexcol=settings["chin_color"],
-                   brightness=int(settings["chin_brightness"]),
-                   speed=int(settings["chin_speed"]))
+    return lightbar(settings["lightbar_mode"],
+                   hexcol=settings["lightbar_color"],
+                   brightness=int(settings["lightbar_brightness"]),
+                   speed=int(settings["lightbar_speed"]))
 
 
-def chinbar(mode: str, hexcol: str = "#8CBF73", brightness: int = 100,
+def lightbar(mode: str, hexcol: str = "#8CBF73", brightness: int = 100,
             speed: int = 5, direction: int = 0) -> dict:
-    """Run a chin bar mode. Unknown modes are refused rather than substituted.
+    """Run a lightbar mode. Unknown modes are refused rather than substituted.
 
     Silently falling back to static for an unimplemented mode is worse than
     failing: the bar changes colour, so the request looks like it worked, and
@@ -254,7 +254,7 @@ def chinbar(mode: str, hexcol: str = "#8CBF73", brightness: int = 100,
                              rgb=hex_to_rgb(hexcol), direction=direction)
         else:
             return {"ok": False, "mode": mode,
-                    "error": f"unknown chin bar mode {mode!r}"}
+                    "error": f"unknown lightbar mode {mode!r}"}
         return {"ok": not err, "error": err, "mode": mode}
     except Exception as e:
         return {"ok": False, "error": str(e), "mode": mode}

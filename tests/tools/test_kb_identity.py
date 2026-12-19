@@ -137,7 +137,7 @@ class DispatcherTableTest(unittest.TestCase):
         self.assertEqual(self.m.TYPE_TABLE[21], "_HIDKeyboard3")
         self.assertEqual(self.m.TYPE_TABLE[22], "_HIDKeyboard3")
 
-    def test_the_chin_bar_is_uncorrected_too(self):
+    def test_the_lightbar_is_uncorrected_too(self):
         self.assertIsNone(self.m.TYPE_TABLE.get(25))
 
     def test_it_says_raw_is_correct_rather_than_unfinished(self):

@@ -5,7 +5,7 @@ Three surfaces used to ask this question independently and disagree about it:
 
   * `install.sh` imported the library in whatever shell ran the installer
   * the doctor (now `engine.support.health`) asked whether *this* process could reach the hardware
-  * `engine.lpp.service` asks at runtime, as root under systemd, and printed its own
+  * `engine.dock.service` asks at runtime, as root under systemd, and printed its own
     remedy text
 
 Only the third asks the question that matters. The server runs as root under

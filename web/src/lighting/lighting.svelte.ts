@@ -6,18 +6,18 @@
  * it went.
  *
  * The keyboard can't be read back, so its views keep what was picked here
- * for as long as the page is open, across sections; the chin bar's settings
+ * for as long as the page is open, across sections; the lightbar's settings
  * are the profile's until one is changed.
  */
 import {
-  dockLight, dockStatus, lightingChinBar, lightingEffect, lightingEffects, lightingOff, lightingPerKey, lightingStatus,
+  dockLight, dockStatus, lightingLightbar, lightingEffect, lightingEffects, lightingOff, lightingPerKey, lightingStatus,
   type Dock, type Light, type RgbStatus,
 } from "$client";
 import { noticeOf } from "../lib/api";
 import type { Daemon } from "../lib/daemon.svelte";
-import type { ChinDraft, DockLightDraft, KeyboardDraft, KeyboardTab, Notice } from "../lib/models";
+import type { LightbarDraft, DockLightDraft, KeyboardDraft, KeyboardTab, Notice } from "../lib/models";
 import { KEYS, paintAll } from "./keys";
-import { appliedText, chinFromProfile, dockLightShown, KEYBOARD_START, shownEffect, wireSpeed } from "./lighting";
+import { appliedText, lightbarFromProfile, dockLightShown, KEYBOARD_START, shownEffect, wireSpeed } from "./lighting";
 import { KeyPainter } from "./painter.svelte";
 
 const APPLYING: Notice = { text: "applying…" };
@@ -28,9 +28,9 @@ export class LightingPage {
   dock = $state.raw<Dock | null>(null);
   tab = $state<KeyboardTab>("effect");
   keyboard = $state.raw<KeyboardDraft>(KEYBOARD_START);
-  chinDraft = $state.raw<ChinDraft | null>(null);
+  lightbarDraft = $state.raw<LightbarDraft | null>(null);
   dockDraft = $state.raw<DockLightDraft | null>(null);
-  notices = $state<Record<"keyboard" | "chin" | "dock", Notice | null>>({ keyboard: null, chin: null, dock: null });
+  notices = $state<Record<"keyboard" | "lightbar" | "dock", Notice | null>>({ keyboard: null, lightbar: null, dock: null });
   readonly painter = new KeyPainter();
 
   readonly #daemon: Daemon;
@@ -39,9 +39,9 @@ export class LightingPage {
     this.#daemon = daemon;
   }
 
-  /** The chin bar as shown: as edited, else as the profile keeps it. */
-  get chin(): ChinDraft {
-    return this.chinDraft ?? chinFromProfile(this.#daemon.reply?.profile);
+  /** The lightbar as shown: as edited, else as the profile keeps it. */
+  get lightbar(): LightbarDraft {
+    return this.lightbarDraft ?? lightbarFromProfile(this.#daemon.reply?.profile);
   }
 
   /** The dock's light as shown: as edited, else as the dock keeps it. Null without the dock. */
@@ -91,8 +91,8 @@ export class LightingPage {
     this.keyboard = { ...this.keyboard, ...change };
   }
 
-  editChin(change: Partial<ChinDraft>): void {
-    this.chinDraft = { ...this.chin, ...change };
+  editLightbar(change: Partial<LightbarDraft>): void {
+    this.lightbarDraft = { ...this.lightbar, ...change };
   }
 
   editDockLight(change: Partial<DockLightDraft>): void {
@@ -139,13 +139,13 @@ export class LightingPage {
     this.notices.keyboard = noticeOf({ ok: !!data?.ok, done: "keyboard off", error: error ?? data });
   }
 
-  /** Sends the chin bar as shown; the daemon keeps it in the profile. */
-  async applyChin(): Promise<void> {
-    this.notices.chin = APPLYING;
-    const { mode, color, brightness, speed } = this.chin;
-    const { data, error } = await lightingChinBar({
+  /** Sends the lightbar as shown; the daemon keeps it in the profile. */
+  async applyLightbar(): Promise<void> {
+    this.notices.lightbar = APPLYING;
+    const { mode, color, brightness, speed } = this.lightbar;
+    const { data, error } = await lightingLightbar({
       client: this.#daemon.client, body: { mode, color, brightness, speed: wireSpeed(speed) } });
-    this.notices.chin = noticeOf({ ok: !!data?.ok, done: `chin bar → ${mode}`, error: error ?? data });
+    this.notices.lightbar = noticeOf({ ok: !!data?.ok, done: `lightbar → ${mode}`, error: error ?? data });
   }
 
   /** Sends the dock's light as shown; the service keeps it, and sends it when the dock connects. */
