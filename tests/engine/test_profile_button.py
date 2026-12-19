@@ -10,8 +10,8 @@ another chassis's key.
 import unittest
 from unittest import mock
 
-from hydroc.core import machine
-from hydroc.performance import button
+from engine.core import machine
+from engine.performance import button
 from vendors.models import InputKey
 
 

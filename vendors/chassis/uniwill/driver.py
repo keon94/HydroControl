@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The uniwill-laptop kernel driver, as HydroControl sees it.
+"""The uniwill-laptop kernel driver, as OpenChassis sees it.
 
 Two halves:
 

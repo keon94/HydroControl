@@ -5,9 +5,9 @@ read back, drift when something else moves it, released once on the switch
 back, described by the machine (its label and range), and carried by a
 preset."""
 
-from hydroc.core import machine
-from hydroc.core.hardware import Hardware
-from hydroc.performance import power, presets
+from engine.core import machine
+from engine.core.hardware import Hardware
+from engine.performance import power, presets
 from tests.engine.stub_machine import StubPower, StubTemp, detected
 from tests.engine.test_presets import ServerStub, mine
 from vendors.protocols import check_class

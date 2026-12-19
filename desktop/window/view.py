@@ -19,10 +19,10 @@ def app_url() -> str:
 
     In the fragment, which the page reads and the browser never sends, so the
     token stays out of server logs and request lines. The daemon hands the
-    token file to whoever is at the keyboard (hydroc/security/apitoken.py);
+    token file to whoever is at the keyboard (engine/security/apitoken.py);
     without it the page still loads, read-only.
     """
-    from hydroc.security.apitoken import read_token
+    from engine.security.apitoken import read_token
     frag = []
     token = read_token()
     if token:

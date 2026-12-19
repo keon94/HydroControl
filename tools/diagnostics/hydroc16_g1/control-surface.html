@@ -315,7 +315,7 @@ sudo python3 tools/diagnostics/hydroc16_g1/ec_poke.py read 0x7A6      # single r
   <h2>Privileges</h2>
   <p>Every write above needs root today, and hidraw needs root even to open. A GUI should not
   run as root. Two udev rules move almost everything to a group:</p>
-  <pre><code># /etc/udev/rules.d/99-hydroc.rules
+  <pre><code># /etc/udev/rules.d/99-openchassis.rules
 KERNEL=="hidraw*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="7001", \
   GROUP="plugdev", MODE="0660"
 KERNEL=="hidraw*", ATTRS{idVendor}=="048d", ATTRS{idProduct}=="600b", \

@@ -7,7 +7,7 @@
 #   uv run python -m unittest discover -s tests -t .  the suite
 #   uv lock                                          after changing dependencies
 #
-# This is not how HydroControl is installed: `make install` does that, as root,
+# This is not how OpenChassis is installed: `make install` does that, as root,
 # with the system Python and `-E -s`, so that root runs only code root alone
 # can change (tests/engine/test_root_imports.py). There the dependencies come
 # from the distribution's packages; uv.lock pins what development and CI use.
@@ -18,7 +18,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "hydrocontrol"
+name = "openchassis"
 version = "0.1.0"
 description = "Linux hardware control for laptops, one machine description at a time"
 readme = "README.md"
@@ -31,7 +31,7 @@ license = { text = "MIT" }
 # daemon still starts, with the machine unidentified and nothing written.
 # natsort compares firmware versions. FastAPI and uvicorn are the daemon's
 # HTTP server: without them it doesn't start, so the installer requires them.
-# pydantic is FastAPI's, named as the API's models (hydroc/server/models) are
+# pydantic is FastAPI's, named as the API's models (engine/server/models) are
 # written on it. PyGObject is the tray's and the window's (Gio, GTK).
 # Each comes from the distribution's packages (install/<distro>.py names them).
 dependencies = [
@@ -56,14 +56,14 @@ dev = ["httpx"]
 
 [tool.uv]
 # Run from the checkout, never installed into the environment: the tests
-# import hydroc/, vendors/, desktop/ and api/ from the repository root.
+# import engine/, vendors/, desktop/ and api/ from the repository root.
 package = false
 # The system's Python is the one the daemon runs on, and the only one with
 # PyGObject (GTK4 and WebKit come from the distribution, not PyPI).
 python-preference = "system"
 
 [tool.setuptools.packages.find]
-include = ["hydroc*", "vendors*", "desktop*", "api*"]
+include = ["engine*", "vendors*", "desktop*", "api*"]
 
 # The page (web/) is no package: the deploy copies the tree (install/deploy.py).
 [tool.setuptools.package-data]

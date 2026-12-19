@@ -153,7 +153,7 @@ class Platform:
                          "correct them in install/ if they are wrong)")
         return lines
 
-    # acpi_call: how HydroControl reaches the EC. Not every distribution
+    # acpi_call: how OpenChassis reaches the EC. Not every distribution
     # packages it; its upstream ships DKMS targets, which is the generic way.
     def acpi_call_hint(self) -> str:
         return ("acpi_call (register it with DKMS from source):\n"

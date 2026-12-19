@@ -3,7 +3,7 @@
 
 Both run before the chassis can be read (the installer sets up acpi_call;
 the doctor may not be root), so both ask DMI alone, through one function
-(hydroc.core.machine.by_dmi) -- and so they cannot disagree. The daemon confirms
+(engine.core.machine.by_dmi) -- and so they cannot disagree. The daemon confirms
 the machine from its EC before writing anything, so a pass here is never a
 write there.
 
@@ -18,8 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.core import machine
-from hydroc.support.health import diagnose
+from engine.core import machine
+from engine.support.health import diagnose
 from tests.machines.fake_machine import G2_KEY
 from vendors import loader
 from vendors.models import Silicon, Variant
@@ -76,7 +76,7 @@ class Clean(unittest.TestCase):
         p = mock.patch.dict(os.environ)
         p.start()
         self.addCleanup(p.stop)
-        os.environ.pop("HYDROC_ASSUME_SUPPORTED", None)
+        os.environ.pop("OPENCHASSIS_ASSUME_SUPPORTED", None)
         # DMI alone is under test: the CPU and GPU, unread, aren't checked.
         p = mock.patch.object(loader, "read_hardware", return_value=Silicon())
         p.start()
@@ -187,7 +187,7 @@ class InstallerAgreesTest(Clean):
 
 
 class OverrideTest(Clean):
-    """HYDROC_ASSUME_SUPPORTED exists for blank DMI after a firmware flash.
+    """OPENCHASSIS_ASSUME_SUPPORTED exists for blank DMI after a firmware flash.
 
     An environment variable and not a relaxed default on purpose: "is this
     an Eluktronics machine" also describes a Mech 15 G3R, a different chassis
@@ -199,37 +199,37 @@ class OverrideTest(Clean):
         self.assertFalse(row(self, **BLANK)["ok"])
 
     def test_it_lets_unidentified_dmi_through(self):
-        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
+        with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": "1"}):
             self.assertTrue(row(self, **BLANK)["ok"])
 
     def test_it_stays_visible_in_the_detail(self):
         """A clean-looking pass under an override is how someone later
         believes the hardware was verified when it was asserted."""
-        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
+        with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": "1"}):
             d = row(self, **BLANK)["detail"]
         self.assertIn("NOT identified", d)
-        self.assertIn("HYDROC_ASSUME_SUPPORTED", d)
+        self.assertIn("OPENCHASSIS_ASSUME_SUPPORTED", d)
 
     def test_a_real_match_does_not_mention_it(self):
-        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
+        with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": "1"}):
             d = row(self, **G2)["detail"]
-        self.assertNotIn("HYDROC_ASSUME_SUPPORTED", d)
+        self.assertNotIn("OPENCHASSIS_ASSUME_SUPPORTED", d)
 
     def test_it_does_not_unrefuse_a_refused_machine(self):
-        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
+        with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": "1"}):
             with refused():
                 self.assertFalse(row(self, **G1)["ok"])
                 self.assertFalse(installer_accepts(self, **G1))
 
     def test_only_an_exact_1_enables_it(self):
         for v in ("0", "", "yes", "true"):
-            with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": v}):
+            with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": v}):
                 self.assertFalse(row(self, **BLANK)["ok"], v)
 
     def test_the_installer_offers_the_same_hatch(self):
-        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "1"}):
+        with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": "1"}):
             self.assertTrue(installer_accepts(self, **BLANK))
-        with mock.patch.dict(os.environ, {"HYDROC_ASSUME_SUPPORTED": "yes"}):
+        with mock.patch.dict(os.environ, {"OPENCHASSIS_ASSUME_SUPPORTED": "yes"}):
             self.assertFalse(installer_accepts(self, **BLANK))
 
 

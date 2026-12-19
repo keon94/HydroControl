@@ -6,9 +6,9 @@ TypeScript.
 
 | Path | What |
 |---|---|
-| `api/openapi.json` | the API, built from the routers (`hydroc/server/schema.py`) |
+| `api/openapi.json` | the API, built from the routers (`engine/server/schema.py`) |
 | `web/client/` | TypeScript fetch client, for the page (`@hey-api/openapi-ts`, pinned in `web/package-lock.json`) |
-| `desktop/client/hydroc_client/` | Python client, for the window and the tray (`openapi-python-client`, pinned in uv's `clients` group) |
+| `desktop/client/openchassis_client/` | Python client, for the window and the tray (`openapi-python-client`, pinned in uv's `clients` group) |
 | `api/generate.py` | makes all three: `make clients` |
 
 After changing a route, run `make clients` and commit what it changes; the
@@ -18,7 +18,7 @@ never as root: `make install` runs it first and, under `sudo`, hands back to
 your user.
 
 Requests that write, and the guarded reads, need the daemon's token, from
-`/run/hydroc/token`, in the `X-HydroControl-Token` header. The schema
+`/run/openchassis/token`, in the `X-OpenChassis-Token` header. The schema
 states it as the `token` security scheme, so both clients take it as an
 API key:
 
@@ -28,7 +28,7 @@ client.setConfig({ baseUrl: 'http://127.0.0.1:8781', auth: () => token });
 ```
 
 ```python
-from desktop.client.hydroc_client import AuthenticatedClient
+from desktop.client.openchassis_client import AuthenticatedClient
 c = AuthenticatedClient(base_url="http://127.0.0.1:8781", token=token,
-                        prefix="", auth_header_name="X-HydroControl-Token")
+                        prefix="", auth_header_name="X-OpenChassis-Token")
 ```

@@ -14,7 +14,7 @@ from html import escape
 
 from desktop.tray.models import CHECKMARK, RADIO, SEPARATOR, MenuItem
 
-APP = "HydroControl"
+APP = "OpenChassis"
 NOT_RUNNING = "the service isn't running"
 NONE_CHOSEN = "No figures chosen"
 WAITING = "Waiting for the service"

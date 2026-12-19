@@ -32,13 +32,13 @@
 
 {#if daemon.stale}
   <div class="banner warn">
-    <div><b>HydroControl was updated.</b> This window is still running the old version. It reloads on its own
+    <div><b>OpenChassis was updated.</b> This window is still running the old version. It reloads on its own
       once nothing here is being edited.</div>
     <button class="btn btn-primary" onclick={() => { location.reload(); }}>Reload now</button>
   </div>
 {/if}
 {#if daemon.readOnly}
-  <div class="banner warn"><div><b>Read-only.</b> Changes need the HydroControl app.</div></div>
+  <div class="banner warn"><div><b>Read-only.</b> Changes need the OpenChassis app.</div></div>
 {/if}
 {#if broken.length}
   <div class="banner bad"><div>
@@ -69,7 +69,7 @@
 {#if daemon.offline}
   <div class="banner bad"><div>
     <b>Daemon not reachable.</b> Telemetry and controls are unavailable.
-    <div class="drift">start it with <span class="kv">sudo systemctl start hydroc-server</span></div>
+    <div class="drift">start it with <span class="kv">sudo systemctl start openchassis-server</span></div>
   </div></div>
 {:else if status && !status.ec_available}
   <div class="banner warn"><div>

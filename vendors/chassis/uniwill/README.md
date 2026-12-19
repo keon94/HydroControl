@@ -34,7 +34,7 @@ Five independent paths reach a Uniwill machine's hardware. They do not overlap.
 |---|---|---|
 | `uniwill-laptop` sysfs | platform toggles, hwmon, battery | the stock driver, built by DKMS with this machine's entry from `patches/` |
 | ACPI `ECRR`/`ECRW` | the entire EC address space | `acpi_call`, MMIO (G1 `0xFE410000`, G2 `0xFED50000`) |
-| UEFI variables | the GPU mode | efivarfs; applied by the BIOS at the next boot (`hydroc/gpu/mode.py`) |
+| UEFI variables | the GPU mode | efivarfs; applied by the BIOS at the next boot (`engine/gpu/mode.py`) |
 | hidraw feature reports | chin bar | `HIDIOCSFEATURE(9)`, 8-byte packets |
 | libusb | keyboard RGB | `ite8291r3` |
 
@@ -219,7 +219,7 @@ It cannot show the code never runs, because we have an account of it running.
 the tell: this is a **transient starvation, not a latched state**.
 
 **Correction to the first diagnosis.** This was originally written up as general
-read-rate starvation. That does not survive contact with the evidence: `hydroc.server`
+read-rate starvation. That does not survive contact with the evidence: `engine.server`
 does ~11 EC reads per `/api/state` poll, every 10 s for a full working day, with no fan
 trouble at all -- more reads than `fan_recover --report` performs once. Volume is not
 the discriminator. The one thing `--report` did that nothing else in the project does is
@@ -275,7 +275,7 @@ after every boot, so it is volatile too. The rest has not been measured there.
 | Setting | Storage | Survives power cycle? |
 |---|---|---|
 | Keyboard effect / per-key | 8291 onboard flash (`save=1`) | **Yes** — restored by the keyboard itself |
-| Chin bar colour/effect | 8233 RAM | No — now saved in the profile and re-sent by `hydroc.cli apply` |
+| Chin bar colour/effect | 8233 RAM | No — now saved in the profile and re-sent by `engine.cli apply` |
 | LPP fan / pump | dock RAM | No — the server's dock service re-sends intent on every reconnect |
 | Charging profile (`0x07A6`) | EC RAM | **No** — observed reverting to `HIGH_CAPACITY` after reboot |
 | Custom-profile latch (`0x0727` bit 6) | EC RAM | No |
@@ -288,7 +288,7 @@ not, at least for the charging profile — the reboot on 2026-08-18 reverted it.
 
 **Windows solves this with `UniwillService`**, a background service whose job is
 re-applying EC settings at boot. That is not installer scaffolding; it is load-bearing,
-and HydroControl needs the equivalent.
+and OpenChassis needs the equivalent.
 
 ## Traps
 
@@ -351,4 +351,17 @@ allowlist deliberately. It is **not** a reason to bypass the guard.
 Each panel's factory ICC profile is held on Uniwill's server,
 `iccprofile.uniwill.com.tw`, looked up by panel and serial number over plain
 HTTP — the only way that server answers, and what the Windows app does
-(`hydroc/display/colorprofile.py`).
+(`engine/display/colorprofile.py`).
+
+The Windows app's Display -> Color Management -> "Restore" is nothing more
+than that fetch. Decompiled (`GCUService.exe`, `ColorProfileInfo` /
+`MySettingManager.DownloadProfile`), it asks for
+
+    http://iccprofile.uniwill.com.tw/api/iccprofile/<PANEL>_<SERIAL>
+    http://iccprofile.uniwill.com.tw/api/iccprofile/<PANEL>_<MAC>
+
+with PANEL as Windows writes it in the monitor's HardwareID ("BOE0B87" for
+the HYDROC-16's NE160QDM-NZA) and MAC as .NET's `PhysicalAddress.ToString()`.
+A 404 is the app's "Serial number is not recognized"; it then calls
+`WcsSetDefaultColorProfile`. The address is `panel_profile` in
+`config/chassis/uniwill.yaml`.

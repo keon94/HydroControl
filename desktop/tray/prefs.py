@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import logging
 
-from hydroc.storage import stores
-from hydroc.storage.base import Section
+from engine.storage import stores
+from engine.storage.base import Section
 from desktop.tray.models import TrayPrefs
 
-log = logging.getLogger("hydroc.tray")
+log = logging.getLogger("openchassis.tray")
 
 GPU_NEED = "gpu"                     # a figure's `needs` when it asks the GPU (/api/stats/catalog)
 SECTION = "tray"

@@ -30,7 +30,7 @@
         onflip={(on: boolean) => { prefs.setShowLogs(on); }} />
     </div>
     {#if !daemon.hasToken}
-      <div class="lbl">The log needs the HydroControl app window: this page was opened without its token.</div>
+      <div class="lbl">The log needs the OpenChassis app window: this page was opened without its token.</div>
     {/if}
   </div>
   <StatsCard {prefs} catalog={daemon.statsCatalog} />

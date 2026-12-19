@@ -3,7 +3,7 @@
 desktop.tray.client — the daemon's HTTP API, as the tray uses it: the figures,
 their catalogue, the presets, and putting one in force. Reads are open; a
 POST carries the token the daemon hands whoever is at the keyboard
-(hydroc/security/apitoken.py), read afresh each time, as it changes when
+(engine/security/apitoken.py), read afresh each time, as it changes when
 the daemon restarts.
 """
 
@@ -14,11 +14,11 @@ import logging
 import urllib.error
 import urllib.request
 
-from hydroc.security import apitoken
+from engine.security import apitoken
 from desktop.consts_shell import URL
 from desktop.tray.models import Timeouts
 
-log = logging.getLogger("hydroc.tray")
+log = logging.getLogger("openchassis.tray")
 
 class DaemonClient:
     """One request at a time to the daemon at `url`; None when it can't be

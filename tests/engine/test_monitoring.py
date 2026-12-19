@@ -7,10 +7,10 @@ import os
 import tempfile
 import unittest
 
-from hydroc.core import appconfig
-from hydroc.support import monitoring
-from hydroc.support.models import MonitorBounds
-from hydroc.support.sampled import Sampled
+from engine.core import appconfig
+from engine.support import monitoring
+from engine.support.models import MonitorBounds
+from engine.support.sampled import Sampled
 from tests.engine.daemon_stub import client, make_daemon
 
 EC_KEY, KERNEL_KEY = monitoring.KEYS[monitoring.EC], monitoring.KEYS[monitoring.KERNEL]

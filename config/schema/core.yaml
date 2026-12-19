@@ -15,7 +15,7 @@
 # format, and tests/machines/test_config_schemas.py fails without them.
 
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: urn:hydrocontrol:schema:core
+$id: urn:openchassis:schema:core
 title: A machine family
 description: >
   Static facts about one family of machines: how to identify each variant,
@@ -617,7 +617,7 @@ $defs:
       url:
         description: >
           The lookup URL, to which <PANEL>_<SERIAL> or <PANEL>_<MAC> is
-          appended (hydroc/display/colorprofile.py).
+          appended (engine/display/colorprofile.py).
         type: string
         pattern: "^https?://.+/$"
       source:

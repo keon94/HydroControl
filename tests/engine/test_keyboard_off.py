@@ -5,8 +5,8 @@ waking leave it so."""
 import unittest
 from unittest import mock
 
-from hydroc.lighting import rgb
-from hydroc.server.routes.lighting import _remember_brightness
+from engine.lighting import rgb
+from engine.server.routes.lighting import _remember_brightness
 from tests.engine.daemon_stub import make_daemon
 
 

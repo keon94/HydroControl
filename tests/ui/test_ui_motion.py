@@ -49,7 +49,7 @@ class AppUrlTest(unittest.TestCase):
 
     def url(self, env, token=None):
         with mock.patch.dict(os.environ, env, clear=False), \
-             mock.patch("hydroc.security.apitoken.read_token", return_value=token):
+             mock.patch("engine.security.apitoken.read_token", return_value=token):
             if "WEBKIT_DISABLE_DMABUF_RENDERER" not in env:
                 os.environ.pop("WEBKIT_DISABLE_DMABUF_RENDERER", None)
             return desktop.app_url()

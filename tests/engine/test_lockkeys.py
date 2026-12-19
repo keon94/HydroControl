@@ -15,8 +15,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.keyboard import lockkeys
-from hydroc.core.hardware import Hardware
+from engine.keyboard import lockkeys
+from engine.core.hardware import Hardware
 
 DEVICES = """\
 I: Bus=0019 Vendor=0000 Product=0001 Version=0000
@@ -165,7 +165,7 @@ class GraphicalSessionsTest(unittest.TestCase):
             self.assertEqual(lockkeys.graphical_sessions(d), {"3", "c1"})
 
     def test_missing_directory_is_empty(self):
-        self.assertEqual(lockkeys.graphical_sessions("/nonexistent/hydroc"), set())
+        self.assertEqual(lockkeys.graphical_sessions("/nonexistent/openchassis"), set())
 
 
 class BootApplyTest(unittest.TestCase):
@@ -225,16 +225,16 @@ class ApplyExitCodeTest(unittest.TestCase):
     """A lock key that did not take must not fail the apply."""
 
     def test_lock_results_do_not_reach_the_exit_code(self):
-        from hydroc import apply
+        from engine import apply
         hw = mock.Mock()
         hw.apply.return_value = []
         failed = {"skipped": None, "results": [
             {"lock": "num", "ok": False, "now": None, "error": "no compositor"}]}
         with mock.patch.object(apply.found, "capture", return_value={"differences": []}), \
-                mock.patch("hydroc.lighting.rgb.apply_chinbar_profile",
+                mock.patch("engine.lighting.rgb.apply_chinbar_profile",
                            return_value={"ok": True}), \
-                mock.patch("hydroc.battery.supplies.on_external_power", return_value=True), \
-                mock.patch("hydroc.keyboard.lockkeys.apply_at_boot", return_value=failed):
+                mock.patch("engine.battery.supplies.on_external_power", return_value=True), \
+                mock.patch("engine.keyboard.lockkeys.apply_at_boot", return_value=failed):
             r = apply.apply_saved(hw, {}, "test", "boot")
         self.assertTrue(r.ok)
         self.assertIn("num lock: warning", " ".join(r.warnings))

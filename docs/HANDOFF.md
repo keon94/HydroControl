@@ -1,7 +1,7 @@
-# HydroControl — handoff
+# OpenChassis — handoff
 
 Linux hardware control for laptops, replacing the maker's Windows app. The
-engine (`hydroc/`) knows no machine: each machine is data in `config/` plus a
+engine (`engine/`) knows no machine: each machine is data in `config/` plus a
 class in `vendors/`, and the engine asks that class what it can do. Which
 machines are described, and how far each is unlocked, is in the root
 [`README.md`](../README.md#machines) and each brand's README under
@@ -9,8 +9,8 @@ machines are described, and how far each is unlocked, is in the root
 
 **State:**
 - Features are unlocked one measured feature at a time, per machine.
-- The code is moving to a declarative design: [`docs/declarative-vendors.md`](declarative-vendors.md).
-  Steps 1–4 are done; next is removing the retired machines' runtime code.
+- Machines are described declaratively: [`docs/declarative-vendors.md`](declarative-vendors.md).
+  What's left of that work is its "Still open" section.
 
 **License:** MIT, apart from the GPL carve-out below. There is a browser UI and a
 GTK4 desktop app, both on one privileged Python daemon.
@@ -24,7 +24,7 @@ uv venv --system-site-packages        # once; PyGObject (gi) comes from the syst
 uv run python -m unittest discover -s tests -t .
 make check                            # verify prerequisites, change nothing
 make install                          # asks for sudo; system Python, distro packages, never the venv
-sudo python3 -m hydroc.cli doctor     # every prerequisite, with fixes
+sudo python3 -m engine.cli doctor     # every prerequisite, with fixes
 ```
 
 Read in this order:
@@ -32,7 +32,7 @@ Read in this order:
 2. **`DESIGN.md`**, for the rules the engine follows; then the README of your
    machine's chassis (`vendors/chassis/<chassis>/`) and brand
    (`vendors/brands/<brand>/`) for what is known about that hardware.
-3. **[`docs/declarative-vendors.md`](declarative-vendors.md)**, for where the code is going.
+3. **[`docs/declarative-vendors.md`](declarative-vendors.md)**, for how a machine is described.
 4. **`config/`**, for what each register means on each machine.
 5. This file.
 6. The code.
@@ -52,7 +52,7 @@ cost the most to learn — live in that chassis's README under `vendors/chassis/
 
 Firmware settings — charging profile, power limits, lighting — commonly live in
 volatile RAM and revert on **every power cycle**; which ones do is listed per
-chassis. `hydroc-server` re-applies them at boot and after every resume, the
+chassis. `openchassis-server` re-applies them at boot and after every resume, the
 job the maker's Windows service does there.
 
 Useful safety consequence: **a full power cycle always restores factory
@@ -61,7 +61,7 @@ defaults.** Nothing this app writes can be permanently wedged.
 **Corrected 2026-09-30:** the claim "no code path here has ever written flash"
 was wrong. Byte 7 of the `08h`/`14h`/`1Ah` HID packets is `save`, and `save=1`
 writes the device's flash -- the Windows app's own layout, read off the service.
-`lb_off()` sent `1A 00 00 00 00 00 00 01` on **every** chin-bar off, and the
+`lb_off()` sent `1A 00 00 00 00 00 00 01` on **every** light-bar off, and the
 probe scripts' "commit" sent `1A 00 01 04 00 00 00 01`, which additionally
 saved a 4-unit idle timeout. Harmless in effect but a flash write per call,
 and a saved idle timeout is the first thing to suspect if a bar or keyboard
@@ -85,11 +85,11 @@ read as the bug rather than the diagnosis.
 
 | Surface | Resolve by |
 |---|---|
-| Chin bar | hidraw whose `uevent` contains `0000048D:00007001` |
-| Keyboard | USB VID/PID `048d:600b` (in **no** released `ite8291r3-ctl`) |
+| Light bar | hidraw whose `uevent` contains its USB ids (`peripherals.lightbar`), e.g. `0000048D:00007001` |
+| Keyboard | its USB ids (`peripherals.keyboard.usb`), e.g. `048d:600b`, which is in **no** released `ite8291r3-ctl` |
 | Fans/temps | hwmon whose `name` is the platform driver's |
 | Profile button | input device named by the platform driver |
-| LPP dock | BLE name contains `CoolingSystem` |
+| Cooling dock | BLE name containing the family's `dock.ble.name` |
 
 A hardcoded `/dev/hidraw1` or `event26` is the likeliest cause of any "works
 sometimes" bug.
@@ -99,7 +99,7 @@ sometimes" bug.
 ## Layout
 
 ```
-hydroc/            the engine: knows no machine, asks vendors/ for capabilities
+engine/            the engine: knows no machine, asks vendors/ for capabilities
   cli/             the command line on Typer: doctor, status, apply ...
   server/          loopback HTTP API (FastAPI), and serves web
   core/            which machine this is, the settings surface (hardware.py)
@@ -131,10 +131,10 @@ patches/           what the kernel driver build adds to the stock source:
 Probes are described in [`tools/README.md`](../tools/README.md). Scripts that write
 the EC directly are machine-specific and refuse any other machine.
 
-**Optional matugen palette.** `desktop/plugins/matugen/hydrocontrol.css` is a
+**Optional matugen palette.** `desktop/plugins/matugen/openchassis.css` is a
 template; `make install` registers it in the user's `~/.config/matugen/config.toml`
 when matugen or DankMaterialShell is there. matugen renders it to
-`~/.config/hydroc/palette.css` and `desktop/window/palette.py` injects it
+`~/.config/openchassis/palette.css` and `desktop/window/palette.py` injects it
 into the WebView, re-injecting when the file changes so a wallpaper switch lands
 without a restart. Absent, the built-in palette stands and nothing degrades.
 
@@ -155,7 +155,7 @@ lightness, and render the template before believing it.
 
 **MIT**, except `patches/`, which is **GPL-2.0-or-later** (compiled into the
 kernel's GPL platform driver). The boundary is one-way: MIT code may go
-into the GPL tree, but nothing comes out of `patches/` into `hydroc/`,
+into the GPL tree, but nothing comes out of `patches/` into `engine/`,
 `install/` or `vendors/`.
 `ite8291r3-ctl` and `acpi_call` are GPL-2.0. They are installed separately, not
 redistributed.
@@ -187,7 +187,7 @@ copy in `/lib/modules/<ver>/updates/` *shadows* DKMS's `updates/dkms/`;
 The installer (`install/install.py`) purges those. Symptom is "hwmon is down", not "module rejected".
 
 **Never unload the module without checking there is a file to load back —
-`hydroc/support/kmod.py`.** A rolling-distro kernel upgrade replaces
+`engine/support/kmod.py`.** A rolling-distro kernel upgrade replaces
 `/lib/modules/<version>` while the old kernel is still running. Everything keeps
 working, because the modules are resident; but there is nothing on disk to load,
 and DKMS has built for the kernel you will boot **next**. `modprobe -r` then
@@ -208,18 +208,18 @@ launcher-dependent.** `ite8291r3-ctl` lives in a user pipx venv; under `sudo` it
 resolves, under systemd it does not. Adding a second way to start a daemon adds
 a second environment for every path lookup in it. DESIGN.md §4.4.
 
-**Never ask "can I import X" — ask `hydroc.support.deps`.** This trap has landed three
+**Never ask "can I import X" — ask `engine.support.deps`.** This trap has landed three
 times: `ite8291r3-ctl` under `pkexec`, `bleak` under systemd, and `install.sh`
 telling a tester to `pip install bleak` without `sudo`, which lands in
 `~/.local` where the root server cannot see it. The server runs as **root under
 systemd**, so an import in the calling shell answers a different question.
-`hydroc/support/deps.py` is the only correct answer: it probes in a subprocess that
+`engine/support/deps.py` is the only correct answer: it probes in a subprocess that
 reproduces the daemon's environment (root, `HOME=/root`, no inherited
 `PYTHONPATH`), returns **three** values — ok / missing / *unknown when the
 caller is not root* — and owns the install advice so no two surfaces can print
 different remedies. The installer, `doctor` and `lppd` all go through it.
 
-    python3 -m hydroc.support.deps check bleak     # 0 = ok, 1 = missing, 2 = unknown
+    python3 -m engine.support.deps check bleak     # 0 = ok, 1 = missing, 2 = unknown
 
 Adding a dependency means adding a `Dep` there, not an `import` in a check.
 
@@ -231,11 +231,11 @@ and working. DESIGN.md §4.3.
 
 **`ite8291r3-ctl` changed its API between 0.3 and 0.4** (`usb_channel` removed,
 `get()` re-signatured). `_ite_handle` picks by capability probe. `0x600B` is in
-no released version's `PRODUCT_IDS`, so `hydroc/lighting/keyboard.py` opens the
+no released version's `PRODUCT_IDS`, so `engine/lighting/keyboard.py` opens the
 keyboard by the ids in config/ (`peripherals.keyboard.usb`), never the library's list.
 
 **A cached BLE address is not a reachable device.** `bluetoothctl devices` keeps
-entries long after a peripheral goes silent. The LPP dock stops advertising once
+entries long after a peripheral goes silent. The cooling dock stops advertising once
 connected-then-dropped, so `bleak` can never rediscover it — attach via BlueZ's
 existing D-Bus object instead.
 
@@ -251,8 +251,8 @@ is never set. Don't rename a key; never alias one in `read_state`.
 ## How to work on this
 
 **Check published sources before probing. This has now paid off four times** —
-the chin bar protocol was in tuxedo-drivers `ite_8291_lb.c`, the TDP latch was
-in tuxedo-drivers, the LPP protocol was in LibreLPP, and bleak's own source
+the light bar's protocol was in tuxedo-drivers `ite_8291_lb.c`, the TDP latch was
+in tuxedo-drivers, the cooling dock's protocol was in LibreLPP, and bleak's own source
 explained a reconnect failure that three rounds of guessing did not. Sources
 worth checking first: the chassis's kernel platform driver at the running
 kernel's tag (**the driver we build — read the headers**; each chassis README
@@ -261,7 +261,7 @@ OpenRGB, the machine's DSDT, and the Windows app's own config and strings (use
 `strings -el` — .NET stores UTF-16).
 
 
-**Suspect the instrument before the hardware.** In one session: `0x07A5`
+**Suspect the instrument before the hardware.** In one session: an EC register's
 "arbitration" that was EC-busy from our own polling, an "EC override" that was
 a write never landing, a fan stall caused by our reads, a "missing library" that
 was a permission error, and a "cached address" that was not a reachable device.
@@ -285,7 +285,7 @@ uv run python -m unittest discover -s tests -t .
 
 They pin the things that have already caused real bugs rather than chasing
 coverage: the half-scale PL4 quantiser, the
-LPP pump codes that are deliberately *not* in speed order, presets staying
+dock's pump codes that are deliberately *not* in speed order, presets staying
 applicable (an odd PL4 can never be matched after it is applied), and the two
 rules that were learned the hard way — an unprivileged dependency check is
 UNKNOWN and never FAILED, and a module is never unloaded without a file to load

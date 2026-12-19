@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Deploy a root-owned copy of HydroControl for root to run.
+"""Deploy a root-owned copy of OpenChassis for root to run.
 
 Root's service used to run straight from the checkout, through
 WorkingDirectory and PYTHONPATH. A checkout in someone's home is theirs to
 change, so whatever could write to it chose what root ran at the next
-restart (see hydroc/security/trust.py). `make install` now copies the tree
+restart (see engine/security/trust.py). `make install` now copies the tree
 to INSTALL_ROOT, owned by root and writable by nobody else, and points the
 unit, the user unit, the launcher and the shell plugins there.
 
@@ -18,7 +18,7 @@ would follow to wherever the link's owner pointed it.
 Reading is done as carefully as writing. This runs as root over a tree its
 owner can change while it runs, so the checkout is opened once, every
 component without following a symlink, and everything after goes through
-that one handle: the check that it is HydroControl, the owner, git, the
+that one handle: the check that it is OpenChassis, the owner, git, the
 listing and every read. Swapping the checkout (or a directory above it) for
 a symlink to /etc after that changes nothing this reads. Each file is opened
 one component at a time with O_NOFOLLOW: a file swapped for a symlink to
@@ -47,20 +47,20 @@ import sys
 import tempfile
 import time
 
-from hydroc.security import trust
+from engine.security import trust
 
 from .models import DeployReport, Skipped
 
-INSTALL_ROOT = "/opt/hydrocontrol"
+INSTALL_ROOT = "/opt/openchassis"
 
 # Never part of a deployment, whatever the source.
 _SKIP_DIRS = {".git", "__pycache__"}
 _SKIP_SUFFIXES = (".pyc",)
 
 
-# What marks a tree as HydroControl's, before root copies it anywhere.
+# What marks a tree as OpenChassis's, before root copies it anywhere.
 _MARKS = ("Makefile", os.path.join("install", "install.py"),
-          os.path.join("hydroc", "server", "main.py"))
+          os.path.join("engine", "server", "main.py"))
 
 
 class DeployError(Exception):
@@ -326,7 +326,7 @@ def _deploy(src: str, src_fd: int, dest: str, root: bool) -> DeployReport:
     """deploy(), through the one handle on the checkout."""
     parent, name = os.path.split(dest)
     if not _is_ours(src_fd):
-        raise DeployError(f"{src} does not look like HydroControl")
+        raise DeployError(f"{src} does not look like OpenChassis")
     if os.path.lexists(dest) and (os.path.islink(dest)
                                   or not os.path.isdir(dest)):
         raise DeployError(f"{dest} exists and is not a directory -- "

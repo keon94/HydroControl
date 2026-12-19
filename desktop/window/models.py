@@ -16,7 +16,7 @@ class Action(StrEnum):
 
 @dataclass(frozen=True)
 class Check:
-    """One finding of the health check (hydroc.support.health), as the
+    """One finding of the health check (engine.support.health), as the
     window reads it."""
     name: str
     detail: str

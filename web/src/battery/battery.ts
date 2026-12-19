@@ -12,7 +12,7 @@ export interface Described extends Choice {
   readonly desc: string;
 }
 
-/** Power Saver's modes (hydroc/battery/powersaver.py). */
+/** Power Saver's modes (engine/battery/powersaver.py). */
 export const SAVER_MODES: readonly Described[] = [
   { id: "auto", name: "Auto", desc: "On when you unplug, off when you plug in." },
   { id: "on", name: "On", desc: "Always on, plugged in or not." },
@@ -29,7 +29,7 @@ export const LIGHTING_MODES: readonly Described[] = [
 /**
  * The volts-per-cell bar: 3.00 V is a conventional Li-ion cutoff and 4.450
  * the pack's rating, so the track spans what the cells could do; the
- * firmware stops charging at the ceiling. The G2's pack, as measured.
+ * firmware stops charging at the ceiling. One machine's pack, as measured.
  */
 export const VOLTS = { min: 3.0, ceiling: 4.175, rated: 4.45 } as const;
 

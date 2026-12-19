@@ -14,14 +14,14 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.core import version
+from engine.core import version
 
 
 class WhereTest(unittest.TestCase):
 
     def test_the_stamp_is_read_from_the_top_of_the_tree(self):
         """Where make-bundle.sh writes it (and the installer's deployed
-        copy). Once hydroc/core/ held this file, two dirnames up was hydroc/,
+        copy). Once engine/core/ held this file, two dirnames up was engine/,
         and every bundle reported an unknown build."""
         self.assertEqual(os.path.dirname(version.STAMP), os.path.realpath(REPO_ROOT))
         with open(os.path.join(REPO_ROOT, "make-bundle.sh"), encoding="utf-8") as fh:

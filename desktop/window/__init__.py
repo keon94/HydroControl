@@ -22,7 +22,7 @@ password prompt is a desktop dialog rather than a terminal.
     window.py     the window: the page, or the status page
     app.py        the application, and main()
 
-    hydrocontrol                     # installed launcher
+    openchassis                     # installed launcher
     python3 -m desktop               # from a checkout
 """
 

@@ -5,7 +5,7 @@ clients are generated from (web/client, desktop/client) is only as typed as this
 
 import unittest
 
-from hydroc.server.schema import build_schema
+from engine.server.schema import build_schema
 
 REF = "#/components/schemas/"
 

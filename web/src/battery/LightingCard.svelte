@@ -30,7 +30,7 @@
   {/if}
   {#if !lighting.watcher.running}
     <div class="lbl warn">
-      The power watcher is not running — settings apply at the next unplug once hydroc-server is restarted.
+      The power watcher is not running — settings apply at the next unplug once openchassis-server is restarted.
     </div>
   {/if}
   {#if lighting.watcher.error}<div class="lbl bad">{lighting.watcher.error}</div>{/if}

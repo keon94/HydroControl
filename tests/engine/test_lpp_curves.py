@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""hydroc.lpp.curves: the dock's fan and pump as curves of temperature."""
+"""engine.lpp.curves: the dock's fan and pump as curves of temperature."""
 
 import unittest
 
 from vendors.models import Reading
 
-from hydroc.lpp import curves
-from hydroc.lpp.models import CurvePoint, DockCurves
+from engine.lpp import curves
+from engine.lpp.models import CurvePoint, DockCurves
 
 MODES = ("low", "medium", "high", "max")
 FAN = [[30, 20], [60, 50], [80, 100]]

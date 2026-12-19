@@ -13,7 +13,7 @@ import threading
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TREES = ("hydroc", "desktop", "api", "vendors", "install")
+TREES = ("engine", "desktop", "api", "vendors", "install")
 # Thread's names on the versions this runs on, plus the ones it has had.
 TAKEN = set(dir(threading.Thread)) | set(vars(threading.Thread())) | {
     "_started", "_stop", "_is_stopped", "_tstate_lock", "_handle", "_target",

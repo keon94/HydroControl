@@ -7,7 +7,7 @@
 # (tests/machines/fake_machine.py).
 import os as _os
 
-from hydroc.core import machine as _machine
+from engine.core import machine as _machine
 
 # The repository root, for tests that read files in it. One definition, so
 # moving a test between tests/ui, tests/machines, ... never changes it.
@@ -30,5 +30,5 @@ _machine.pin(_machine.UNIDENTIFIED)
 
 # Likewise, nothing the suite does pops up on the desktop it runs on. Tests
 # about notifications call notify.command, or turn this back on.
-from hydroc.support import notify as _notify  # noqa: E402
+from engine.support import notify as _notify  # noqa: E402
 _notify.ENABLED = False

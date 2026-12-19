@@ -2,8 +2,8 @@
 """The keyboard is relit after a system sleep, at the level it should have.
 
 It comes back from sleep dark and nothing in the host resent its lighting:
-kbctrl's daemon used to, from a sleep hook, and HydroControl's resume unit
-cannot -- hydroc-server owns the keyboard.
+kbctrl's daemon used to, from a sleep hook, and OpenChassis's resume unit
+cannot -- openchassis-server owns the keyboard.
 """
 
 import os
@@ -11,10 +11,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.battery import dimming as batterylight, supplies
-from hydroc.battery.watcher import PowerWatcher
-from hydroc.core import events
-from hydroc.core.models import Uevent
+from engine.battery import dimming as batterylight, supplies
+from engine.battery.watcher import PowerWatcher
+from engine.core import events
+from engine.core.models import Uevent
 
 
 class Kbd:

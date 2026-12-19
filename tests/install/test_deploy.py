@@ -4,7 +4,7 @@
 Finding #4 of the 2026-11-18 review: the installer wrote units whose
 WorkingDirectory and PYTHONPATH were the checkout, so anything that could
 write to the checkout chose what root ran at the next restart. install.deploy
-now copies the tree to /opt/hydrocontrol and the installer points every unit
+now copies the tree to /opt/openchassis and the installer points every unit
 there (tests/install/test_install.py holds the installer to it).
 
 Everything here runs as the ordinary user with root=False: ownership is the
@@ -56,7 +56,7 @@ class _Tmp(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.src = os.path.join(self.tmp, "checkout")
-        self.dest = os.path.join(self.tmp, "opt", "hydrocontrol")
+        self.dest = os.path.join(self.tmp, "opt", "openchassis")
         os.makedirs(os.path.dirname(self.dest))
         # Where other people's secrets live, for links to point at.
         self.secret = os.path.join(self.tmp, "home-secret")
@@ -66,9 +66,9 @@ class _Tmp(unittest.TestCase):
         _write(os.path.join(self.src, "Makefile"), "install:\n")
         _write(os.path.join(self.src, "install", "install.py"), "# installer\n")
         _write(os.path.join(self.src, "make-bundle.sh"), "#!/bin/sh\n", 0o775)
-        _write(os.path.join(self.src, "hydroc", "__init__.py"), "", 0o664)
-        _write(os.path.join(self.src, "hydroc", "server", "main.py"), "# server\n")
-        _write(os.path.join(self.src, "hydroc", "extra.py"), "# extra\n")
+        _write(os.path.join(self.src, "engine", "__init__.py"), "", 0o664)
+        _write(os.path.join(self.src, "engine", "server", "main.py"), "# server\n")
+        _write(os.path.join(self.src, "engine", "extra.py"), "# extra\n")
         _write(os.path.join(self.src, "patches", "chassis", "x", "hook.patch"))
 
     def deploy(self):
@@ -86,7 +86,7 @@ class FromACheckoutTest(_Tmp):
         _git(self.src, "commit", "-qm", "init")
         # After the commit: none of these is tracked.
         _write(os.path.join(self.src, "tmp", "probe-dump.json"), "{}")
-        _write(os.path.join(self.src, "hydroc", "__pycache__", "server.pyc"))
+        _write(os.path.join(self.src, "engine", "__pycache__", "server.pyc"))
         os.makedirs(os.path.join(self.src, "vendor-files"))
         os.symlink(self.secret, os.path.join(self.src, "vendor-files", "117.ELUK"))
 
@@ -94,8 +94,8 @@ class FromACheckoutTest(_Tmp):
         r = self.deploy()
         got = sorted(os.path.relpath(os.path.join(d, f), self.dest)
                      for d, _, fs in os.walk(self.dest) for f in fs)
-        self.assertEqual(got, ["Makefile", "build.json", "hydroc/__init__.py",
-                               "hydroc/extra.py", "hydroc/server/main.py",
+        self.assertEqual(got, ["Makefile", "build.json", "engine/__init__.py",
+                               "engine/extra.py", "engine/server/main.py",
                                "install/install.py", "make-bundle.sh",
                                "patches/chassis/x/hook.patch"])
         self.assertEqual(r.copied, 7)
@@ -113,8 +113,8 @@ class FromACheckoutTest(_Tmp):
         self.deploy()
         mode = lambda p: os.stat(os.path.join(self.dest, p)).st_mode & 0o777
         self.assertEqual(mode("make-bundle.sh"), 0o755)
-        self.assertEqual(mode("hydroc/__init__.py"), 0o644)
-        self.assertEqual(mode("hydroc"), 0o755)
+        self.assertEqual(mode("engine/__init__.py"), 0o644)
+        self.assertEqual(mode("engine"), 0o755)
 
     def test_the_build_is_stamped_since_there_is_no_git_in_opt(self):
         r = self.deploy()
@@ -126,63 +126,63 @@ class FromACheckoutTest(_Tmp):
         self.assertEqual(stamp["source"], "deployed")
 
     def test_a_modified_tracked_file_marks_the_stamp_dirty(self):
-        _write(os.path.join(self.src, "hydroc", "server", "main.py"), "# changed\n")
+        _write(os.path.join(self.src, "engine", "server", "main.py"), "# changed\n")
         r = self.deploy()
         self.assertTrue(r.stamp["dirty"])
-        with open(os.path.join(self.dest, "hydroc", "server", "main.py")) as fh:
+        with open(os.path.join(self.dest, "engine", "server", "main.py")) as fh:
             self.assertEqual(fh.read(), "# changed\n")
 
     def test_a_tracked_symlink_is_skipped_and_reported(self):
-        os.symlink(self.secret, os.path.join(self.src, "hydroc", "link.py"))
-        _git(self.src, "add", "hydroc/link.py")
+        os.symlink(self.secret, os.path.join(self.src, "engine", "link.py"))
+        _git(self.src, "add", "engine/link.py")
         r = self.deploy()
-        self.assertIn(Skipped("hydroc/link.py", "symlink"), r.skipped)
+        self.assertIn(Skipped("engine/link.py", "symlink"), r.skipped)
         self.assertFalse(os.path.lexists(
-            os.path.join(self.dest, "hydroc", "link.py")))
+            os.path.join(self.dest, "engine", "link.py")))
 
     def test_a_tracked_file_swapped_for_a_symlink_is_not_followed(self):
         """The race: listed as a file, a symlink by the time it is read."""
-        p = os.path.join(self.src, "hydroc", "extra.py")
+        p = os.path.join(self.src, "engine", "extra.py")
         os.remove(p)
         os.symlink(self.secret, p)
         r = self.deploy()
-        self.assertIn(Skipped("hydroc/extra.py", "symlink"), r.skipped)
+        self.assertIn(Skipped("engine/extra.py", "symlink"), r.skipped)
         self.assertFalse(os.path.lexists(
-            os.path.join(self.dest, "hydroc", "extra.py")))
+            os.path.join(self.dest, "engine", "extra.py")))
 
     def test_a_directory_swapped_for_a_symlink_stops_the_deploy(self):
-        shutil.rmtree(os.path.join(self.src, "hydroc"))
+        shutil.rmtree(os.path.join(self.src, "engine"))
         elsewhere = os.path.join(self.tmp, "elsewhere")
         _write(os.path.join(elsewhere, "server.py"), "not ours")
         _write(os.path.join(elsewhere, "__init__.py"), "not ours")
-        os.symlink(elsewhere, os.path.join(self.src, "hydroc"))
+        os.symlink(elsewhere, os.path.join(self.src, "engine"))
         with self.assertRaises(deploy.DeployError):
             self.deploy()
         self.assertFalse(os.path.exists(self.dest))
 
     def test_a_redeploy_replaces_the_old_copy_entirely(self):
         self.deploy()
-        _git(self.src, "rm", "-q", "hydroc/extra.py")
+        _git(self.src, "rm", "-q", "engine/extra.py")
         _git(self.src, "commit", "-qm", "drop")
         self.deploy()
         self.assertFalse(os.path.exists(
-            os.path.join(self.dest, "hydroc", "extra.py")))
+            os.path.join(self.dest, "engine", "extra.py")))
         self.assertTrue(os.path.isfile(os.path.join(self.dest, "Makefile")))
         # No stage or backup trees left beside it.
         self.assertEqual(os.listdir(os.path.dirname(self.dest)),
-                         ["hydrocontrol"])
+                         ["openchassis"])
 
     def test_a_failed_deploy_leaves_the_previous_copy_alone(self):
         self.deploy()
-        before = sorted(os.listdir(os.path.join(self.dest, "hydroc")))
+        before = sorted(os.listdir(os.path.join(self.dest, "engine")))
         with mock.patch.object(deploy, "_copy_one",
                                side_effect=deploy.DeployError("boom")):
             with self.assertRaises(deploy.DeployError):
                 self.deploy()
-        self.assertEqual(sorted(os.listdir(os.path.join(self.dest, "hydroc"))),
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dest, "engine"))),
                          before)
         self.assertEqual(os.listdir(os.path.dirname(self.dest)),
-                         ["hydrocontrol"])
+                         ["openchassis"])
 
     def test_a_checkout_swapped_for_a_symlink_mid_deploy_changes_nothing(self):
         """The race: once opened, the checkout is renamed away and a symlink
@@ -190,7 +190,7 @@ class FromACheckoutTest(_Tmp):
         read and stamped is still the tree opened."""
         elsewhere = os.path.join(self.tmp, "elsewhere")
         shutil.copytree(self.src, elsewhere, symlinks=True)
-        _write(os.path.join(elsewhere, "hydroc", "server", "main.py"), "# someone else's\n")
+        _write(os.path.join(elsewhere, "openchassis", "server", "main.py"), "# someone else's\n")
         real = deploy.manifest
 
         def swap_then_list(fd, owner):
@@ -199,7 +199,7 @@ class FromACheckoutTest(_Tmp):
             return real(fd, owner)
         with mock.patch.object(deploy, "manifest", side_effect=swap_then_list):
             r = self.deploy()
-        with open(os.path.join(self.dest, "hydroc", "server", "main.py")) as fh:
+        with open(os.path.join(self.dest, "engine", "server", "main.py")) as fh:
             self.assertEqual(fh.read(), "# server\n")
         self.assertFalse(r.stamp["dirty"])
 
@@ -219,18 +219,18 @@ class FromABundleTest(_Tmp):
         self.tree()
         _write(os.path.join(self.src, "build.json"),
                json.dumps({"commit": "abc", "source": "bundle"}))
-        _write(os.path.join(self.src, "hydroc", "__pycache__", "server.cpython.pyc"))
-        os.symlink(self.secret, os.path.join(self.src, "hydroc", "link.py"))
+        _write(os.path.join(self.src, "engine", "__pycache__", "server.cpython.pyc"))
+        os.symlink(self.secret, os.path.join(self.src, "engine", "link.py"))
 
     def test_regular_files_are_copied_and_its_stamp_kept(self):
         r = self.deploy()
         self.assertIsNone(r.stamp)
         with open(os.path.join(self.dest, "build.json")) as fh:
             self.assertEqual(json.load(fh)["commit"], "abc")
-        self.assertTrue(os.path.isfile(os.path.join(self.dest, "hydroc", "server", "main.py")))
-        self.assertFalse(os.path.exists(os.path.join(self.dest, "hydroc", "__pycache__")))
-        self.assertFalse(os.path.lexists(os.path.join(self.dest, "hydroc", "link.py")))
-        self.assertIn(Skipped("hydroc/link.py", "symlink"), r.skipped)
+        self.assertTrue(os.path.isfile(os.path.join(self.dest, "engine", "server", "main.py")))
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "engine", "__pycache__")))
+        self.assertFalse(os.path.lexists(os.path.join(self.dest, "engine", "link.py")))
+        self.assertIn(Skipped("engine/link.py", "symlink"), r.skipped)
 
 
 class RefusalsTest(_Tmp):
@@ -249,8 +249,8 @@ class RefusalsTest(_Tmp):
         with self.assertRaises(deploy.DeployError):
             deploy.deploy(self.src, self.src, root=False)
 
-    def test_something_that_is_not_hydrocontrol_is_refused(self):
-        for mark in ("Makefile", "install/install.py", "hydroc/server/main.py"):
+    def test_something_that_is_not_openchassis_is_refused(self):
+        for mark in ("Makefile", "install/install.py", "engine/server/main.py"):
             with self.subTest(mark):
                 os.rename(os.path.join(self.src, mark), os.path.join(self.tmp, "aside"))
                 try:
@@ -298,8 +298,8 @@ class RefusalsTest(_Tmp):
         stage = os.path.join(self.tmp, "stage")
         os.mkdir(stage)
         with self.assertRaises(deploy.DeployError):
-            deploy._copy_one(fd, "hydroc/server/main.py", stage, os.getuid() + 1, False, set())
-        self.assertFalse(os.path.exists(os.path.join(stage, "hydroc", "server", "main.py")))
+            deploy._copy_one(fd, "engine/server/main.py", stage, os.getuid() + 1, False, set())
+        self.assertFalse(os.path.exists(os.path.join(stage, "openchassis", "server", "main.py")))
 
     def test_a_symlink_on_the_way_to_the_checkout_is_refused(self):
         link = os.path.join(self.tmp, "via-link")
@@ -324,13 +324,13 @@ class ThisCheckoutTest(unittest.TestCase):
     def test_the_deployed_tree_has_what_root_runs(self):
         names = set(self.listing())
         for need in ("Makefile", "install/install.py", "install/deploy.py",
-                     "install/systemd/hydroc-server.service",
-                     "hydroc/server/main.py", "hydroc/security/trust.py",
+                     "install/systemd/openchassis-server.service",
+                     "engine/server/main.py", "engine/security/trust.py",
                      "vendors/loader.py", "web/dist/index.html",
                      "desktop/window/privilege.py",
-                     "desktop/hydrocontrol.desktop"):
+                     "desktop/openchassis.desktop"):
             self.assertIn(need, names)
-        for top in ("hydroc", "install", "vendors", "config", "patches", "api", "desktop", "web"):
+        for top in ("engine", "install", "vendors", "config", "patches", "api", "desktop", "web"):
             self.assertTrue(any(n.startswith(top + "/") for n in names), top)
 
     def test_nothing_untracked_goes(self):

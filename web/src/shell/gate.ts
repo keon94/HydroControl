@@ -12,7 +12,7 @@ export function versionsText(versions: Versions | undefined, missing: string): s
 /** Why an answer didn't go through: the token's refusal, the service's error, or silence. */
 export function gateFailure(reply: unknown): string {
   if (typeof reply !== "object" || reply === null) return "The service did not answer.";
-  if ("token" in reply && reply.token === false) return "Only the HydroControl app can answer this.";
+  if ("token" in reply && reply.token === false) return "Only the OpenChassis app can answer this.";
   if ("error" in reply && typeof reply.error === "string" && reply.error) return reply.error;
   return "The service did not answer.";
 }

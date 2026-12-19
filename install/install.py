@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""HydroControl installer -- the steps that are the same on every distribution.
+"""OpenChassis installer -- the steps that are the same on every distribution.
 
     make check      verify prerequisites, change nothing
     make install    full install (as root; the Makefile asks for sudo)
@@ -12,7 +12,7 @@ DankMaterialShell plugin and the matugen palette. What a distribution calls thin
 from its Platform (platform.py), chosen here from /etc/os-release.
 
 Root never runs the checkout. `make install` first copies it to
-/opt/hydrocontrol (deploy.py), owned by root and writable by nobody else, and
+/opt/openchassis (deploy.py), owned by root and writable by nobody else, and
 everything it installs runs that copy: whatever can write to a checkout in
 your home could otherwise change what root runs at the next restart. Run it
 again after every `git pull` -- that one command is the update.
@@ -42,10 +42,11 @@ TREE = DIR
 if DIR not in sys.path:
     sys.path.append(DIR)
 
-from hydroc.support import deps, kmod  # noqa: E402
-from hydroc.core import machine  # noqa: E402
+from engine.support import deps, kmod  # noqa: E402
+from engine.core import machine  # noqa: E402
 from vendors.models import Variant  # noqa: E402
-from . import deploy  # noqa: E402  (imports hydroc)
+from . import deploy  # noqa: E402  (imports engine)
+from . import rename  # noqa: E402
 
 # Every platform module install.detect() may choose from.
 PLATFORMS = ("arch", "fedora", "opensuse")
@@ -112,7 +113,7 @@ def modinfo_ok(name: str) -> bool:
 # ── 1. right machine? ────────────────────────────────────────────────────────
 # EC register layouts differ between chassis. Writing one machine's addresses
 # on a different board could set anything at all, so this is a hard stop. The
-# answer comes from config/, through hydroc.core.machine -- the daemon's own -- so
+# answer comes from config/, through engine.core.machine -- the daemon's own -- so
 # the installer and the daemon cannot disagree about what machine this is.
 # By DMI alone: the chassis reading that confirms it needs acpi_call, which
 # this installs. The daemon confirms it before writing anything.
@@ -134,16 +135,16 @@ def check_hardware(plat: Platform, dmi_dir: str = DMI) -> Variant | None:
     if verdict.supported:
         ok(where)
         return verdict.variant
-    if verdict.variant is None and os.environ.get("HYDROC_ASSUME_SUPPORTED") == "1":
+    if verdict.variant is None and os.environ.get("OPENCHASSIS_ASSUME_SUPPORTED") == "1":
         # Same escape hatch as the doctor, and just as loud. For blank DMI
         # after a firmware flash -- not for another chassis. The daemon
         # still writes nothing to a machine it can't identify.
         warn(f"{where} — NOT identified ({verdict.why}); proceeding on\n"
-             "       HYDROC_ASSUME_SUPPORTED=1. If this is not one of the machines in\n"
+             "       OPENCHASSIS_ASSUME_SUPPORTED=1. If this is not one of the machines in\n"
              "       config/, stop now: EC register maps are specific to each chassis.")
         return None
     bad(f"{where}: {verdict.why}")
-    raise Abort("HydroControl runs on the machines in config/ only. EC register\n"
+    raise Abort("OpenChassis runs on the machines in config/ only. EC register\n"
                 "       maps are specific to each chassis — running it elsewhere could write unknown\n"
                 "       values to your embedded controller. Not proceeding. If you\n"
                 "       have just flashed firmware, the DMI strings may need\n"
@@ -157,9 +158,9 @@ def check_system() -> None:
     if os.path.exists("/run/ostree-booted"):
         raise Abort("this is an image-based system (ostree): /usr and the kernel's\n"
                     "       module tree are read-only, so DKMS cannot install the\n"
-                    "       driver. HydroControl needs a conventional install.")
+                    "       driver. OpenChassis needs a conventional install.")
     if not os.path.isdir("/run/systemd/system"):
-        raise Abort("systemd is not running. HydroControl's boot and resume\n"
+        raise Abort("systemd is not running. OpenChassis's boot and resume\n"
                     "       units are systemd units; there is no other init support.")
 
 
@@ -216,7 +217,7 @@ def check_prerequisites(plat: Platform) -> dict:
 
     # tuxedo-drivers blacklists uniwill_laptop (so it is not autoloaded) and
     # binds its own ite_8291 / ite_8291_lb to the keyboard and chin bar,
-    # which HydroControl drives from user space: the two fight over both, and
+    # which OpenChassis drives from user space: the two fight over both, and
     # TUXEDO Control Center's daemon crashes when the keyboard is taken.
     if modinfo_ok("ite_8291") or modinfo_ok("tuxedo_keyboard"):
         warn("tuxedo-drivers is installed: it competes for the keyboard and chin bar RGB\n"
@@ -227,7 +228,7 @@ def check_prerequisites(plat: Platform) -> dict:
              "       with /var/lib/dkms/mok.pub, which must be enrolled once:\n"
              "         sudo mokutil --import /var/lib/dkms/mok.pub   (then reboot and confirm)")
 
-    # Every dependency question goes through hydroc.support.deps, which probes in a
+    # Every dependency question goes through engine.support.deps, which probes in a
     # subprocess reproducing the daemon's environment (root, HOME=/root, no
     # PYTHONPATH) -- so this cannot drift from what the daemon can load.
     ite = deps.check("ite8291r3-ctl")
@@ -243,14 +244,14 @@ def check_prerequisites(plat: Platform) -> dict:
 
     _check_required(needs)
 
-    # bleak drives the LPP cooling dock. Optional: most owners have no dock.
+    # bleak drives the cooling dock. Optional: most owners have no dock.
     bl = deps.check("bleak")
     if bl["unknown"]:
         warn(f"{bl['label']} -- not checked; re-run as root")
     elif bl["ok"]:
         ok(f"{bl['label']} {bl['detail']}")
     else:
-        warn(f"{bl['label']} not importable by root -- LPP cooling dock control unavailable")
+        warn(f"{bl['label']} not importable by root -- cooling dock control unavailable")
         for line in (bl["remedy"] or "").splitlines():
             warn(f"  {line}")
 
@@ -265,7 +266,7 @@ def check_prerequisites(plat: Platform) -> dict:
     return {"bleak": bool(bl["ok"])}
 
 
-# The Python packages HydroControl can't run without, by the deps check
+# The Python packages OpenChassis can't run without, by the deps check
 # that finds each set: the daemon's HTTP server, and the command line.
 REQUIRED = {"server": ["fastapi", "uvicorn"], "cli": ["typer"]}
 
@@ -498,7 +499,7 @@ def install_module(rebuild: bool = False) -> None:
         _load_at_boot()
         return
 
-    # Never unload without a file to load back -- see hydroc/support/kmod.py. A kernel
+    # Never unload without a file to load back -- see engine/support/kmod.py. A kernel
     # upgrade since boot removes the running kernel's module tree, and the
     # unload would succeed where the reload could not.
     safe, why = kmod.safe_to_reload(DKMS_NAME)
@@ -529,7 +530,7 @@ def render_unit(name: str, tree: str | None = None) -> str:
         return fh.read().replace("@INSTALL_DIR@", tree)
 
 
-def stray_dropins(unit: str = "hydroc-server",
+def stray_dropins(unit: str = "openchassis-server",
                   systemd: str | None = None, tree: str | None = None) -> list[str]:
     """Drop-ins that point `unit` at another tree. Before the installer
     deployed a copy itself, a drop-in repointing the unit was the way to
@@ -556,9 +557,9 @@ def has_dock(variant: Variant | None) -> bool:
     return variant is not None and "dock" in variant.family_data
 
 
-SERVICE = "hydroc-server"
-# Units an older install put in: their work is now hydroc-server's own
-# (hydroc.apply's apply service, hydroc.lpp.service's dock link).
+SERVICE = "openchassis-server"
+# Units an older install put in: their work is now openchassis-server's own
+# (engine.apply's apply service, engine.lpp.service's dock link).
 RETIRED_UNITS = ("hydroc-apply", "hydroc-resume", "hydroc-lpp")
 
 
@@ -571,7 +572,7 @@ def retire_units() -> None:
             continue
         run(["systemctl", "disable", "--now", f"{u}.service"])
         os.remove(path)
-        ok(f"{u}.service removed -- hydroc-server does its work now")
+        ok(f"{u}.service removed -- openchassis-server does its work now")
 
 
 def restart_running_server() -> None:
@@ -590,9 +591,9 @@ def restart_running_server() -> None:
 
 
 def install_units(bleak: bool, dock: bool = False) -> None:
-    """One unit: hydroc-server, enabled at boot. It applies the saved
+    """One unit: openchassis-server, enabled at boot. It applies the saved
     settings at boot and after sleep, serves the app, and holds the dock's
-    link, each a service in the one process (hydroc.core.services)."""
+    link, each a service in the one process (engine.core.services)."""
     step("Installing systemd units")
     retire_units()
     with open(os.path.join(SYSTEMD, f"{SERVICE}.service"), "w") as fh:
@@ -606,7 +607,7 @@ def install_units(bleak: bool, dock: bool = False) -> None:
     # the old code -- and the old model gating -- until it is restarted. A
     # restart the same boot doesn't apply the saved settings again.
     run(["systemctl", "restart", f"{SERVICE}.service"])
-    ok("hydroc-server enabled and (re)started -- it serves the app and applies "
+    ok("openchassis-server enabled and (re)started -- it serves the app and applies "
        "your settings at boot and after sleep")
     if dock and not bleak:
         warn("bleak isn't importable by root, so the cooling dock can't be "
@@ -639,13 +640,13 @@ def lpp_daemon_unit() -> str | None:
 # ── 4b. desktop application ──────────────────────────────────────────────────
 
 LAUNCHER = """#!/bin/sh
-# HydroControl: {what}. The UI is served by the daemon.
+# OpenChassis: {what}. The UI is served by the daemon.
 export PYTHONPATH="{dir}${{PYTHONPATH:+:$PYTHONPATH}}"
 exec {python} -m {module} "$@"
 """
-ICON_SRC = ("desktop", "icons", "hydrocontrol.svg")
-ICON_DEST = "/usr/share/icons/hicolor/scalable/apps/hydrocontrol.svg"
-TRAY_AUTOSTART = "/etc/xdg/autostart/hydrocontrol-tray.desktop"
+ICON_SRC = ("desktop", "icons", "openchassis.svg")
+ICON_DEST = "/usr/share/icons/hicolor/scalable/apps/openchassis.svg"
+TRAY_AUTOSTART = "/etc/xdg/autostart/openchassis-tray.desktop"
 
 
 def write_launcher(name: str, *, module: str, what: str) -> None:
@@ -671,12 +672,12 @@ def install_desktop(plat: Platform) -> None:
     probe = ('import gi; gi.require_version("Gtk","4.0"); '
              'gi.require_version("WebKit","6.0")')
     if run([SYSTEM_PYTHON, "-c", probe]).returncode == 0:
-        write_launcher("hydrocontrol", module="desktop", what="the window")
-        copy_file(("desktop", "hydrocontrol.desktop"),
-                  "/usr/share/applications/hydrocontrol.desktop")
+        write_launcher("openchassis", module="desktop", what="the window")
+        copy_file(("desktop", "openchassis.desktop"),
+                  "/usr/share/applications/openchassis.desktop")
         if have("update-desktop-database"):
             run(["update-desktop-database", "/usr/share/applications"])
-        ok("hydrocontrol launcher + application menu entry")
+        ok("openchassis launcher + application menu entry")
     else:
         warn("GTK4 / WebKitGTK 6.0 not available -- desktop app not installed")
         hint = plat.missing_hint(["gtk4", "webkit", "gobject"], os.uname().release)
@@ -694,9 +695,9 @@ def install_tray(plat: Platform) -> None:
         warn("PyGObject not available -- tray icon not installed")
         warn(f"  install it with:  {plat.missing_hint(['gobject'], os.uname().release)[0]}")
         return
-    write_launcher("hydrocontrol-tray", module="desktop.tray", what="the tray icon")
-    copy_file(("desktop", "tray", "hydrocontrol-tray.desktop"), TRAY_AUTOSTART)
-    ok("hydrocontrol-tray: in the panel from the next login, or run hydrocontrol-tray now")
+    write_launcher("openchassis-tray", module="desktop.tray", what="the tray icon")
+    copy_file(("desktop", "tray", "openchassis-tray.desktop"), TRAY_AUTOSTART)
+    ok("openchassis-tray: in the panel from the next login, or run openchassis-tray now")
 
 
 # ── 4c. shell plugins ────────────────────────────────────────────────────────
@@ -707,8 +708,8 @@ def install_tray(plat: Platform) -> None:
 
 def plugins_dir() -> str:
     return os.path.join(TREE, "desktop", "plugins")
-DMS_PLUGIN_ID = "hydroControl"                   # plugin.json's "id"
-MATUGEN_TABLE = "templates.hydrocontrol"
+DMS_PLUGIN_ID = "openChassis"                   # plugin.json's "id"
+MATUGEN_TABLE = "templates.openchassis"
 
 
 def invoking_user() -> pwd.struct_passwd | None:
@@ -759,7 +760,7 @@ def register_matugen_template(home: str, uid: int, gid: int) -> str:
     """
     config = os.path.join(home, ".config")
     path = os.path.join(config, "matugen", "config.toml")
-    template = os.path.join(plugins_dir(), "matugen", "hydrocontrol.css")
+    template = os.path.join(plugins_dir(), "matugen", "openchassis.css")
     if not os.path.isfile(path):
         if not (have("matugen") or os.path.isdir(os.path.join(config, "DankMaterialShell"))):
             return "absent"
@@ -782,10 +783,10 @@ def register_matugen_template(home: str, uid: int, gid: int) -> str:
         with open(path, "w", encoding="utf-8") as fh:      # keeps the user's ownership
             fh.write(text[:table.start()] + new + text[table.end():])
         return "updated"
-    block = (f"\n# HydroControl's palette, added by its installer (desktop/plugins/matugen)\n"
+    block = (f"\n# OpenChassis's palette, added by its installer (desktop/plugins/matugen)\n"
              f"[{MATUGEN_TABLE}]\n"
              f"input_path = '{template}'\n"
-             f"output_path = '{os.path.join(config, 'hydroc', 'palette.css')}'\n")
+             f"output_path = '{os.path.join(config, 'openchassis', 'palette.css')}'\n")
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(block if text.endswith("\n") or not text else "\n" + block)
     return "registered"
@@ -800,8 +801,8 @@ def install_shell_plugins(user: pwd.struct_passwd | None = None) -> None:
     dms = link_dms_plugin(config, user.pw_uid, user.pw_gid)
     if dms in ("linked", "present"):
         ok(f"DankMaterialShell plugin {dms}"
-           + (": enable it with  dms ipc call plugins enable hydroControl,"
-              " then add HydroControl to the bar" if dms == "linked" else ""))
+           + (": enable it with  dms ipc call plugins enable openChassis,"
+              " then add OpenChassis to the bar" if dms == "linked" else ""))
     elif dms == "occupied":
         warn(f"{os.path.join(config, 'DankMaterialShell', 'plugins', DMS_PLUGIN_ID)} "
              "is a directory of your own -- left alone")
@@ -817,7 +818,7 @@ def install_shell_plugins(user: pwd.struct_passwd | None = None) -> None:
 def doctor() -> int:
     """doctor is the real verdict: it checks what the installer cannot, like
     whether the module actually bound and whether both RGB devices answer."""
-    return subprocess.run([sys.executable, "-m", "hydroc.cli", "doctor"],
+    return subprocess.run([sys.executable, "-m", "engine.cli", "doctor"],
                           cwd=TREE).returncode
 
 
@@ -848,6 +849,8 @@ def main(argv: list[str] | None = None) -> int:
 
         require_root()
         if args.action == "install":
+            user = invoking_user()
+            rename.move_old_install(home=user.pw_dir if user else None)
             deploy_tree()
         install_module(rebuild=args.rebuild)
         if args.action == "module":

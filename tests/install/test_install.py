@@ -14,7 +14,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from hydroc.support.health import REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD
+from engine.support.health import REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD
 from install import install, repair
 from install.arch import Arch
 from install.fedora import Fedora
@@ -100,7 +100,7 @@ class PlatformContractTest(unittest.TestCase):
         """A platform file nobody added to PLATFORMS is never chosen."""
         here = os.path.join(_ROOT, "install")
         common = {"__init__", "__main__", "install", "repair", "platform",
-                  "driver_package", "dkms_prepare", "models", "deploy"}
+                  "driver_package", "dkms_prepare", "models", "deploy", "rename"}
         files = {f[:-3] for f in os.listdir(here) if f.endswith(".py")} - common
         self.assertEqual(files, set(install.PLATFORMS))
 
@@ -389,7 +389,7 @@ class ShellPluginsTest(unittest.TestCase):
     def test_an_older_checkouts_link_is_replaced(self):
         self.dms()
         os.makedirs(os.path.dirname(self.link()))
-        os.symlink("/old/checkout/dms-plugin/hydrocontrol", self.link())
+        os.symlink("/old/checkout/dms-plugin/openchassis", self.link())
         self.assertEqual(install.link_dms_plugin(self.config, *self.ids), "linked")
         self.assertEqual(os.path.realpath(self.link()),
                          os.path.realpath(os.path.join(install.plugins_dir(), "dms")))
@@ -410,16 +410,16 @@ class ShellPluginsTest(unittest.TestCase):
                          "present")
         with open(self.matugen()) as fh:
             text = fh.read()
-        self.assertEqual(text.count("[templates.hydrocontrol]"), 1)
+        self.assertEqual(text.count("[templates.openchassis]"), 1)
         self.assertIn("[templates.other]\ninput_path = '/x'\n", text)
-        self.assertIn(f"input_path = '{install.plugins_dir()}/matugen/hydrocontrol.css'", text)
+        self.assertIn(f"input_path = '{install.plugins_dir()}/matugen/openchassis.css'", text)
         # where the desktop app reads it; matugen wants absolute paths
-        self.assertIn(f"output_path = '{self.config}/hydroc/palette.css'", text)
+        self.assertIn(f"output_path = '{self.config}/openchassis/palette.css'", text)
 
     def test_a_moved_checkout_updates_only_its_own_table(self):
         os.makedirs(os.path.dirname(self.matugen()))
         with open(self.matugen(), "w") as fh:
-            fh.write("[templates.hydrocontrol]\ninput_path = '/old/matugen/hydrocontrol.css'\n"
+            fh.write("[templates.openchassis]\ninput_path = '/old/matugen/openchassis.css'\n"
                      "output_path = '/keep'\n\n[templates.other]\ninput_path = '/x'\n")
         self.assertEqual(install.register_matugen_template(self.home, *self.ids),
                          "updated")
@@ -463,9 +463,9 @@ class DeployedCopyTest(unittest.TestCase):
             src = fh.read()
         self.assertRegex(src, r"(?m)^from install\.deploy import INSTALL_ROOT$")
         self.assertNotRegex(src, r"(?m)^INSTALL_ROOT\s*=")
-        self.assertEqual(deploy.INSTALL_ROOT, "/opt/hydrocontrol")
+        self.assertEqual(deploy.INSTALL_ROOT, "/opt/openchassis")
 
-    RESTART = ["systemctl", "try-restart", "hydroc-server.service"]
+    RESTART = ["systemctl", "try-restart", "openchassis-server.service"]
 
     def runs(self):
         """install.run, recorded: the commands deploy_tree() runs."""
@@ -513,7 +513,7 @@ class DeployedCopyTest(unittest.TestCase):
         run.assert_not_called()
 
     def test_the_units_point_at_the_tree_they_are_rendered_for(self):
-        for name in ("hydroc-server",):
+        for name in ("openchassis-server",):
             unit = install.render_unit(name, install.DIR)
             for key in ("WorkingDirectory", "Environment=PYTHONPATH"):
                 self.assertRegex(unit, rf"(?m)^{key}={re.escape(install.DIR)}$", name)
@@ -526,8 +526,8 @@ class DeployedCopyTest(unittest.TestCase):
         src = open(os.path.join(_ROOT, "install", "install.py")).read()
         self.assertIn("LAUNCHER.format(dir=TREE, python=SYSTEM_PYTHON, module=module", src)
         self.assertIn("shutil.copy(os.path.join(TREE, *src), dest)", src)
-        for src_path in (install.ICON_SRC, ("desktop", "hydrocontrol.desktop"),
-                         ("desktop", "tray", "hydrocontrol-tray.desktop")):
+        for src_path in (install.ICON_SRC, ("desktop", "openchassis.desktop"),
+                         ("desktop", "tray", "openchassis-tray.desktop")):
             self.assertTrue(os.path.exists(os.path.join(_ROOT, *src_path)), src_path)
         self.assertIn("cwd=TREE", src)
         self.assertNotIn("format(dir=DIR)", src)
@@ -539,7 +539,7 @@ class DeployedCopyTest(unittest.TestCase):
                                            module="desktop.tray", what="the tray icon")
         self.assertIn(f"exec {install.SYSTEM_PYTHON} -m desktop.tray", launcher)
         self.assertNotRegex(launcher, r"(?m)^exec python3 ")
-        for name in ("hydroc-server",):
+        for name in ("openchassis-server",):
             with open(os.path.join(_ROOT, "install", "systemd", f"{name}.service")) as fh:
                 self.assertIn(f"ExecStart={install.SYSTEM_PYTHON} -m ", fh.read(), name)
 
@@ -549,23 +549,26 @@ class DeployedCopyTest(unittest.TestCase):
         src = open(os.path.join(_ROOT, "install", "install.py")).read()
         i = src.index("def main(")
         body = src[i:]
-        self.assertIn('if args.action == "install":\n            deploy_tree()', body)
+        branch = body[body.index('if args.action == "install":'):body.index("install_module(")]
+        self.assertIn("deploy_tree()", branch)
+        # an install under the former name moves first, only on a full install
+        self.assertLess(branch.index("rename.move_old_install("), branch.index("deploy_tree()"))
         self.assertLess(body.index("require_root()"), body.index("deploy_tree()"))
         self.assertLess(body.index("deploy_tree()"), body.index("install_module("))
         self.assertLess(body.index('if args.action == "check"'), body.index("deploy_tree()"))
 
     def test_a_drop_in_pointing_elsewhere_is_named(self):
-        d = os.path.join(self.tmp.name, "hydroc-server.service.d")
+        d = os.path.join(self.tmp.name, "openchassis-server.service.d")
         os.makedirs(d)
         with open(os.path.join(d, "90-hardening.conf"), "w") as fh:
-            fh.write("[Service]\nWorkingDirectory=/opt/hydrocontrol\n"
-                     "Environment=PYTHONPATH=/opt/hydrocontrol\n")
+            fh.write("[Service]\nWorkingDirectory=/opt/openchassis\n"
+                     "Environment=PYTHONPATH=/opt/openchassis\n")
         with open(os.path.join(d, "50-old.conf"), "w") as fh:
-            fh.write("[Service]\nEnvironment=PYTHONPATH=/home/me/HydroControl\n")
+            fh.write("[Service]\nEnvironment=PYTHONPATH=/home/me/OpenChassis\n")
         with open(os.path.join(d, "10-other.conf"), "w") as fh:
             fh.write("[Service]\nNice=5\n")
-        self.assertEqual(install.stray_dropins("hydroc-server", self.tmp.name,
-                                               "/opt/hydrocontrol"),
+        self.assertEqual(install.stray_dropins("openchassis-server", self.tmp.name,
+                                               "/opt/openchassis"),
                          [os.path.join(d, "50-old.conf")])
 
 
@@ -576,7 +579,7 @@ if __name__ == "__main__":
 class RunningDaemonTest(unittest.TestCase):
     """A reinstall must reach a daemon that is already running.
 
-    hydroc-server runs from the checkout and loads its code once. The
+    openchassis-server runs from the checkout and loads its code once. The
     installer rewrote its unit and reloaded systemd, but left a running
     daemon alone -- so after an update the UI kept talking to the old code
     until a reboot. Seen on a G2: modes unlocked in the code, the daemon
@@ -595,8 +598,8 @@ class RunningDaemonTest(unittest.TestCase):
     def test_one_unit_enabled_and_restarted_after_the_reload(self):
         calls = self.calls(bleak=False)
         reload = calls.index(["systemctl", "daemon-reload"])
-        enable = ["systemctl", "enable", "hydroc-server.service"]
-        restart = ["systemctl", "restart", "hydroc-server.service"]
+        enable = ["systemctl", "enable", "openchassis-server.service"]
+        restart = ["systemctl", "restart", "openchassis-server.service"]
         self.assertGreater(calls.index(enable), reload)
         self.assertGreater(calls.index(restart), calls.index(enable))
 
@@ -605,7 +608,7 @@ class RunningDaemonTest(unittest.TestCase):
             for c in self.calls(bleak, dock):
                 if c[:2] in (["systemctl", "enable"], ["systemctl", "start"],
                              ["systemctl", "restart"]):
-                    self.assertEqual(c[2], "hydroc-server.service", (bleak, dock))
+                    self.assertEqual(c[2], "openchassis-server.service", (bleak, dock))
 
     def test_old_units_are_disabled_stopped_and_removed_first(self):
         """Their work is the server's now; hydroc-lpp would hold the dock."""
@@ -618,8 +621,8 @@ class RunningDaemonTest(unittest.TestCase):
             install.install_units(True, True)
             left = sorted(os.listdir(d))
         calls = [c.args[0] for c in run.call_args_list]
-        self.assertEqual(left, ["hydroc-server.service"])
-        restart = calls.index(["systemctl", "restart", "hydroc-server.service"])
+        self.assertEqual(left, ["openchassis-server.service"])
+        restart = calls.index(["systemctl", "restart", "openchassis-server.service"])
         for u in ("hydroc-apply", "hydroc-resume", "hydroc-lpp"):
             off = ["systemctl", "disable", "--now", f"{u}.service"]
             self.assertLess(calls.index(off), restart)

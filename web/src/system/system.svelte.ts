@@ -63,7 +63,7 @@ export class SystemPage {
   }
 
   async fetchIcc(): Promise<void> {
-    this.notices.icc = { text: "asking the Uniwill server…" };
+    this.notices.icc = { text: "asking the maker's server…" };
     const { data, error } = await deskFetchIcc({ client: this.#daemon.client });
     if (data?.icc) this.icc = data.icc;
     this.notices.icc = noticeOf({ ok: !!data?.ok, done: "stored", error: error ?? data });

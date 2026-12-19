@@ -5,7 +5,7 @@
 # for how the levels combine.
 
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: urn:hydrocontrol:schema:brand:eluktronics
+$id: urn:openchassis:schema:brand:eluktronics
 title: Eluktronics
 description: What only Eluktronics machines have, outside their variants.
 type: object
@@ -31,7 +31,7 @@ properties:
           id:
             description: What the engine and the profile call it; not "air".
             allOf:
-              - $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+              - $ref: "urn:openchassis:schema:core#/$defs/name"
               - not: { const: air }
           label:
             description: What people see.
@@ -78,10 +78,10 @@ properties:
           properties:
             name:
               description: What the engine and the interfaces call the mode.
-              $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+              $ref: "urn:openchassis:schema:core#/$defs/name"
             code:
               description: The byte the pump frame carries for it.
-              $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+              $ref: "urn:openchassis:schema:core#/$defs/byte"
             stops:
               description: >
                 This mode stops the pump. At most one mode may, and it is the
@@ -132,7 +132,7 @@ properties:
             properties:
               effect:
                 description: One of the effects with a code, by name.
-                $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+                $ref: "urn:openchassis:schema:core#/$defs/name"
               color:
                 description: Its colour, "#RRGGBB".
                 type: string
@@ -155,16 +155,16 @@ properties:
                     What the engine and the interfaces call it. Not "system"
                     or "off": those are the light left alone, and off.
                   allOf:
-                    - $ref: "urn:hydrocontrol:schema:core#/$defs/name"
+                    - $ref: "urn:openchassis:schema:core#/$defs/name"
                     - not: { enum: [system, "off"] }
                 code:
                   description: The byte the light frame carries for it.
-                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                  $ref: "urn:openchassis:schema:core#/$defs/byte"
                 layer:
                   description: >
                     The byte the light's second layer carries for it, on a
                     unit that has one; left out, that layer is off for it.
-                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                  $ref: "urn:openchassis:schema:core#/$defs/byte"
                 label:
                   description: Its name for people.
                   type: string

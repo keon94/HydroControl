@@ -2,7 +2,7 @@
 """Reactive keyboard effects, and the keyboard's white balance.
 
 kbctrl has accepted a `reactive` flag since it was written and puts it in the
-keyboard packet, but `hydroc.lighting.rgb.apply_effect` did not pass it down.
+keyboard packet, but `engine.lighting.rgb.apply_effect` did not pass it down.
 Reacting also needs the EC to forward key presses (the rgb_reactive
 capability), which no machine's class offers yet: nothing here touches the EC.
 """
@@ -10,7 +10,7 @@ capability), which no machine's class offers yet: nothing here touches the EC.
 import unittest
 from unittest import mock
 
-from hydroc.lighting import rgb
+from engine.lighting import rgb
 from tests.machines import peripherals
 
 

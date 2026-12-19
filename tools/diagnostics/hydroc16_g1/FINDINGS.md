@@ -232,7 +232,7 @@ The real curves are 16-point tables (`FAN_TABLE_LENGTH = 16`):
 | GPU temp start / end | `0x0F40` / `0x0F30` |
 | GPU fan speed | `0x0F50` |
 
-**The OEM's own curves are in `hydroc-driver/`, and they fit the register layout.**
+**The OEM's own curves are in `openchassis-driver/`, and they fit the register layout.**
 `Eluktronics Control Center.zip` carries the *deployed* service tree, which contains
 `UserFanTables/DefaultFanTable_{Office,Gaming,Turbo}.json` — three 16-point curves,
 matching `FAN_TABLE_LENGTH = 16` exactly:
@@ -253,7 +253,7 @@ measured 75 W default, and `EC_ADDR_PROJECT_ID` (`0x0740`) reads **`0x19`**, one
 the end of the driver's table, which stops at `0x18`. Those are older, lower-power
 chassis. And this is vendor data — if any of it is used verbatim, it does not become
 MIT by being copied into an MIT tree. Deriving our own curves informed by the shape is
-the clean route; `hydroc-driver/` is already excluded from the tester bundle.
+the clean route; `openchassis-driver/` is already excluded from the tester bundle.
 
 **Measured: the stock curve has a real zero-RPM band, and it ends near 55 °C.**
 Observed 2026-08-29 on AC at idle: both fans at 0 rpm with `PWM_1`/`PWM_2` reading 0
@@ -423,7 +423,7 @@ the LED tracks our modes.
 
    **CORRECTED 2026-12-03: there is an ACPI mux, in an SSDT.** The search
    below covered only the DSDT. SSDT13 in the April dump
-   (`hydroc-driver/Misc/ssdt13.dsl`) is NVIDIA's display-switching table,
+   (`openchassis-driver/Misc/ssdt13.dsl`) is NVIDIA's display-switching table,
    OEM ID `NvDDS`, table ID `NvDDSN20`. It has `MXDM`, the mux display-mode
    method: `MXDM(0)` returns `DPMF`, and `MXDM(1..4)` stores the mode in `SDMF`
    and raises SMI `0xB8` for the BIOS to switch. `DPMF` is an 8-bit field in the
@@ -609,7 +609,7 @@ capability flag and not live state: switching Stationary -> High Capacity via
 
 **Our write is not the problem.** `uw_set_charging_profile()` reads `0x07A6`,
 masks `~(0x03 << 4)`, ORs in `profile << 4`, writes it back. Byte for byte what
-`tools/diagnostics/hydroc16_g1/charge_profile_probe.py` and `hydroc` do -- no init step, no enable bit, no WMI
+`tools/diagnostics/hydroc16_g1/charge_profile_probe.py` and `openchassis` do -- no init step, no enable bit, no WMI
 call, nothing to re-apply beyond resume. If the profiles work anywhere, they
 work with this write, so "we are driving it wrong" is closed.
 
@@ -913,10 +913,10 @@ all.
 ### The reference driver is not ahead on battery writes
 
 **The reference driver is NOT ahead of the vendored one on battery writes.**
-`hydroc-driver/uniwill-acpi.c` routes `0x07B9` through the `SCHG` ACPI method —
+`openchassis-driver/uniwill-acpi.c` routes `0x07B9` through the `SCHG` ACPI method —
 but **`SCHG` exists in no DSDT on this machine** (0 hits in both `dsdt.dsl`
-and `hydroc-driver/dsdt.dsl`; it lives only in the never-loaded FIXCGLM overlay,
-`hydroc-driver/acpi_table_fix.asl` / `Misc/ssdt12.dsl`). The reference driver is
+and `openchassis-driver/dsdt.dsl`; it lives only in the never-loaded FIXCGLM overlay,
+`openchassis-driver/acpi_table_fix.asl` / `Misc/ssdt12.dsl`). The reference driver is
 older upstream plus April-session patches calling a method that does not exist in
 this firmware. The overlay's *shadow-register map* does not survive testing either:
 `0x0497` and `0x04AB` are live-window and unwritable, `0x087F` rejects writes,

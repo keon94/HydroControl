@@ -2,7 +2,7 @@
 """
 g1.modes — the G1's own performance modes, as its EC runs them (frozen, see __init__).
 
-Different from `hydroc.performance.presets`, and deliberately kept separate. A preset is
+Different from `engine.performance.presets`, and deliberately kept separate. A preset is
 Custom with numbers we chose: it arms the custom latch (`0x0727` bit 6) and
 writes explicit power limits. A native mode hands control back — it clears the
 latch, selects the mode in `0x0751`, and lets the EC apply limits it already

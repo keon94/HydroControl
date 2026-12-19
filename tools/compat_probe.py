@@ -45,10 +45,10 @@ import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
 
-from hydroc.gpu import mode as gpumode         # noqa: E402
-from hydroc.core import machine  # noqa: E402
+from engine.gpu import mode as gpumode         # noqa: E402
+from engine.core import machine  # noqa: E402
 from vendors.chassis.uniwill.ec import ECUnavailable, Transport as EC  # noqa: E402
-from hydroc.core.hardware import Hardware           # noqa: E402
+from engine.core.hardware import Hardware           # noqa: E402
 from vendors.chassis.uniwill.driver import HWMON_NAME, PLATFORM  # noqa: E402
 
 # Identity and capability registers only. No tachos (0x0464/5, 0x046C/D) and

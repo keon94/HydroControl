@@ -24,12 +24,12 @@ from desktop.window.service import explain_failure, look_up_unit
 from desktop.window.status import StatusPage
 from desktop.window.view import app_url, make_view
 
-TITLE = "HydroControl"
+TITLE = "OpenChassis"
 EVENTS = URL + "api/events"
 RETRY_MS = 1000                             # the daemon down: how soon to look again
 START_WAIT_S = 20                           # asked to start: how long before saying it didn't
 NO_REASON = ("There is nothing in the logs to explain why. Try starting it from a "
-             "terminal to see the error:\nsudo systemctl start hydroc-server")
+             "terminal to see the error:\nsudo systemctl start openchassis-server")
 
 
 class Window(Gtk.ApplicationWindow):
@@ -38,10 +38,10 @@ class Window(Gtk.ApplicationWindow):
         self.set_default_size(1320, 900)
         content = WebKit.UserContentManager()
         # The page closes the window: the owner chose Exit at the firmware
-        # question, or the machine isn't supported (hydroc.core.gate).
+        # question, or the machine isn't supported (engine.core.gate).
         # Connected before registering, as WebKit advises.
-        content.connect("script-message-received::hydroc", self._on_page_message)
-        content.register_script_message_handler("hydroc", None)
+        content.connect("script-message-received::openchassis", self._on_page_message)
+        content.register_script_message_handler("openchassis", None)
         self._palette = Palette(content)
         self._palette.load()
         self._palette.watch()
@@ -55,14 +55,14 @@ class Window(Gtk.ApplicationWindow):
         self._loaded = self._described = self._stopped = False
         self._waiting = 0
         self._action: Action | None = Action.START
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="hydroc-launch")
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="openchassis-launch")
         self._feed = EventFeed(EVENTS, on_event=self._on_event, on_down=self._on_down,
                                retry_ms=RETRY_MS)
         self.connect("close-request", self._on_close_request)
         self._feed.open({"telemetry": "false"})              # only the changes: the page reads its own
 
     def _on_page_message(self, _content: WebKit.UserContentManager, value: object) -> None:
-        """window.webkit.messageHandlers.hydroc.postMessage("close")."""
+        """window.webkit.messageHandlers.openchassis.postMessage("close")."""
         if value.to_string() == "close":
             self.close()
 
@@ -101,7 +101,7 @@ class Window(Gtk.ApplicationWindow):
         """Work out what the status page says. The health check takes a second
         or two, so it runs on the worker and the answer comes back here."""
         if self._stopped:
-            self._status.set_title("HydroControl stopped")
+            self._status.set_title("OpenChassis stopped")
         self._status.busy("Checking\u2026")
         future = self._worker.submit(describe_launch)
         future.add_done_callback(lambda f: GLib.idle_add(self._described_as, f))
@@ -114,7 +114,7 @@ class Window(Gtk.ApplicationWindow):
         self._action = state.action
         self._status.show(state)
         if self._stopped:
-            self._status.set_title("HydroControl stopped")
+            self._status.set_title("OpenChassis stopped")
         return GLib.SOURCE_REMOVE
 
     # -- starting it ----------------------------------------------------------

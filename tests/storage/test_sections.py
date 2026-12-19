@@ -8,10 +8,10 @@ import threading
 import unittest
 from unittest import mock
 
-from hydroc.storage import stores
-from hydroc.storage.jsonfile import JsonFileSection
-from hydroc.storage.memory import MemoryStore
-from hydroc.storage.sqlite import SqliteStore
+from engine.storage import stores
+from engine.storage.jsonfile import JsonFileSection
+from engine.storage.memory import MemoryStore
+from engine.storage.sqlite import SqliteStore
 
 
 class Contract:
@@ -83,7 +83,7 @@ class Contract:
 
 class SqliteContractTest(Contract, unittest.TestCase):
     def make(self):
-        return SqliteStore(os.path.join(self.dir, "sub", "hydroc.db")).section("profile")
+        return SqliteStore(os.path.join(self.dir, "sub", "openchassis.db")).section("profile")
 
 
 class JsonFileContractTest(Contract, unittest.TestCase):
@@ -108,12 +108,12 @@ class StoresTest(unittest.TestCase):
 
     def test_the_users_file_is_under_xdg_state_home(self):
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "/x/state"}):
-            self.assertEqual(stores.user_path(), "/x/state/hydroc/user.db")
+            self.assertEqual(stores.user_path(), "/x/state/openchassis/user.db")
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "", "HOME": "/home/u"}):
-            self.assertEqual(stores.user_path(), "/home/u/.local/state/hydroc/user.db")
+            self.assertEqual(stores.user_path(), "/home/u/.local/state/openchassis/user.db")
 
     def test_the_machines_file_is_under_var_lib(self):
-        self.assertEqual(stores.open_machine_store().path, "/var/lib/hydroc/hydroc.db")
+        self.assertEqual(stores.open_machine_store().path, "/var/lib/openchassis/openchassis.db")
 
 
 if __name__ == "__main__":

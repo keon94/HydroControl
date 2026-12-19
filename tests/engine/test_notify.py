@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.support import notify
+from engine.support import notify
 
 
 class CommandTest(unittest.TestCase):

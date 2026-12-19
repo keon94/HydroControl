@@ -18,10 +18,10 @@ The rules under test:
 import unittest
 from unittest import mock
 
-from hydroc.core import hardware, machine
-from hydroc.core.hardware import GROUPS, Hardware
-from hydroc.fans import curves as fans, status as fanstatus
-from hydroc.performance import power
+from engine.core import hardware, machine
+from engine.core.hardware import GROUPS, Hardware
+from engine.fans import curves as fans, status as fanstatus
+from engine.performance import power
 from tests.engine.stub_machine import CURVE, NoModes, StubPower, detected
 from vendors.models import FanCurves, FanPoint
 from vendors.protocols import CAPABILITY_METHODS, check_class

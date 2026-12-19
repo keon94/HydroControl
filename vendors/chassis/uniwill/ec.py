@@ -42,7 +42,7 @@ EC_DELAY_S = 0.006
 # Cross-process half of Transport._lock. The daemon and a probe run side by
 # side, and /proc/acpi/call is one global request/response file: without
 # this, each can read the other's answer.
-LOCK_PATH = "/run/hydroc/ec.lock"
+LOCK_PATH = "/run/openchassis/ec.lock"
 
 
 def parse_reply(raw: str) -> str:

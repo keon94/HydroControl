@@ -18,7 +18,7 @@ a clean reset when the current changes direction.
 
 import unittest
 
-from hydroc.core.hardware import Hardware
+from engine.core.hardware import Hardware
 
 
 def hw():

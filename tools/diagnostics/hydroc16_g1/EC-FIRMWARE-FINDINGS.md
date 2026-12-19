@@ -593,7 +593,7 @@ So the temperature comparison exists in the code but is not what pins this
 machine. The accumulated stress counter at `0x09C9:0x09CA` remains the leading
 candidate, and it is unreadable from either OS.
 
-### What HydroControl should do with this
+### What OpenChassis should do with this
 
 Show the real number instead of implying a protection the selector does not
 provide: **"charge target 4.20 V/cell, 250 mV below the pack's rating"** is

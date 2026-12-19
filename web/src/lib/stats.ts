@@ -3,7 +3,7 @@
  * The statistics pane's reckoning: which of the server's figures are on,
  * which show, and in what colour each group's box is drawn. The figures,
  * how each reads and what it needs read, are the server's
- * (hydroc/support/stats.py), shared with the tray icon; the page keeps only
+ * (engine/support/stats.py), shared with the tray icon; the page keeps only
  * its choices of them (Prefs.stats).
  */
 import type { StatInfo } from "$client";

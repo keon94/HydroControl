@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "HydroControl",
+    "title": "OpenChassis",
     "version": "0.1.0"
   },
   "paths": {
@@ -10484,8 +10484,8 @@
       "token": {
         "type": "apiKey",
         "in": "header",
-        "name": "X-HydroControl-Token",
-        "description": "The daemon's token, in /run/hydroc/token (readable by whoever is at the keyboard)."
+        "name": "X-OpenChassis-Token",
+        "description": "The daemon's token, in /run/openchassis/token (readable by whoever is at the keyboard)."
       }
     }
   }

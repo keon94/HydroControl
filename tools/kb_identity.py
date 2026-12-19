@@ -24,7 +24,7 @@ WHY NOT THE STOCK CLI
 
 `ite8291r3-ctl query --fw-version` reports "no suitable device found" here.
 The library matches PRODUCT_IDS = [0x6004, 0x6006, 0xCE00] and this keyboard
-is 048d:600b, so its own finder never sees it. hydroc.lighting.keyboard builds the handle
+is 048d:600b, so its own finder never sees it. engine.lighting.keyboard builds the handle
 directly, which is why the rest of this project can talk to it at all.
 
 This reads. It sends GET_FW_VERSION and nothing else, sets no colour, writes
@@ -88,19 +88,19 @@ def _read_kbid() -> int | None:
 
 def main() -> int:
     try:
-        from hydroc.core import machine
-        from hydroc.lighting.keyboard import Keyboard
+        from engine.core import machine
+        from engine.lighting.keyboard import Keyboard
     except ImportError as e:
         raise SystemExit(
-            f"cannot import hydroc.lighting.keyboard: {e}\n"
+            f"cannot import engine.lighting.keyboard: {e}\n"
             "run it from the checkout, e.g.\n"
-            "  sudo python3 /path/to/HydroControl/tools/kb_identity.py")
+            "  sudo python3 /path/to/OpenChassis/tools/kb_identity.py")
 
     drv = Keyboard(machine.peripherals().keyboard)
     if not drv.connected():
         raise SystemExit(
-            f"keyboard not reachable ({drv.error}). If hydroc-server is running it may hold "
-            "the handle:\n  sudo systemctl stop hydroc-server.service\n"
+            f"keyboard not reachable ({drv.error}). If openchassis-server is running it may hold "
+            "the handle:\n  sudo systemctl stop openchassis-server.service\n"
             "...then run this, then start it again.")
 
     try:

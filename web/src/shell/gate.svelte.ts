@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 /**
- * The firmware gate (hydroc.core.gate). Until the machine is one config/
+ * The firmware gate (engine.core.gate). Until the machine is one config/
  * supports, on firmware measured or accepted, the service runs nothing and
  * writes nothing; the page asks the owner, or says the machine isn't
  * supported. Asked when the page opens, and again whenever the readings say
@@ -12,7 +12,7 @@ import { gateFailure } from "./gate";
 
 /** The desktop window's message handler (desktop/window.py), where there is one. */
 interface WebKitWindow {
-  readonly webkit?: { readonly messageHandlers?: { readonly hydroc?: { postMessage(message: string): void } } };
+  readonly webkit?: { readonly messageHandlers?: { readonly openchassis?: { postMessage(message: string): void } } };
 }
 
 /** What the owner can press: the service's answers, and the dialog's own. */
@@ -75,7 +75,7 @@ export class FirmwareGate {
    * the page didn't open can't close itself, so it says so.
    */
   #closeApp(): void {
-    const handler = (window as unknown as WebKitWindow).webkit?.messageHandlers?.hydroc;
+    const handler = (window as unknown as WebKitWindow).webkit?.messageHandlers?.openchassis;
     if (handler) {
       handler.postMessage("close");
       return;

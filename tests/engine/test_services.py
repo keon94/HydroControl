@@ -5,7 +5,7 @@ that fails to start doesn't stop the others."""
 import unittest
 from unittest import mock
 
-from hydroc.core.services import Service, Services, Simple
+from engine.core.services import Service, Services, Simple
 
 
 class Recorder(Service):
@@ -27,7 +27,7 @@ class Recorder(Service):
 class ServicesTest(unittest.TestCase):
 
     def setUp(self):
-        p = mock.patch("hydroc.core.services.log")
+        p = mock.patch("engine.core.services.log")
         p.start()
         self.addCleanup(p.stop)
 

@@ -105,7 +105,7 @@ This is the part worth doing properly, and it needs no hardware. We hold
 already work on both.
 
 **The risk is the register map.** The daemon writes 44 hardcoded addresses. If
-118 moves any of them, HydroControl writes to the wrong place on firmware it
+118 moves any of them, OpenChassis writes to the wrong place on firmware it
 has never been tested against. In rough order of consequence:
 
 | addresses | what | if it moved |
@@ -132,8 +132,8 @@ checksum when Secure Boot is *active*, so the first boot is unconditional.
 the saved profile into a register map nothing has verified yet.
 
 ```
-sudo systemctl stop hydroc-server.service
-sudo systemctl disable --now hydroc-server.service    # survives the next reboot too
+sudo systemctl stop openchassis-server.service
+sudo systemctl disable --now openchassis-server.service    # survives the next reboot too
 ```
 
 **2. Diff the EC against the baseline.**
@@ -152,13 +152,13 @@ cycle count at `0x04A6`.
 
 ```
 cat /sys/class/dmi/id/{bios_vendor,bios_version,board_name,product_name,product_sku}
-hydroc doctor
+openchassis doctor
 ```
 
 `bios_vendor` should become American Megatrends and `bios_version`
 `N.1.11ELU08`. If `board_name` comes back blank or as a Tongfang code, the
 guard now accepts `product_name` or `product_sku` instead — and if all three
-are empty, `HYDROC_ASSUME_SUPPORTED=1` gets past it while you re-stamp with
+are empty, `OPENCHASSIS_ASSUME_SUPPORTED=1` gets past it while you re-stamp with
 `AMIDEWINx64.EXE` from Windows, using `~/dmi-preflash.txt`.
 
 **4. Restore Secure Boot.** The sbctl keys and every file signature live on
@@ -179,7 +179,7 @@ BLAKE2B hashes — so enforcement coming back on is safe.
 **5. Only then start the daemon.**
 
 ```
-sudo systemctl enable --now hydroc-server.service
+sudo systemctl enable --now openchassis-server.service
 sudo python3 tools/kb_identity.py      # Ver_High and KBID could both move
 ```
 
@@ -284,7 +284,7 @@ Every one of the 44 EC addresses the daemon touches, searched as
 ```
 
 Including the fan tables, `0x0751`, the latch at `0x0727`, and all the
-per-mode limits. **HydroControl's register dependencies look intact.**
+per-mode limits. **OpenChassis's register dependencies look intact.**
 
 The image itself is another matter: 27909 of 262144 bytes differ (10.6%),
 concentrated in the upper halves of banks 1 and 2.

@@ -28,7 +28,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.gpu import mode as gm
+from engine.gpu import mode as gm
 from tests.engine.stub_machine import StubGpu
 
 

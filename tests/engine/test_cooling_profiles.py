@@ -21,16 +21,16 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from hydroc.fans import profiles as fp
-from hydroc.fans.curves import as_lists
-from hydroc.lpp import events as lpp_events
-from hydroc.lpp import profiles as dp
-from hydroc.lpp.curves import CurveError, check_fan
-from hydroc.lpp.models import DockCurves
-from hydroc.lpp.profile_service import DockProfiles
-from hydroc.core.models import ProfileRefs
-from hydroc.performance import cooling as pc
-from hydroc.performance import presets
+from engine.fans import profiles as fp
+from engine.fans.curves import as_lists
+from engine.lpp import events as lpp_events
+from engine.lpp import profiles as dp
+from engine.lpp.curves import CurveError, check_fan
+from engine.lpp.models import DockCurves
+from engine.lpp.profile_service import DockProfiles
+from engine.core.models import ProfileRefs
+from engine.performance import cooling as pc
+from engine.performance import presets
 from tests.engine.test_fan_profiles import CALM, HUSH, two
 from tests.engine.test_presets import ServerStub, mine
 from vendors.models import Cooling
@@ -59,7 +59,7 @@ def fans_and_dock() -> dict:
 
 
 class DockProfileList(unittest.TestCase):
-    """hydroc.lpp.profiles: the dock's profiles, by name."""
+    """engine.lpp.profiles: the dock's profiles, by name."""
 
     def test_the_systems_first_then_the_users(self):
         got = dp.profiles(DOCK, fans_and_dock())
@@ -187,7 +187,7 @@ class DockProfileService(unittest.TestCase):
 
 
 class PresetsNameThem(unittest.TestCase):
-    """hydroc.performance.cooling: what follows a profile through the presets."""
+    """engine.performance.cooling: what follows a profile through the presets."""
 
     def test_users_by_cooling_for_fans_any_dock_cooling_for_the_dock(self):
         prof = fans_and_dock()

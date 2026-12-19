@@ -18,7 +18,7 @@ from collections.abc import Callable
 
 from gi.repository import Gio, GLib
 
-log = logging.getLogger("hydroc.tray")
+log = logging.getLogger("openchassis.tray")
 
 INTERFACE = "org.kde.StatusNotifierItem"
 PATH, MENU_PATH = "/StatusNotifierItem", "/MenuBar"

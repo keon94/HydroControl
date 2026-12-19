@@ -25,8 +25,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.core import found
-from hydroc.storage.jsonfile import JsonFileSection
+from engine.core import found
+from engine.storage.jsonfile import JsonFileSection
 
 
 class DifferencesTest(unittest.TestCase):

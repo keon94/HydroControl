@@ -6,9 +6,9 @@ import os
 import unittest
 from unittest import mock
 
-from hydroc.security import apitoken
-from hydroc.server.guard import GUARDED_GETS
-from hydroc.server.schema import TOKEN_SCHEME, build_schema
+from engine.security import apitoken
+from engine.server.guard import GUARDED_GETS
+from engine.server.schema import TOKEN_SCHEME, build_schema
 from api import generate
 
 
@@ -45,7 +45,7 @@ class SchemaTest(unittest.TestCase):
 
     def test_it_needs_no_daemon(self):
         # Built from the routers alone: nothing to start, nothing read.
-        with mock.patch("hydroc.server.daemon.Daemon", side_effect=AssertionError):
+        with mock.patch("engine.server.daemon.Daemon", side_effect=AssertionError):
             build_schema()
 
 

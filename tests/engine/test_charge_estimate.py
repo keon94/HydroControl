@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MIT
 """The battery's charge and rate between the EC's steps
-(hydroc/battery/estimate.py)."""
+(engine/battery/estimate.py)."""
 
 import os
 import tempfile
 import unittest
 
-from hydroc.battery import estimate
-from hydroc.battery.estimate import ChargeEstimator
-from hydroc.battery.models import ChargeEstimate, SampleBounds
-from hydroc.core import appconfig
+from engine.battery import estimate
+from engine.battery.estimate import ChargeEstimator
+from engine.battery.models import ChargeEstimate, SampleBounds
+from engine.core import appconfig
 from tests.engine.daemon_stub import client, make_daemon
 
 FULL, STEP = 6400, 64                     # the G2's: whole percent of 6400 mAh

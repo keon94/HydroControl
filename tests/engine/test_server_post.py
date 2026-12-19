@@ -20,9 +20,9 @@ import urllib.request
 from types import SimpleNamespace
 from unittest import mock
 
-from hydroc.lpp import profiles as dock_profiles
-from hydroc.security import apitoken
-from hydroc.server.routes import performance
+from engine.lpp import profiles as dock_profiles
+from engine.security import apitoken
+from engine.server.routes import performance
 from tests.engine.daemon_stub import make_daemon, serve
 
 DOCK = SimpleNamespace(fan_range=(0, 100), pump_modes=("off", "low", "max"),

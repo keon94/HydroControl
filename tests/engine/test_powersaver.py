@@ -12,8 +12,8 @@ import subprocess
 import tempfile
 import unittest
 
-from hydroc.battery import powersaver
-from hydroc.battery.powersaver import PowerSaver
+from engine.battery import powersaver
+from engine.battery.powersaver import PowerSaver
 
 
 class FakeCommands:

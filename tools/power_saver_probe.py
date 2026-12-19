@@ -26,9 +26,9 @@ measurement window, so every row is "everything above, plus this":
     brightness     a sweep at 100 %, 50 %, 20 % to price the brightness cap
 
 Everything is put back afterwards, the EC limits by re-applying the saved
-profile exactly as boot does (`hydroc.cli apply`).
+profile exactly as boot does (`engine.cli apply`).
 
-The keyboard and chin bar are not measured: hydroc-server owns the keyboard,
+The keyboard and chin bar are not measured: openchassis-server owns the keyboard,
 and battery_lighting already covers them.
 
 HOW TO RUN
@@ -60,15 +60,15 @@ from datetime import datetime
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))  # the repository root
 sys.path.insert(0, HERE)
 
-from hydroc.core.hardware import Hardware  # noqa: E402
-from hydroc.gpu.device import (dgpu_holders as _dgpu_holders,  # noqa: E402
+from engine.core.hardware import Hardware  # noqa: E402
+from engine.gpu.device import (dgpu_holders as _dgpu_holders,  # noqa: E402
                                dgpu_nodes as _dgpu_nodes, find_dgpu, rtx_state)
 
 BAT = "/sys/class/power_supply/BAT0"
 SUPPLIES = "/sys/class/power_supply"
 PCI = "/sys/bus/pci/devices"
 AUDIO_PARAM = "/sys/module/snd_hda_intel/parameters/power_save"
-INHIBITED = "HYDROC_PROBE_INHIBITED"
+INHIBITED = "OPENCHASSIS_PROBE_INHIBITED"
 
 LOW_LIMITS = {"custom_profile": True, "cpu_pl1": 15, "cpu_pl2": 25,
               "cpu_pl4": 60}                 # PL4 even: stored at half scale
@@ -221,7 +221,7 @@ def lever_cpu_limits(hw: Hardware):
     for c in bad:
         print(f"    ! {c.setting}: {c.error}")
     # Restore = the saved profile, the same way boot does it.
-    return lambda: subprocess.run([sys.executable, "-m", "hydroc.cli", "apply",
+    return lambda: subprocess.run([sys.executable, "-m", "engine.cli", "apply",
                                    "--reason", "power-saver-probe"], cwd=HERE)
 
 

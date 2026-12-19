@@ -341,7 +341,7 @@ class LightbarAdapter(ABC):
 class DockAdapter(ABC):
     """A Bluetooth LE cooling dock, as the frames its protocol takes.
     Built by the loader from a family's `dock`. Pure: the BLE link is the
-    engine's (hydroc.lpp.service)."""
+    engine's (engine.lpp.service)."""
 
     name: str                        # what it advertises as, matched as a substring
     cooling: Cooling                 # what cools the machine while it's connected

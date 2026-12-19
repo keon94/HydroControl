@@ -14,7 +14,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from hydroc.core import hardware, machine
+from engine.core import hardware, machine
 from tests.machines import peripherals as config_peripherals
 from tests.machines.fake_machine import G1_KEY, G2_DMI
 from vendors import loader

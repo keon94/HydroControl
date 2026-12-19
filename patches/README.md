@@ -1,6 +1,6 @@
 # patches/
 
-What HydroControl adds to kernel drivers, compiled into them. Everything
+What OpenChassis adds to kernel drivers, compiled into them. Everything
 here is **GPL-2.0-or-later**, unlike the rest of the repository (MIT),
 because it is built into GPL drivers; `LICENSE` here governs it. Nothing may
 be copied from here into the MIT tree.

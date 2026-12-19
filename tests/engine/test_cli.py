@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The command line (hydroc/cli), on Typer: its commands, their exit
+"""The command line (engine/cli), on Typer: its commands, their exit
 statuses, and what each refuses. The hardware is a stand-in; nothing here
 reads or writes the machine."""
 
@@ -11,8 +11,8 @@ from unittest import mock
 
 from typer.testing import CliRunner
 
-from hydroc.cli import app as cli_app
-from hydroc.cli import hardware, locks
+from engine.cli import app as cli_app
+from engine.cli import hardware, locks
 
 APP = cli_app.build()
 
@@ -96,7 +96,7 @@ class Refusals(unittest.TestCase):
 class Icc(unittest.TestCase):
 
     def test_alone_it_is_status(self):
-        from hydroc.display import colorprofile
+        from engine.display import colorprofile
         st = {"panel": None, "error": "no panel here", "stored": None}
         with mock.patch.object(colorprofile, "status", return_value=st):
             alone, named = run("icc"), run("icc", "status")

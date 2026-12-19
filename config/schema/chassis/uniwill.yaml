@@ -10,7 +10,7 @@
 # core schema (config/schema/core.yaml) for how the levels combine.
 
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: urn:hydrocontrol:schema:chassis:uniwill
+$id: urn:openchassis:schema:chassis:uniwill
 title: Uniwill chassis
 description: >
   Uniwill (Tongfang) designs, sold under several brands. Adds nothing outside
@@ -113,7 +113,7 @@ $defs:
                   and the registers it writes. A flag not listed is refused.
                 type: object
                 minProperties: 1
-                propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+                propertyNames: { $ref: "urn:openchassis:schema:core#/$defs/name" }
                 additionalProperties:
                   description: The registers this feature writes; empty for a read-only one.
                   type: array
@@ -127,7 +127,7 @@ $defs:
         description: >
           Where the panel's factory colour calibration is fetched from,
           for every machine on the chassis.
-        $ref: "urn:hydrocontrol:schema:core#/$defs/panel_profile"
+        $ref: "urn:openchassis:schema:core#/$defs/panel_profile"
       name:
         description: The chassis's name, for people.
         type: string
@@ -219,8 +219,8 @@ $defs:
       minItems: 3
       maxItems: 3
       prefixItems:
-        - { description: "Temperature the fan steps up at, °C; 255 unused.", $ref: "urn:hydrocontrol:schema:core#/$defs/byte" }
-        - { description: "Temperature it steps back down at, °C; 255 unused.", $ref: "urn:hydrocontrol:schema:core#/$defs/byte" }
+        - { description: "Temperature the fan steps up at, °C; 255 unused.", $ref: "urn:openchassis:schema:core#/$defs/byte" }
+        - { description: "Temperature it steps back down at, °C; 255 unused.", $ref: "urn:openchassis:schema:core#/$defs/byte" }
         - { description: "Duty at this point, percent.", type: integer, minimum: 0, maximum: 100 }
 
   variant:
@@ -243,7 +243,7 @@ $defs:
                 description: >
                   The byte at the chassis file's identity.project_id. DMI
                   strings can be blanked by a firmware flash; this can't.
-                $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                $ref: "urn:openchassis:schema:core#/$defs/byte"
 
   ec:
     description: The Uniwill sections of a variant's EC section.
@@ -281,10 +281,10 @@ $defs:
             description: >
               The bit the EC takes the tables only with, set before them.
               Left out, the EC takes them without one.
-            $ref: "urn:hydrocontrol:schema:core#/$defs/register_field"
+            $ref: "urn:openchassis:schema:core#/$defs/register_field"
           duty_full:
             description: What 100 % is in a duty table.
-            $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+            $ref: "urn:openchassis:schema:core#/$defs/byte"
           settle_ms:
             description: The pause between the steps of a write, as measured.
             type: integer
@@ -313,7 +313,7 @@ $defs:
               user's curves are in force.
             type: object
             minProperties: 1
-            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+            propertyNames: { $ref: "urn:openchassis:schema:core#/$defs/name" }
             additionalProperties:
               description: One mode's tables, by fan.
               type: object
@@ -327,7 +327,7 @@ $defs:
               duty %]. Left out, there are none.
             type: object
             minProperties: 1
-            propertyNames: { $ref: "urn:hydrocontrol:schema:core#/$defs/name" }
+            propertyNames: { $ref: "urn:openchassis:schema:core#/$defs/name" }
             additionalProperties:
               description: One preset, a curve by fan.
               type: object
@@ -397,7 +397,7 @@ $defs:
               properties:
                 value:
                   description: The byte the variables hold in this mode. One mode per byte.
-                  $ref: "urn:hydrocontrol:schema:core#/$defs/byte"
+                  $ref: "urn:openchassis:schema:core#/$defs/byte"
                 label:
                   description: The mode's name in the UI.
                   type: string

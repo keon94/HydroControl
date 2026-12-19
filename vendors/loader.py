@@ -71,7 +71,7 @@ CONFIG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file
                           "config")
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
-CORE_ID = "urn:hydrocontrol:schema:core"
+CORE_ID = "urn:openchassis:schema:core"
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -188,10 +188,10 @@ def load_schemas(config_dir: str = CONFIG_DIR) -> Schemas:
     core = read(os.path.join(sdir, "core.yaml"), CORE_ID)
     chassis = {}
     for name, path in _yaml_files(os.path.join(sdir, "chassis")):
-        chassis[name] = read(path, f"urn:hydrocontrol:schema:chassis:{name}")
+        chassis[name] = read(path, f"urn:openchassis:schema:chassis:{name}")
     brands = {}
     for name, path in _yaml_files(os.path.join(sdir, "brands")):
-        brands[name] = read(path, f"urn:hydrocontrol:schema:brand:{name}")
+        brands[name] = read(path, f"urn:openchassis:schema:brand:{name}")
     if problems:
         raise ConfigError(problems)
 
@@ -275,7 +275,7 @@ def load(config_dir: str = CONFIG_DIR) -> Config:
         except ConfigError as e:
             problems += e.problems
             continue
-        v = _validator(schemas, {"$ref": f"urn:hydrocontrol:schema:chassis:{name}#/$defs/chassis"})
+        v = _validator(schemas, {"$ref": f"urn:openchassis:schema:chassis:{name}#/$defs/chassis"})
         found = _schema_problems(v, doc, rel)
         problems += found
         if not found:
@@ -346,8 +346,8 @@ def _load_family(schemas, chassis_files, config_dir, path, brand_dir, fam) -> li
     if problems:
         raise ConfigError(problems)
 
-    levels = [CORE_ID, f"urn:hydrocontrol:schema:chassis:{chassis}",
-              f"urn:hydrocontrol:schema:brand:{brand_dir}"]
+    levels = [CORE_ID, f"urn:openchassis:schema:chassis:{chassis}",
+              f"urn:openchassis:schema:brand:{brand_dir}"]
     problems += _schema_problems(_validator(schemas, _combined(*levels)), doc, rel)
     if problems:                    # brand, family, chassis may not be strings
         raise ConfigError(problems)

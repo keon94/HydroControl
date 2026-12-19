@@ -5,12 +5,12 @@ python -m api.generate — the daemon's API clients, from its schema.
     make clients                 (runs this as you, never as root)
 
 Builds the OpenAPI document from the server's routers
-(hydroc.server.schema) and generates a client from it beside the code that
+(engine.server.schema) and generates a client from it beside the code that
 uses it, so no tree mixes Python and TypeScript:
 
     web/client/                       TypeScript fetch client, for the page
                                       (@hey-api/openapi-ts, in web/package.json)
-    desktop/client/hydroc_client/     Python client, for the window and the tray
+    desktop/client/openchassis_client/     Python client, for the window and the tray
                                       (openapi-python-client, the uv group
                                       `clients` in pyproject.toml)
 
@@ -35,7 +35,7 @@ import subprocess
 import sys
 import tempfile
 
-from hydroc.server.schema import build_schema
+from engine.server.schema import build_schema
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -43,7 +43,7 @@ SCHEMA = os.path.join(HERE, "openapi.json")
 TS_DIR = os.path.join(ROOT, "web")
 TS_OUT = "client"
 PY_DIR = os.path.join(ROOT, "desktop", "client")
-PY_PACKAGE = "hydroc_client"
+PY_PACKAGE = "openchassis_client"
 
 
 class GenerateError(SystemExit):
@@ -101,7 +101,7 @@ def generate(*, force: bool = False) -> bool:
     text = schema_text()
     if not force and current(text):
         return False
-    with tempfile.TemporaryDirectory(prefix="hydroc-schema-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="openchassis-schema-") as tmp:
         path = os.path.join(tmp, "openapi.json")
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)

@@ -21,7 +21,7 @@
 <div class="card">
   <div class="row">
     <div>
-      <div class="title">LPP cooling dock</div>
+      <div class="title">Cooling dock</div>
       <div class="lbl">External liquid cooler over Bluetooth LE — not the laptop's EC.
         {#if up}
           Connected to <span class="kv">{status.address ?? "?"}</span>{uptimeText(status)}{#if flow}&#32;·&#32;<span class="tag" class:warn={flow.warn} class:accent={!flow.warn}>{flow.text}</span>{/if}

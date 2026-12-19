@@ -10,11 +10,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.core import profile_store
-from hydroc.core.profile_store import DEFAULT_PROFILE, DEFAULTS, ProfileStore
-from hydroc.storage import files
-from hydroc.storage.jsonfile import JsonFileSection
-from hydroc.storage.memory import MemoryStore
+from engine.core import profile_store
+from engine.core.profile_store import DEFAULT_PROFILE, DEFAULTS, ProfileStore
+from engine.storage import files
+from engine.storage.jsonfile import JsonFileSection
+from engine.storage.memory import MemoryStore
 
 
 class Base(unittest.TestCase):
@@ -61,7 +61,7 @@ class ProfileStoreTest(Base):
 
     def test_the_shared_one_is_the_machines_store(self):
         self.assertEqual(profile_store.open_profile_store().where,
-                         "/var/lib/hydroc/hydroc.db#profile")
+                         "/var/lib/openchassis/openchassis.db#profile")
 
 
 class SavedWholeTest(unittest.TestCase):

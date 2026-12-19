@@ -1,6 +1,11 @@
 MIT License
 
+Copyright (c) 2026 Keon Amini
 Copyright (c) 2026 HydroControl contributors
+
+OpenChassis is a fork of HydroControl (https://github.com/Gumwars/HydroControl),
+by Avram Stanton and Gumwars, which is under this same licence. Its copyright
+notice is kept above, as the licence requires.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -31,15 +36,15 @@ patches/
     here), and hook.patch carries lines of that source. patches/LICENSE
     governs. This is a one-way boundary: MIT code may be used inside a GPL
     work, but GPL code may not be moved out into the MIT part of this tree.
-    Do not copy code from patches/ into hydroc/, install/ or vendors/.
+    Do not copy code from patches/ into engine/, install/ or vendors/.
 
 Runtime dependencies are installed separately by the user and are not
 distributed with this software:
 
-    ite8291r3-ctl   GPL-2.0   keyboard RGB transport, imported by hydroc/ite.py
+    ite8291r3-ctl   GPL-2.0   keyboard RGB transport, imported by engine/lighting/keyboard.py
     acpi_call       GPL-2.0   kernel module, how the daemon reaches the EC
 
 Hardware protocol details in this tree were reverse-engineered, or read from
 published drivers and reimplemented. Register addresses, packet layouts and
 bit assignments are facts about the hardware and carry no licence. Sources
-consulted are credited in DESIGN.md.
+consulted are credited in docs/DESIGN.md and the vendors/ READMEs.

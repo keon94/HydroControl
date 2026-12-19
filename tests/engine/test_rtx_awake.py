@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.gpu import device
+from engine.gpu import device
 
 
 def put(path: str, text: str) -> None:

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Arch, and distributions built on it (CachyOS, EndeavourOS, Manjaro, ...).
 
-Tested on CachyOS (HYDROC-16 G1). The headers package follows the kernel
+Tested on CachyOS. The headers package follows the kernel
 actually running -- linux-cachyos needs linux-cachyos-headers, not
 linux-headers -- so it is asked of pacman rather than assumed.
 """

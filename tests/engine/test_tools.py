@@ -1,4 +1,4 @@
-"""The tools a preset runs (hydroc.performance.tools): only those
+"""The tools a preset runs (engine.performance.tools): only those
 config/app.yaml lists, from where only root can change them, with the
 arguments split but never given to a shell."""
 
@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.performance import tools
-from hydroc.performance.models import Tool
+from engine.performance import tools
+from engine.performance.models import Tool
 
 ECHO = Tool("Echo", ("/nonexistent/echo", "/usr/bin/echo"), ("fixed",))
 FALSE = Tool("False", ("/usr/bin/false",))

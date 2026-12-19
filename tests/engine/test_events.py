@@ -9,9 +9,9 @@ import tempfile
 import threading
 import unittest
 
-from hydroc.battery import events as battery_events
-from hydroc.core import events
-from hydroc.core.models import Uevent
+from engine.battery import events as battery_events
+from engine.core import events
+from engine.core.models import Uevent
 
 
 def kernel_msg(action, devpath, subsystem, **props):
@@ -93,7 +93,7 @@ class WatchTest(unittest.TestCase):
         w.subscribe(bad)
         w.subscribe(seen.append)
         w.check()
-        with self.assertLogs("hydroc.events", "ERROR"):
+        with self.assertLogs("openchassis.events", "ERROR"):
             w.check()
         self.assertEqual(len(seen), 1)
 
@@ -157,9 +157,9 @@ class HubTest(unittest.TestCase):
         self.assertEqual([(t.was, t.now, t.cause) for t in got],
                          [("ac", "battery", "kernel: change AC0, change BAT0"),
                           ("battery", "ac", "kernel: change BAT0")])
-        self.assertIn("INFO:hydroc.events:counter: ac -> battery (kernel: change AC0, change BAT0)",
+        self.assertIn("INFO:openchassis.events:counter: ac -> battery (kernel: change AC0, change BAT0)",
                       logs.output)
-        self.assertIn("DEBUG:hydroc.events:uevent: change AC0 (power_supply), for counter",
+        self.assertIn("DEBUG:openchassis.events:uevent: change AC0 (power_supply), for counter",
                       logs.output)
 
     def test_a_read_that_finds_no_change_is_only_debug(self):
@@ -167,7 +167,7 @@ class HubTest(unittest.TestCase):
         w.check()
         with self.assertLogs(events.log, "DEBUG") as logs:
             self.assertIsNone(w.check("kernel: change BAT0"))
-        self.assertEqual(logs.output, ["DEBUG:hydroc.events:counter: still ac (kernel: change BAT0)"])
+        self.assertEqual(logs.output, ["DEBUG:openchassis.events:counter: still ac (kernel: change BAT0)"])
 
     def test_other_subsystems_are_ignored(self):
         w = Counter(["ac"])

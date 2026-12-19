@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Fedora, and distributions built on it (RHEL-likes, Nobara, ...).
 
-Tested on Fedora 45 (HYDROC-16 G2). Package names checked against Fedora's
+Tested on Fedora 45. Package names checked against Fedora's
 repositories. Fedora does not package acpi_call, so it comes from source
 through DKMS -- the generic hint.
 """

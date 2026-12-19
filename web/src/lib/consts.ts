@@ -18,7 +18,7 @@ export const SECTIONS: readonly Section[] = [
   { id: "light", name: "Lighting", sub: "keyboard · chin bar",
     icon: { paths: ["M9.5 18h5", "M10 21h4",
       "M12 3a6 6 0 0 0-4 10.3c.6.5 1 1.3 1 2.2h6c0-.9.4-1.7 1-2.2A6 6 0 0 0 12 3z"] } },
-  { id: "lpp", name: "Cooling dock", sub: "LPP · Bluetooth LE", optional: true,
+  { id: "lpp", name: "Cooling dock", sub: "Bluetooth LE", optional: true,
     icon: { paths: ["M5 13h14l-1.5 4h-11z", "M6 13V6.5A1.5 1.5 0 0 1 7.5 5h9A1.5 1.5 0 0 1 18 6.5V13",
       "M9 20.5c1-.7 2-.7 3 0s2 .7 3 0"] } },
   { id: "sys", name: "System", sub: "platform toggles · on AC and battery",
@@ -74,17 +74,17 @@ export const PWM_MAX = 255;
 
 /** Browser storage keys: the same as the old page's, so choices carry over. */
 export const STORAGE = {
-  token: "hydroc-token",
-  lite: "hydroc-lite",
-  viz: "hydroc-viz",
-  graphs: "hydroc.graphs",
-  stats: "hydroc-stats",
-  showLogs: "hydroc-show-logs",
-  logsWidth: "hydroc-logs-width",
+  token: "openchassis-token",
+  lite: "openchassis-lite",
+  viz: "openchassis-viz",
+  graphs: "openchassis.graphs",
+  stats: "openchassis-stats",
+  showLogs: "openchassis-show-logs",
+  logsWidth: "openchassis-logs-width",
 } as const;
 
-/** The header the daemon wants a change to carry (hydroc/security/apitoken.py). */
-export const TOKEN_HEADER = "X-HydroControl-Token";
+/** The header the daemon wants a change to carry (engine/security/apitoken.py). */
+export const TOKEN_HEADER = "X-OpenChassis-Token";
 
 /** What the machine runs on, as the daemon names it. */
 export const POWER_SOURCES: Readonly<Record<string, string>> = { ac: "AC", usbc: "USB-C", battery: "Battery" };
@@ -108,7 +108,7 @@ export const STAT_COLORS: readonly StatColor[] = [
   { id: "pink", name: "Pink", hex: "#d6409f" },
 ];
 
-/** The log lines the pane keeps: what the server keeps (hydroc/support/logs.py). */
+/** The log lines the pane keeps: what the server keeps (engine/support/logs.py). */
 export const LOG_MAX = 5000;
 /** How long to wait before opening the log's stream again once it broke. */
 export const LOG_RETRY_MS = 2000;

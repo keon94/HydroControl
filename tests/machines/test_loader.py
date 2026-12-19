@@ -25,7 +25,7 @@ REAL = os.path.join(REPO_ROOT, "config")
 
 BRAND_SCHEMA = {
     "$schema": loader.DRAFT,
-    "$id": "urn:hydrocontrol:schema:brand:acme",
+    "$id": "urn:openchassis:schema:brand:acme",
     "description": "Acme.",
     "type": "object",
     "$defs": {"variant": {

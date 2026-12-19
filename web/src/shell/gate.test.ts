@@ -14,7 +14,7 @@ describe("versionsText", () => {
 
 describe("gateFailure", () => {
   it("the token's refusal says only the app can answer", () => {
-    expect(gateFailure({ error: "forbidden", token: false })).toBe("Only the HydroControl app can answer this.");
+    expect(gateFailure({ error: "forbidden", token: false })).toBe("Only the OpenChassis app can answer this.");
   });
 
   it("else the service's error, else that it didn't answer", () => {

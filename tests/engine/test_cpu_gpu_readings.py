@@ -8,10 +8,10 @@ import subprocess
 import tempfile
 import unittest
 
-from hydroc.gpu import device
-from hydroc.gpu.readings import GpuReadings
-from hydroc.performance.cpuload import CpuLoad
-from hydroc.support.sampled import Sampled
+from engine.gpu import device
+from engine.gpu.readings import GpuReadings
+from engine.performance.cpuload import CpuLoad
+from engine.support.sampled import Sampled
 from tests.engine.daemon_stub import client, make_daemon
 
 

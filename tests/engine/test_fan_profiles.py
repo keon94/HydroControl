@@ -16,9 +16,9 @@ The rules under test:
 
 import unittest
 
-from hydroc.fans import profiles as fp
-from hydroc.fans import status as fanstatus
-from hydroc.fans.curves import CurveError
+from engine.fans import profiles as fp
+from engine.fans import status as fanstatus
+from engine.fans.curves import CurveError
 from tests.engine.stub_machine import CURVE, StubPower
 
 CURVE_L = [list(p) for p in CURVE]

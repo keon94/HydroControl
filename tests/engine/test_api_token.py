@@ -4,7 +4,7 @@
 The Origin and Host checks stop web pages, but a local process sends no Origin
 at all, and loopback is shared by every account and sandboxed app on the
 machine. Every POST now needs the token the daemon hands to seat0's active
-user (hydroc/security/apitoken.py). These drive the daemon's app as a client would.
+user (engine/security/apitoken.py). These drive the daemon's app as a client would.
 """
 
 import os
@@ -14,9 +14,9 @@ import threading
 import unittest
 from unittest import mock
 
-from hydroc.security import apitoken
-from hydroc.server.routes import performance
-from hydroc.support.sampled import Sampled
+from engine.security import apitoken
+from engine.server.routes import performance
+from engine.support.sampled import Sampled
 from tests.engine.daemon_stub import client, make_daemon
 
 
@@ -137,7 +137,7 @@ class TokenKeeperTest(unittest.TestCase):
         self.assertTrue(again.check(first.token))
 
     def test_it_says_whether_it_kept_or_wrote_the_token(self):
-        with self.assertLogs("hydroc.token", "INFO") as cm:
+        with self.assertLogs("openchassis.token", "INFO") as cm:
             apitoken.TokenKeeper(path=self.path, seat=self.seat).refresh()
             apitoken.TokenKeeper(path=self.path, seat=self.seat).refresh()
         self.assertIn(f"token written to {self.path}", cm.output[0])
@@ -146,7 +146,7 @@ class TokenKeeperTest(unittest.TestCase):
     def test_a_write_that_fails_is_logged_once(self):
         os.makedirs(self.path)                  # a directory where the file goes
         k = apitoken.TokenKeeper(path=self.path, seat=self.seat)
-        with self.assertLogs("hydroc.token", "ERROR") as cm:
+        with self.assertLogs("openchassis.token", "ERROR") as cm:
             k.refresh()
             k.refresh()
         self.assertEqual(len(cm.output), 1)

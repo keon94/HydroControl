@@ -6,7 +6,7 @@ import type { LogLine } from "../lib/models";
 import { appendLines, atEnd, clampLogWidth, countText, highlight, lineParts, matchesLine, widthStep } from "./logs";
 
 function event(over: Partial<LogEvent> = {}): LogEvent {
-  return { seq: 1, t: 0, level: "INFO", name: "hydroc.server", msg: "started", run: "a", ...over };
+  return { seq: 1, t: 0, level: "INFO", name: "openchassis.server", msg: "started", run: "a", ...over };
 }
 
 describe("appendLines", () => {
@@ -31,7 +31,7 @@ describe("appendLines", () => {
 });
 
 describe("search", () => {
-  const line: LogLine = { ...event({ level: "WARNING", name: "hydroc.fans", msg: "Fan stalled" }), k: 1 };
+  const line: LogLine = { ...event({ level: "WARNING", name: "openchassis.fans", msg: "Fan stalled" }), k: 1 };
   const mark: LogLine = { k: 2, marker: true, msg: "— the server restarted —" };
 
   it("matches the level, the logger or the message, in any case", () => {

@@ -4,7 +4,7 @@
 One implementation, three callers: `make repair` in a terminal, the daemon's
 /api/repair (the app's Repair button while the daemon runs), and the desktop
 window through pkexec when it does not. Each check doctor fails names the
-repair that fixes it (hydroc/support/health.py, REPAIR_*):
+repair that fixes it (engine/support/health.py, REPAIR_*):
 
     module    rebuild and reinstall uniwill-laptop (the stock source for the
               running kernel, plus this machine's file in patches/). The
@@ -27,10 +27,10 @@ import subprocess
 from . import install
 from .platform import Abort, Platform, bad, ok, step, warn
 
-from hydroc.core.profile_store import open_profile_store  # noqa: E402
-from hydroc.support.health import (REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD,  # noqa: E402
+from engine.core.profile_store import open_profile_store  # noqa: E402
+from engine.support.health import (REPAIR_MODPROBE, REPAIR_MODULE, REPAIR_RELOAD,  # noqa: E402
                                    diagnose)
-from hydroc.core.hardware import Hardware  # noqa: E402
+from engine.core.hardware import Hardware  # noqa: E402
 
 ORDER = (REPAIR_MODULE, REPAIR_MODPROBE, REPAIR_RELOAD)
 

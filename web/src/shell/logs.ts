@@ -72,7 +72,7 @@ export function lineParts(event: LogEvent): { time: string; level: string; name:
   return {
     time: new Date(event.t * 1000).toLocaleTimeString([], { hour12: false }),
     level: event.level === "INFO" ? "" : event.level,
-    name: event.name.replace(/^hydroc\./, ""),
+    name: event.name.replace(/^openchassis\./, ""),
   };
 }
 

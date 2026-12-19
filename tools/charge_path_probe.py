@@ -3,7 +3,7 @@
 """
 tools/charge_path_probe.py — A/B test of the two charge-threshold write paths.
 
-Background. hydroc-driver/acpi_table_fix.asl (the FIXCGLM overlay) claims
+Background. openchassis-driver/acpi_table_fix.asl (the FIXCGLM overlay) claims
 ECRW->MMRW writes to 0x07B9 are silently ignored because MMRW uses a NoLock
 OperationRegion, and that the working path is SCHG->WKBC. That premise is
 DISPROVEN on this EC -- plain ECRW writes to 0x07B9 land and hold for hours.
@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 from vendors.chassis.uniwill.ec import parse_reply                          # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))  # the repository root
-from hydroc.core.hardware import battery_text      # noqa: E402
+from engine.core.hardware import battery_text      # noqa: E402
 
 CALL = "/proc/acpi/call"
 ECRR = r"\_SB.INOU.ECRR"

@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from hydroc.fans import curves as fans
+from engine.fans import curves as fans
 from tests.machines.fake_machine import FakeMachine
 from vendors import loader
 from vendors.models import FanPoint

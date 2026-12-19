@@ -20,7 +20,7 @@
 
 <div class="health">
   <div class="row" title={daemon.offline ? "daemon offline" : bad ? "a check is failing" : "all checks ok"}>
-    <span class="led" class:bad></span><span class="name">hydroc-server</span>
+    <span class="led" class:bad></span><span class="name">openchassis-server</span>
     <span class="st" class:bad>{word}</span>
   </div>
   <div class="hl">

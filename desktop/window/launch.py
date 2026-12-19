@@ -38,8 +38,8 @@ def launch_report() -> LaunchReport:
     """Run the health check as this user and sort what it found. Takes a
     second or two: call it off the UI thread."""
     try:
-        from hydroc.core.hardware import Hardware
-        from hydroc.support.health import diagnose
+        from engine.core.hardware import Hardware
+        from engine.support.health import diagnose
         found = diagnose(Hardware())
     except Exception as e:                           # noqa: BLE001
         return LaunchReport(error=f"could not run the self-check: {e}")
@@ -48,7 +48,7 @@ def launch_report() -> LaunchReport:
 
 def sort_findings(found: list[dict]) -> LaunchReport:
     """diagnose()'s records by how they stand in the way. Pure."""
-    from hydroc.support.health import REPAIR_MODPROBE, REPAIR_MODULE
+    from engine.support.health import REPAIR_MODPROBE, REPAIR_MODULE
     fatal, blockers, degraded = None, [], []
     for c in found:
         if c["optional"] or c["ok"] or c.get("unknown") or c["name"] in IGNORED:
@@ -76,10 +76,10 @@ def launch_state(rep: LaunchReport, polkit: bool = True) -> LaunchState:
     if rep.blockers:                  # only the user can fix it: a missing package
         return LaunchState(title="A required piece is missing", detail=rep.blockers[0].told)
     return LaunchState(
-        title="HydroControl is not running",
+        title="OpenChassis is not running",
         detail="The background service holds the fans, power limits and lighting. "
                "It needs to be started before this window has anything to show.",
-        primary="Start HydroControl", action=Action.START,
+        primary="Start OpenChassis", action=Action.START,
         extra="\n\n".join(_notes(rep, polkit)) or None)
 
 
@@ -92,7 +92,7 @@ def _notes(rep: LaunchReport, polkit: bool) -> list[str]:
     if not polkit:
         notes.append("No authentication agent seems to be running in this session, so "
                      "the permission prompt may not appear. If nothing happens, start it "
-                     "from a terminal with:\nsudo systemctl start hydroc-server")
+                     "from a terminal with:\nsudo systemctl start openchassis-server")
     return notes
 
 

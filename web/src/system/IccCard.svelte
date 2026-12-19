@@ -27,7 +27,7 @@
       <div class="lbl">{stored.description ?? "ICC profile"} · ICC {stored.version ?? "?"} · {stored.source ?? ""}</div>
       <div class="lbl kv small">{stored.path}</div>
       <div class="lbl">Hyprland (hyprmoncfg):</div>
-      <div class="lbl kv small copy">python3 -m hydroc.cli icc apply</div>
+      <div class="lbl kv small copy">python3 -m engine.cli icc apply</div>
       <div class="lbl">Monitor rule: <span class="kv copy">{icc.hyprland_rule ?? ""}</span></div>
       <div class="lbl">GNOME / KDE: import it in the colour settings.</div>
     {:else}

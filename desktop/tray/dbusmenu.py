@@ -22,7 +22,7 @@ from gi.repository import Gio, GLib
 
 from desktop.tray.models import MenuItem
 
-log = logging.getLogger("hydroc.tray")
+log = logging.getLogger("openchassis.tray")
 
 INTERFACE = "com.canonical.dbusmenu"
 XML = """

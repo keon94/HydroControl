@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Root runs only code root alone can change.
 
-Two ways this failed. kbctrl.hardware (now hydroc.lighting.keyboard) put every home's ~/.local site-packages
+Two ways this failed. kbctrl.hardware (now engine.lighting.keyboard) put every home's ~/.local site-packages
 and pipx venv at the front of sys.path, inside a daemon running as root, so a
 file any account dropped there ran as root. And the desktop window handed
 pkexec the checkout's own install.sh and package, so whatever could edit the
@@ -18,8 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.lighting import keyboard as kb
-from hydroc.security import trust
+from engine.lighting import keyboard as kb
+from engine.security import trust
 
 try:
     from desktop.window import privilege as desktop
@@ -46,7 +46,7 @@ class TrustTest(unittest.TestCase):
         self.assertTrue(trust.root_only("/usr/bin"))
 
     def test_missing_path_is_not_trusted(self):
-        self.assertFalse(trust.root_only("/nonexistent/hydroc"))
+        self.assertFalse(trust.root_only("/nonexistent/openchassis"))
 
     @unittest.skipIf(os.geteuid() == 0, "a root test run owns its temp files")
     def test_a_root_owned_path_inside_a_user_home_is_not(self):
@@ -93,7 +93,7 @@ class PrivilegedRootTest(unittest.TestCase):
 
     def _tree(self, d):
         open(os.path.join(d, "Makefile"), "w").close()
-        for sub in ("hydroc", "install", "vendors", "config", "patches", "api", "desktop", "web"):
+        for sub in ("engine", "install", "vendors", "config", "patches", "api", "desktop", "web"):
             os.makedirs(os.path.join(d, sub))
 
     def test_a_checkout_you_can_edit_is_never_offered(self):
@@ -118,8 +118,8 @@ class PrivilegedRootTest(unittest.TestCase):
     def test_the_deployed_copy_is_offered_when_it_is_roots(self):
         with mock.patch.object(desktop.trust, "root_only", return_value=True), \
              mock.patch.object(desktop.trust, "tree_root_only", return_value=True):
-            root, _ = desktop.privileged_root(here="/opt/hydrocontrol")
-        self.assertEqual(root, "/opt/hydrocontrol")
+            root, _ = desktop.privileged_root(here="/opt/openchassis")
+        self.assertEqual(root, "/opt/openchassis")
 
     def test_the_installer_package_must_be_roots_too(self):
         """make repair runs install/ as root; a user-writable install/ in an
@@ -128,17 +128,17 @@ class PrivilegedRootTest(unittest.TestCase):
             return not path.endswith("/install")
         with mock.patch.object(desktop.trust, "root_only", return_value=True), \
              mock.patch.object(desktop.trust, "tree_root_only", side_effect=tree), \
-             mock.patch.object(desktop, "INSTALL_ROOT", "/opt/hydrocontrol"):
-            root, _ = desktop.privileged_root(here="/opt/hydrocontrol")
+             mock.patch.object(desktop, "INSTALL_ROOT", "/opt/openchassis"):
+            root, _ = desktop.privileged_root(here="/opt/openchassis")
         self.assertIsNone(root)
 
     def test_repair_is_make_repair_in_the_trusted_tree(self):
         with mock.patch.object(desktop, "privileged_root",
-                               return_value=("/opt/hydrocontrol", "")), \
+                               return_value=("/opt/openchassis", "")), \
              mock.patch.object(desktop, "system_tool", side_effect=lambda c: f"/usr/bin/{c}"):
             command = desktop.repair_command()
         self.assertEqual(command.argv,
-                         ("/usr/bin/pkexec", "/usr/bin/make", "-C", "/opt/hydrocontrol", "repair"))
+                         ("/usr/bin/pkexec", "/usr/bin/make", "-C", "/opt/openchassis", "repair"))
 
     def test_a_refused_command_never_runs(self):
         told = []
@@ -152,7 +152,7 @@ class PrivilegedRootTest(unittest.TestCase):
              mock.patch.object(desktop, "privileged_root") as root:
             command = desktop.start_command(installed=True)
         self.assertEqual(command.argv,
-                         ("/usr/bin/pkexec", "/usr/bin/systemctl", "start", "hydroc-server.service"))
+                         ("/usr/bin/pkexec", "/usr/bin/systemctl", "start", "openchassis-server.service"))
         root.assert_not_called()
 
     def test_without_a_unit_only_the_trusted_tree_is_started(self):
@@ -165,10 +165,10 @@ class PrivilegedRootTest(unittest.TestCase):
         """Not the window's own interpreter, which may be a virtualenv the
         user can edit, and -P so the working directory isn't imported from."""
         with mock.patch.object(desktop, "system_tool", side_effect=lambda c: f"/usr/bin/{c}"), \
-             mock.patch.object(desktop, "privileged_root", return_value=("/opt/hydrocontrol", "")):
+             mock.patch.object(desktop, "privileged_root", return_value=("/opt/openchassis", "")):
             command = desktop.start_command(installed=False)
-        self.assertEqual(command.argv, ("/usr/bin/pkexec", "/usr/bin/env", "PYTHONPATH=/opt/hydrocontrol",
-                                        "/usr/bin/python3", "-P", "-m", "hydroc.server"))
+        self.assertEqual(command.argv, ("/usr/bin/pkexec", "/usr/bin/env", "PYTHONPATH=/opt/openchassis",
+                                        "/usr/bin/python3", "-P", "-m", "engine.server"))
 
     def test_tools_are_looked_up_in_the_system_dirs_only(self):
         with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/make") as which, \

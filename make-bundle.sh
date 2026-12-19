@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Build a clean HydroControl bundle for beta testers.
+# Build a clean OpenChassis bundle for beta testers.
 # Excludes the Windows reference material and reverse-engineering artefacts —
 # useful for development, ~760 MB, and irrelevant to running the app.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT="${1:-/tmp/hydrocontrol-beta}"
+OUT="${1:-/tmp/openchassis-beta}"
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 copy() { mkdir -p "$OUT/$(dirname "$1")"; cp -r "$DIR/$1" "$OUT/$1"; }
@@ -22,7 +22,7 @@ copy() { mkdir -p "$OUT/$(dirname "$1")"; cp -r "$DIR/$1" "$OUT/$1"; }
 # The machine classes and their data ship the same way: the engine reaches
 # them through vendors/'s loader, which reads config/.
 while IFS= read -r f; do copy "${f#"$DIR"/}"; done \
-  < <(find "$DIR/hydroc" "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
+  < <(find "$DIR/engine" "$DIR/vendors" -name '*.py' -not -path '*/__pycache__/*' | sort)
 copy config
 
 # The interfaces: the page the daemon serves (web/), the desktop window, the
@@ -36,7 +36,7 @@ copy api
 # patches/README.md). The installer packages it for DKMS.
 copy patches
 
-# installer: the Makefile and the whole install package -- like hydroc, the
+# installer: the Makefile and the whole install package -- like engine/, the
 # package is what ships, not a hand-kept list of its files
 copy Makefile
 for f in "$DIR"/install/*.py "$DIR"/install/*.sh; do
@@ -86,7 +86,7 @@ JSON
 
 # Verify before packaging. The manifest above is a hand-maintained list and two
 # of its loops use `[[ -e ]] && copy`, so an unlisted module or a renamed source
-# is skipped in silence -- which is exactly how hydroc's deps.py and kmod.py
+# is skipped in silence -- which is exactly how engine's deps.py and kmod.py
 # shipped missing and killed `doctor` on a tester's machine. Never tar a tree
 # that has not been checked.
 if ! python3 "$DIR/bundle_smoke.py" "$OUT"; then

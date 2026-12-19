@@ -35,10 +35,10 @@ NOT_EC = {"keyboard.py"}
 
 
 def daemon_addresses():
-    """Every 0x0xxx literal in the hydroc package -- the addresses the
+    """Every 0x0xxx literal in the openchassis package -- the addresses the
     running code can reach."""
     found = set()
-    for top, _dirs, files in os.walk(os.path.join(_ROOT, "hydroc")):
+    for top, _dirs, files in os.walk(os.path.join(_ROOT, "openchassis")):
         for fn in files:
             if not fn.endswith(".py") or fn in NOT_EC:
                 continue

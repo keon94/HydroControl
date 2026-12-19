@@ -88,9 +88,9 @@ def vendor_imports(path: str) -> set[str]:
 
 class Boundary(unittest.TestCase):
 
-    def test_hydroc_imports_only_the_loader_and_the_protocols(self):
+    def test_engine_imports_only_the_loader_and_the_protocols(self):
         bad = []
-        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "hydroc")):
+        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "engine")):
             for name in files:
                 if not name.endswith(".py"):
                     continue
@@ -101,9 +101,9 @@ class Boundary(unittest.TestCase):
                     bad.append(f"{rel}: {', '.join(sorted(extra))}")
         self.assertEqual(bad, [])
 
-    def test_hydroc_names_no_vendor_and_no_register(self):
+    def test_engine_names_no_vendor_and_no_register(self):
         bad = []
-        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "hydroc")):
+        for top, _dirs, files in os.walk(os.path.join(REPO_ROOT, "engine")):
             for name in files:
                 if not name.endswith(".py"):
                     continue
@@ -132,7 +132,7 @@ class Boundary(unittest.TestCase):
 
     def test_ui_imports_no_machine_knowledge(self):
         """The interfaces are clients of the daemon: what a machine is reaches
-        them through hydroc, never from vendors/ directly. vendors.compat,
+        them through engine, never from vendors/ directly. vendors.compat,
         which knows no machine, is the exception."""
         bad = []
         for tree in ("desktop", "api"):

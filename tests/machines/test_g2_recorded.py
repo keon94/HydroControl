@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""What the HYDROC-16 G2 gets written, recorded before the vendors/ migration.
+"""What the HYDROC-16 G2 gets written, as recorded on the machine.
 
-docs/declarative-vendors.md moves identification, the EC transport, the
-mode code and the GPU-mode code into vendors/ and config/. This file pins
-what reaches the hardware while that happens: the exact EC writes and
+This file pins what reaches the hardware: the exact EC writes and
 firmware-variable writes for every G2 operation, and what each reading
-decodes to. The migration is correct when these pass with the scenarios and
-expectations below unchanged.
+decodes to. A change to the engine or vendors/ is correct when these pass
+with the scenarios and expectations below unchanged.
 
 The machine is faked at the operating system (tests/machines/fake_machine.py), and
 the engine is driven from the top. Everything between runs for real. The
@@ -23,9 +21,9 @@ from tests.machines.fake_machine import FakeMachine
 # ---------------------------------------------------------------- ADAPTER --
 # The only part of this file later steps may edit.
 
-from hydroc.gpu import mode as gpumode
-from hydroc.core import hardware, machine
-from hydroc.performance import modes as nativemode
+from engine.gpu import mode as gpumode
+from engine.core import hardware, machine
+from engine.performance import modes as nativemode
 
 
 def fresh_identity():

@@ -2,7 +2,7 @@
 /**
  * How the page is built and served while it is being worked on.
  *
- *   npm run build   src/ -> dist/: plain HTML, JS and CSS, which hydroc-server
+ *   npm run build   src/ -> dist/: plain HTML, JS and CSS, which openchassis-server
  *                   serves. Nothing here runs when the page is in use.
  *   npm run dev     a development server with hot reload on :5173; /api goes
  *                   on to the daemon, so the page talks to the real thing.

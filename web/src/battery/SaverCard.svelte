@@ -50,7 +50,7 @@
   {/if}
   {#if errors.length}<div class="lbl bad">{errors.join(" · ")}</div>{/if}
   {#if !saver.watcher.running}
-    <div class="lbl warn">The power watcher is not running — Power Saver applies once hydroc-server is restarted.</div>
+    <div class="lbl warn">The power watcher is not running — Power Saver applies once openchassis-server is restarted.</div>
   {/if}
   {#if saver.watcher.error}<div class="lbl bad">{saver.watcher.error}</div>{/if}
   <Note {notice} />

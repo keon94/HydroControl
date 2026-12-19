@@ -1,4 +1,4 @@
-# HydroControl for DMS
+# OpenChassis for DMS
 
 A bar widget and flyout for DMS (the Dux / Dank Material Shell), on Hyprland or
 niri. The bar shows the CPU temperature or package power; the flyout carries
@@ -19,11 +19,11 @@ modes and the cooling dock stay in the full app (the ↗ button opens it).
 
 ## How it works
 
-It is a client of `hydroc-server`, the root daemon on `127.0.0.1:8781`, and
+It is a client of `openchassis-server`, the root daemon on `127.0.0.1:8781`, and
 runs as you. It changes nothing itself; every change is a request the daemon
 validates exactly as it does for the app.
 
-- Changes carry the token from `/run/hydroc/token`, which the daemon hands to
+- Changes carry the token from `/run/openchassis/token`, which the daemon hands to
   the user at the keyboard. Without it the flyout is read-only.
 - It asks on no timer: `curl` keeps the daemon's event stream
   (`/api/events`) open, which brings the readings at the interval picked in
@@ -32,20 +32,20 @@ validates exactly as it does for the app.
 
 ## Install
 
-Needs a hydroc-server with `/api/events` running, and `curl`.
+Needs a openchassis-server with `/api/events` running, and `curl`.
 
 `sudo make install` links this directory into
-`~/.config/DankMaterialShell/plugins/hydroControl` for the user who ran it, when
+`~/.config/DankMaterialShell/plugins/openChassis` for the user who ran it, when
 that user has a `~/.config/DankMaterialShell`. By hand:
 
 ```bash
-ln -s /path/to/HydroControl/desktop/plugins/dms ~/.config/DankMaterialShell/plugins/hydroControl
+ln -s /path/to/OpenChassis/desktop/plugins/dms ~/.config/DankMaterialShell/plugins/openChassis
 ```
 
 Either way, enable it once:
 
 ```bash
-dms ipc call plugins enable hydroControl
+dms ipc call plugins enable openChassis
 ```
 
-Then add **HydroControl** to the bar in Settings → DankBar layout.
+Then add **OpenChassis** to the bar in Settings → DankBar layout.

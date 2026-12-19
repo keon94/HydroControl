@@ -42,7 +42,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
 
-from hydroc.battery import supplies  # noqa: E402
+from engine.battery import supplies  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1 import modes as nativemode  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1 import tcc  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1.ec import (EC, REG_TCC_DEFAULTS, REG_TCC_OFFSET,  # noqa: E402

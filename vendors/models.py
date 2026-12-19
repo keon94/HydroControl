@@ -245,7 +245,7 @@ class Detected:
 # Devices the engine drives without a register in between: config/ says
 # which this variant has and what they enumerate as; the code that speaks
 # to each is in vendors/ (an adapter) or, for a library's device, the
-# engine's (hydroc.lighting.keyboard).
+# engine's (engine.lighting.keyboard).
 
 @dataclass(frozen=True)
 class UsbId:

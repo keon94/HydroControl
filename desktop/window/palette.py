@@ -20,7 +20,7 @@ def palette_path() -> str:
     why the palette is the window's and not something served over /api.
     """
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return os.path.join(base, "hydroc", "palette.css")
+    return os.path.join(base, "openchassis", "palette.css")
 
 
 class Palette:

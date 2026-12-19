@@ -11,7 +11,7 @@ old one-file page and moved here with it.
 import re
 import unittest
 
-from hydroc.support import logs
+from engine.support import logs
 from tests.ui.web_src import read, sources
 
 

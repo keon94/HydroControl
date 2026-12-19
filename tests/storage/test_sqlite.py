@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.storage import schema
-from hydroc.storage.base import StoreError
-from hydroc.storage.sqlite import SqliteStore
+from engine.storage import schema
+from engine.storage.base import StoreError
+from engine.storage.sqlite import SqliteStore
 
 
 def _bump(path: str, times: int) -> None:
@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.dir = d.name
-        self.path = os.path.join(d.name, "sub", "hydroc.db")
+        self.path = os.path.join(d.name, "sub", "openchassis.db")
         self.store = SqliteStore(self.path)
         self.profile = self.store.section("profile")
 
@@ -66,7 +66,7 @@ class FileTest(Base):
         os.chmod(folder, 0o555)
         self.addCleanup(os.chmod, folder, 0o755)
         self.assertEqual(self.profile.read(), {"a": 1})
-        self.assertEqual(os.listdir(folder), ["hydroc.db"])
+        self.assertEqual(os.listdir(folder), ["openchassis.db"])
 
     def test_the_file_is_readable_by_all(self):
         old = os.umask(0o022)

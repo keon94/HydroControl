@@ -22,10 +22,10 @@ import urllib.error
 import urllib.request
 from unittest import mock
 
-from hydroc.security import apitoken
-from hydroc.server import guard
-from hydroc.server.consts_server import PORT
-from hydroc.server.routes import performance
+from engine.security import apitoken
+from engine.server import guard
+from engine.server.consts_server import PORT
+from engine.server.routes import performance
 from tests.engine.daemon_stub import make_daemon, serve
 
 

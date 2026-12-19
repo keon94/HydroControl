@@ -23,7 +23,7 @@ from gi.repository import Gio, GLib, Soup  # noqa: E402
 
 from desktop.stream.sse import SseParser  # noqa: E402
 
-log = logging.getLogger("hydroc.desktop")
+log = logging.getLogger("openchassis.desktop")
 
 RETRY_MS = 3000                             # the stream broke: how soon, by default, to open it again
 

@@ -14,8 +14,8 @@ the machine's class and the driver adapter all run for real.
 
 import unittest
 
-from hydroc.core import machine
-from hydroc.core.hardware import Hardware
+from engine.core import machine
+from engine.core.hardware import Hardware
 from tests.machines.fake_machine import FakeMachine
 
 THRESHOLD = "BAT0/charge_control_end_threshold"
@@ -75,7 +75,7 @@ class ThresholdAbsentTest(unittest.TestCase):
 
     def test_the_doctor_passes_withheld_charge_modes(self):
         # Withheld is as measured, not broken, and the driver is bound.
-        from hydroc.support.health import Diagnosis
+        from engine.support.health import Diagnosis
         doc = Diagnosis(None)
         doc._charge_modes(False)
         row = doc._out[-1]

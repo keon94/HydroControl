@@ -27,13 +27,13 @@ class StatusPage:
         self._title = _label()
         self._detail = _label("dim-label")
         self._extra = _label("dim-label", width=72)
-        self._primary = Gtk.Button(label="Start HydroControl")
+        self._primary = Gtk.Button(label="Start OpenChassis")
         self._primary.add_css_class("suggested-action")
         self._primary.connect("clicked", lambda _b: on_primary())
         self._close = Gtk.Button(label="Close")
         self._close.connect("clicked", lambda _b: on_close())
         self.widget = self._lay_out()
-        self.set_title("HydroControl is not running")
+        self.set_title("OpenChassis is not running")
 
     def _lay_out(self) -> Gtk.Box:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=13,

@@ -10,10 +10,10 @@ import unittest
 from vendors.models import Cooling
 from vendors.protocols import DockAdapter
 
-from hydroc.lpp import events as lpp_events
-from hydroc.support import bluez
-from hydroc.support.models import BtDevice
-from hydroc.storage.jsonfile import JsonFileSection
+from engine.lpp import events as lpp_events
+from engine.support import bluez
+from engine.support.models import BtDevice
+from engine.storage.jsonfile import JsonFileSection
 
 
 class StubDock(DockAdapter):

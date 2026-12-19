@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MIT
-"""The live figures (hydroc/support/stats.py): each read from a key the
+"""The live figures (engine/support/stats.py): each read from a key the
 server sends, each as shown, and served only from what it needs."""
 
 import unittest
 from dataclasses import fields
 from unittest import mock
 
-from hydroc.core.hardware import UNIT_SUFFIX
-from hydroc.gpu.models import GpuReading
-from hydroc.support import stats
-from hydroc.support.models import Figures
+from engine.core.hardware import UNIT_SUFFIX
+from engine.gpu.models import GpuReading
+from engine.support import stats
+from engine.support.models import Figures
 from tests.engine.daemon_stub import client, make_daemon
 from vendors.chassis.uniwill.driver import SENSORS
 

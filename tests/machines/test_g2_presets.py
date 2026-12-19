@@ -8,9 +8,9 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from hydroc.core import hardware, machine
-from hydroc.performance import presets
-from hydroc.server.daemon import Daemon
+from engine.core import hardware, machine
+from engine.performance import presets
+from engine.server.daemon import Daemon
 from tests.engine.daemon_stub import Gate
 from tests.machines.fake_machine import FakeMachine
 

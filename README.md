@@ -1,17 +1,37 @@
-# HydroControl
+# OpenChassis
 
-[![CI](https://github.com/keon94/HydroControl/actions/workflows/ci.yml/badge.svg)](https://github.com/keon94/HydroControl/actions/workflows/ci.yml)
+[![CI](https://github.com/keon94/OpenChassis/actions/workflows/ci.yml/badge.svg)](https://github.com/keon94/OpenChassis/actions/workflows/ci.yml)
 
 Linux control for laptops whose maker ships only a Windows control centre:
 performance modes, GPU mode, fans and temperatures, battery charging policy,
-keyboard and chin bar RGB. It runs as a browser UI and a desktop app on one
-small privileged daemon.
+keyboard and chin bar RGB, and an external cooling dock. It runs as a browser
+UI, a desktop app and a tray icon on one small privileged daemon.
 
-What a machine is lives apart from the application: its data in `config/`,
-the code that drives it in `vendors/`
-([docs/declarative-vendors.md](docs/declarative-vendors.md)). The daemon only
-asks the machine what it can do, so each machine supports what its description
-says, and nothing else is written.
+OpenChassis is an engine, not a port for one model. What a machine is lives
+apart from the application: its data in `config/`, the code that drives it in
+`vendors/` ([docs/declarative-vendors.md](docs/declarative-vendors.md)). The
+engine, the daemon and the UI only ask the machine what it can do, so each
+machine supports what its description says, and nothing else is written.
+Adding a machine means describing it, not changing the application.
+
+## Where it comes from
+
+OpenChassis began as a fork of
+[HydroControl](https://github.com/Gumwars/HydroControl), by Avram Stanton and
+Gumwars: a Linux replacement for the Eluktronics Control Center, written for
+one machine, the HYDROC-16 G1. Its EC findings, the chin bar and dock
+protocols, and its safety rules are the ground this project stands on. The
+fork was taken at HydroControl's commit `4a75553` (2026-12-03).
+
+The two aim at different things. HydroControl is the control centre for the
+HYDROC-16 G1. OpenChassis takes that work and makes the machine a
+description: the HYDROC-16 G1 and G2 are its first two, kept in `config/` and
+`vendors/` like any other, and the rest of the tree names no machine. Since
+the fork, the engine has been reworked around that (a vendor layer, a typed
+HTTP API with a server-sent event stream, a Svelte page, a tray icon, SQLite
+storage), the G2 was added, and the project was renamed. HydroControl's
+releases (0.9.0 to 0.9.11) are its own; [the changelog](docs/CHANGELOG.md)
+starts at the fork.
 
 ## Machines
 
@@ -23,7 +43,7 @@ says, and nothing else is written.
 Both are on the Uniwill chassis, described in
 [vendors/chassis/uniwill](vendors/chassis/uniwill/README.md).
 
-> **v0.9.11 — beta.** This writes to your laptop's embedded controller. Read
+> **Beta.** This writes to your laptop's embedded controller. Read
 > [Safety](#safety) before you start. The installer refuses to run on a machine
 > that isn't in `config/`, by design.
 
@@ -54,7 +74,7 @@ iGPU-only *without* a reboot — the firmware path always needs one.
   missing; install it **globally** with `sudo pipx install --global ite8291r3-ctl`.
   The daemon runs as root and will not load a copy from your home. Versions **0.3 and 0.4**
   both work; `doctor` prints which one you have
-- `bleak` — only if you own the **LPP cooling dock**. Optional; without it
+- `bleak` — only if you own a **cooling dock**. Optional; without it
   everything else works and the dock section simply does not appear
 
 `make check` names what is missing in your distribution's terms. It knows
@@ -85,7 +105,7 @@ Boot on, enrol DKMS's signing key once (`make check` prints the command).
 ## Install
 
 ```bash
-git clone <repo> HydroControl && cd HydroControl
+git clone <repo> OpenChassis && cd OpenChassis
 make check      # verify prerequisites, change nothing
 make install    # deploy to /opt and install (asks for sudo); again after a pull
 make doctor     # later: check the install and the hardware (asks for sudo)
@@ -98,7 +118,7 @@ everywhere, and one module per distribution (`arch.py`, `fedora.py`,
 `opensuse.py`, implementing `platform.py`) answers what is not.
 
 Root never runs your checkout. `make install` first copies it to
-`/opt/hydrocontrol` -- the files git tracks, owned by root and writable by
+`/opt/openchassis` -- the files git tracks, owned by root and writable by
 nobody else -- and installs that copy: the service, the launcher and the shell
 plugins all run it. Anything that can write to your home could otherwise change
 what root runs at the next restart. So an update is `git pull && make install`;
@@ -109,7 +129,7 @@ When your machine's kernel driver doesn't know the machine yet, the installer
 sets up a DKMS package that, whenever a kernel is installed, fetches the stock
 driver source for that kernel and builds it with the machine's entry from
 `patches/` (nothing is built once the stock driver knows the machine). It sets
-the driver to load at boot, and installs one systemd service, `hydroc-server`,
+the driver to load at boot, and installs one systemd service, `openchassis-server`,
 enabled at boot, that re-applies EC settings after every power cycle and resume
 and serves the app.
 
@@ -122,13 +142,13 @@ Where your desktop shell has them, it also adds the
 [DankMaterialShell bar plugin](desktop/plugins/dms/README.md) and the matugen
 palette, for the user who ran `sudo`.
 
-Then launch **HydroControl** from your application menu, or:
+Then launch **OpenChassis** from your application menu, or:
 
 ```bash
-hydrocontrol
+openchassis
 ```
 
-The desktop app is a window around the UI that `hydroc-server` serves. If the
+The desktop app is a window around the UI that `openchassis-server` serves. If the
 service isn't running, the app offers to start it through a normal
 authentication dialog. If GTK4 / WebKitGTK are not installed the installer
 skips the window; **http://127.0.0.1:8781** in a browser still shows the UI,
@@ -136,11 +156,11 @@ but changing settings needs the app, which passes the daemon's token.
 
 It binds to loopback only — nothing is exposed to your network. Opened in a
 plain browser the page is **read-only**: every change needs the token in
-`/run/hydroc/token`, which only root and the user at the keyboard can read, and
-the HydroControl window passes it for you. Scripts send it as a header:
+`/run/openchassis/token`, which only root and the user at the keyboard can read, and
+the OpenChassis window passes it for you. Scripts send it as a header:
 
 ```bash
-curl -H "X-HydroControl-Token: $(cat /run/hydroc/token)" -X POST ...
+curl -H "X-OpenChassis-Token: $(cat /run/openchassis/token)" -X POST ...
 ```
 
 ---
@@ -175,7 +195,7 @@ re-running the installer.
 The same diagnosis is available from the terminal:
 
 ```bash
-make doctor          # or: sudo python3 -m hydroc.cli doctor
+make doctor          # or: sudo python3 -m engine.cli doctor
 ```
 
 ### A change didn't take, and you want to know why
@@ -185,8 +205,8 @@ it refused and why, and a traceback for anything that broke. It starts by
 saying which build it is and which machine it found:
 
 ```bash
-journalctl -u hydroc-server -f            # follow it
-journalctl -u hydroc-server -p warning    # just what went wrong
+journalctl -u openchassis-server -f            # follow it
+journalctl -u openchassis-server -p warning    # just what went wrong
 ```
 
 The app shows the same log: **Settings → Show logs** opens a pane on the right with
@@ -194,7 +214,7 @@ the daemon's last 5000 lines and each new one as it's written, with a search box
 that looks back through them. The journal keeps more, and every earlier run.
 
 It runs as a service, started at boot. To restart it, use `sudo systemctl
-restart hydroc-server`, not a second `sudo python3 -m hydroc.server`: a second
+restart openchassis-server`, not a second `sudo python3 -m engine.server`: a second
 copy can't have the port, and says so.
 
 ### "hwmon is down" / most controls missing
@@ -217,7 +237,7 @@ report the driver as "NOT DKMS-managed", and Repair registers it properly.
 
 It isn't one of your machine's capabilities yet: each is unlocked only once it
 has been measured on that machine. Your machine's page (see
-[Machines](#machines)) says which, and `hydroc.cli status` lists what the
+[Machines](#machines)) says which, and `engine.cli status` lists what the
 machine supports and why the rest is unavailable.
 
 ### Keyboard RGB unavailable
@@ -226,7 +246,7 @@ machine supports and why the rest is unavailable.
 than guessing, because the three causes need different fixes:
 
 ```bash
-sudo python3 -m hydroc.cli doctor
+sudo python3 -m engine.cli doctor
 ```
 
 **"ite8291r3_ctl not installed"** — install it *as the user who runs the
@@ -255,7 +275,7 @@ pipx install --force ite8291r3-ctl==0.4
 ```
 
 **Colours apply but revert, or writes fail intermittently** — something else is
-holding the device. One owner per device: hydroc-server drives the keyboard
+holding the device. One owner per device: openchassis-server drives the keyboard
 and the chin bar, so stop anything else that talks to `048d:600b` or
 `048d:7001` (an old `kbctrld` from earlier versions, OpenRGB):
 
@@ -277,31 +297,11 @@ on *your* machine instead of trusting what was observed on the development one.
 The chin bar ones write only to the chin bar, which is volatile: a full power
 cycle clears anything they do. A chassis may have its own, described on its page.
 
-### Chin bar effects — what this bar actually runs
+### Chin bar effects
 
-The chin bar controller (ITE 8233, `048d:7001`) has no published effect
-support: `tuxedo-drivers` implements static for it and returns `-ENOSYS` for
-everything else. Every mode this app offers was confirmed by running each one
-twice, red then blue, and recording whether it animated and whether the colour
-followed:
-
-```
-  static     static,   colour follows palette
-  breathing  animated, colour follows palette
-  wave       animated, colour IGNORED
-  clash      animated, colour follows palette
-  catchup    animated, colour IGNORED
-```
-
-Flash was ruled out — it switches the bar off at every colour source and
-direction byte. Breathing only animates when driven from the 8-entry colour
-list, not from a single palette slot, which is why it is driven that way.
-
-The probe that established this (`lb_mode_probe.py`, with a `--variants` pass
-for modes that misbehaved) was retired once the protocol moved into
-`vendors/components/ite8233.py`. It is in git history if you want to re-run it on another
-machine; a bar that disagrees with the table above would be a firmware
-difference worth reporting.
+Which effects the chin bar runs, and how that was established, is in
+[vendors/components/ite8233.md](vendors/components/ite8233.md). A bar that
+disagrees with its table is a firmware difference worth reporting.
 
 ### `tools/lb_set_color.py` — set the chin bar from a script
 
@@ -357,7 +357,7 @@ sudo python3 tools/gpu_mode.py --set dynamic
 iGPU off the bus, NVIDIA is the only GPU anything can render on, and WebKitGTK's
 frame sharing is unreliable there — application windows built on it, this one
 included, can dissolve into horizontal streaks after a few minutes and need
-reopening. HydroControl detects that case and works around it for its own
+reopening. OpenChassis detects that case and works around it for its own
 window, so you should not see it here; other GTK/WebKit apps on your desktop
 may still be affected.
 
@@ -394,22 +394,22 @@ serial number. The Windows app's colour management "Restore" fetches it; so
 does this:
 
 ```bash
-sudo python3 -m hydroc.cli icc fetch     # or "Get factory profile" in System
-python3 -m hydroc.cli icc apply          # as yourself, not root
+sudo python3 -m engine.cli icc fetch     # or "Get factory profile" in System
+python3 -m engine.cli icc apply          # as yourself, not root
 ```
 
 Fetching sends your serial number and panel model to that server — for a
 Uniwill chassis, `iccprofile.uniwill.com.tw`, over plain HTTP, the only way it
 answers, and exactly what the Windows app does. The profile is stored in
-`/var/lib/hydroc/icc/`.
+`/var/lib/openchassis/icc/`.
 
 `icc apply` is for **Hyprland with hyprmoncfg**: it adds the profile to every
 saved hyprmoncfg profile that includes the built-in panel, and to the current
-rule, backing up each file as `*.hydroc-bak`. hyprmoncfg regenerates the live
+rule, backing up each file as `*.openchassis-bak`. hyprmoncfg regenerates the live
 file on every display change, so a layout that is not saved as a profile loses
 the line at the next hotplug — `hyprmoncfg save NAME`, then apply again.
 
-Without hyprmoncfg, add `icc = "/var/lib/hydroc/icc/<panel>-factory.icc"` to
+Without hyprmoncfg, add `icc = "/var/lib/openchassis/icc/<panel>-factory.icc"` to
 the panel's monitor rule yourself (`icc status` prints the exact line). On
 GNOME or KDE, import the file in the colour settings.
 
@@ -441,11 +441,11 @@ failure rather than claiming success.
 
 ---
 
-## The LPP cooling dock
+## The cooling dock
 
-If you have the **LPP** (Liquid Propulsion Package, sold by Eluktronics) external liquid
-cooler, HydroControl can drive its fan and pump, and its light. It is a
-Bluetooth LE device, not part of the laptop: `hydroc-server` holds its link on
+The dock described so far is Eluktronics' **LPP** (Liquid Propulsion Package).
+If you have it, OpenChassis can drive its fan and pump, and its light. It is a
+Bluetooth LE device, not part of the laptop: `openchassis-server` holds its link on
 a thread of its own, and the UI shows a **Cooling dock** section once it's
 connected. The light is on the **Lighting** page: the system's (left as the
 dock sets it), off, or static, breathing, rainbow or breathing rainbow, and
@@ -463,8 +463,8 @@ With no dock in range it rescans once a minute. If you don't have one, or
 want another program to drive it, turn the link off:
 
 ```bash
-sudo systemctl edit hydroc-server     # add, under [Service]: Environment=HYDROC_LPP=off
-sudo systemctl restart hydroc-server
+sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_LPP=off
+sudo systemctl restart openchassis-server
 ```
 
 **One owner per device.** If you already run [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP),
@@ -478,11 +478,11 @@ systemctl --user disable --now lpp-daemon
 BLE connection at every boot, and which one wins is a coin toss.
 
 The dock forgets its settings when it loses power, the same way the EC does, so
-HydroControl saves what you set and re-sends it on every reconnect. Bluetooth
+OpenChassis saves what you set and re-sends it on every reconnect. Bluetooth
 writes here are unacknowledged, so the values shown are what was *sent*. What
 the dock does report is its flow meter: the page shows "coolant flowing" or
 "no coolant flow", and each change goes to the journal
-(`journalctl -u hydroc-server | grep flow`).
+(`journalctl -u openchassis-server | grep flow`).
 
 **Fill & bleed air.** After filling the reservoir or reconnecting the hoses, or
 when the dock reports no flow, press **Start filling** on the dock's page. The
@@ -496,21 +496,23 @@ address instead of by name:
 
 ```bash
 bluetoothctl devices                  # find its MAC
-sudo systemctl edit hydroc-server     # add, under [Service]: Environment=HYDROC_LPP_MAC=XX:XX:...
+sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_LPP_MAC=XX:XX:...
 ```
 
 ---
 
 ## Licence
 
-**MIT** — see [LICENSE](LICENSE). Use it, fork it, ship it; keep the copyright
-and permission notice with any substantial portion you redistribute.
+**MIT** — see [LICENSE](LICENSE). Copyright (c) 2026 Keon Amini, and (c) 2026
+the HydroControl contributors for the work it was forked from. Use it, fork it,
+ship it; keep the copyright and permission notice with any substantial portion
+you redistribute.
 
 One carve-out: **`patches/` is GPL-2.0-or-later**, because it is compiled into
 the kernel's GPL platform drivers. The driver's own source isn't in this
 repository; DKMS fetches it for each kernel. That is a one-way boundary — MIT
 code may be used inside a GPL work, but nothing may be copied out of
-`patches/` into `hydroc/`, `install/` or `vendors/`.
+`patches/` into `engine/`, `install/` or `vendors/`.
 
 `ite8291r3-ctl` and `acpi_call` are GPL-2.0 and are installed separately by you;
 they are not redistributed here.
@@ -519,7 +521,7 @@ The LPP Bluetooth protocol was established by
 [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP) (MIT, Copyright (c)
 2024 sra). Our implementation is written against those protocol facts rather
 than copied from that code, but the knowledge is theirs — see
-[DESIGN.md](docs/DESIGN.md) §3.5. The fill routine and the flow meter are
+[vendors/brands/eluktronics/lpp.md](vendors/brands/eluktronics/lpp.md). The fill routine and the flow meter are
 documented by [watercooler-manager](https://github.com/tomups/watercooler-manager)
 and Uniwill Control Utility (both GPL-3.0); only those facts are used, no code.
 
@@ -534,8 +536,8 @@ from a published driver, that driver is credited in [DESIGN.md](docs/DESIGN.md).
 Useful things to include:
 
 ```bash
-sudo python3 -m hydroc.cli doctor
-sudo python3 -m hydroc.cli state --json
+sudo python3 -m engine.cli doctor
+sudo python3 -m engine.cli state --json
 uname -r
 ```
 

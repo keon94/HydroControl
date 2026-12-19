@@ -13,11 +13,11 @@ which is what the window opens.
 
 There is still one server. `vite build` turns `src/` into plain files in
 `dist/` (an `index.html`, one `.js`, one `.css`), and the daemon serves them
-as static files at `/` (`hydroc/server/app.py`). Node and
+as static files at `/` (`engine/server/app.py`). Node and
 npm are needed to *build* the page, never to run it.
 
 ```
-src/*.svelte, src/**/*.ts ──vite build──▶ dist/ ──hydroc-server──▶ the window, a browser
+src/*.svelte, src/**/*.ts ──vite build──▶ dist/ ──openchassis-server──▶ the window, a browser
 api/openapi.json ──openapi-ts──▶ client/ ──imported as $client──▶ src/
 ```
 
@@ -67,8 +67,7 @@ of the page that depend on what changed. What it watches is marked with
 Runes also work in a `.svelte.ts` file, which is how state lives outside
 components: `lib/daemon.svelte.ts` is a class whose fields are `$state`, so
 when the poll assigns `daemon.tel = data`, every reading on screen that read
-`daemon.tel` redraws, and nothing else does. That replaces the old page's
-`render()`, which rebuilt the whole section from strings every time.
+`daemon.tel` redraws, and nothing else does: no section is rebuilt whole.
 
 In markup, `{expr}` prints a value, `{#if}` / `{#each list as x (key)}` /
 `{#key value}` shape it, `onclick={fn}` handles events, `style:width={...}`
@@ -181,7 +180,7 @@ AGENTS.md's practices carry over; where a tool can hold one, it does:
 
 The rule that computation lives in plain `.ts` modules is what makes it
 testable: `system/system.test.ts` checks the System section's functions with
-no page and no daemon, as the Python tests check `hydroc/`. Vitest reuses
+no page and no daemon, as the Python tests check `engine/`. Vitest reuses
 `vite.config.ts`, so `$client` and `$lib` resolve as they do in the build.
 
 `npm run verify` runs all of it; `make install` runs that first.

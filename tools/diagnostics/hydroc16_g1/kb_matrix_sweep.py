@@ -32,7 +32,7 @@ import time
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))  # the repository root
 sys.path.insert(0, HERE)
 
-from hydroc.core import machine                       # noqa: E402
+from engine.core import machine                       # noqa: E402
 
 ROWS, COLS = 6, 21
 BRIGHT = (255, 255, 255)
@@ -63,7 +63,7 @@ def main() -> int:
         print("needs root for raw USB: sudo python3 tools/diagnostics/hydroc16_g1/kb_matrix_sweep.py")
         return 1
 
-    from hydroc.lighting.keyboard import Keyboard
+    from engine.lighting.keyboard import Keyboard
     spec = machine.peripherals().keyboard
     if spec is None:
         print("config/ gives this machine no keyboard (peripherals.keyboard)")

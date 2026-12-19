@@ -31,14 +31,14 @@ class PalettePathTest(unittest.TestCase):
     def test_respects_xdg_config_home(self):
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/tmp/xdg"}):
             self.assertEqual(desktop.palette_path(),
-                             "/tmp/xdg/hydroc/palette.css")
+                             "/tmp/xdg/openchassis/palette.css")
 
     def test_falls_back_to_dot_config(self):
         env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
         with mock.patch.dict(os.environ, env, clear=True):
             os.environ["HOME"] = "/home/someone"
             self.assertEqual(desktop.palette_path(),
-                             "/home/someone/.config/hydroc/palette.css")
+                             "/home/someone/.config/openchassis/palette.css")
 
 
 class _FakeContentManager:
@@ -68,7 +68,7 @@ class LoadPaletteTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def _write(self, css):
-        d = os.path.join(self.tmp.name, "hydroc")
+        d = os.path.join(self.tmp.name, "openchassis")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "palette.css"), "w") as fh:
             fh.write(css)
@@ -100,7 +100,7 @@ class LoadPaletteTest(unittest.TestCase):
     def test_deleting_the_file_restores_the_builtin_palette(self):
         self._write(":root{--color-accent:#ff0000 !important}")
         self.palette.load()
-        os.unlink(os.path.join(self.tmp.name, "hydroc", "palette.css"))
+        os.unlink(os.path.join(self.tmp.name, "openchassis", "palette.css"))
         self.palette.load()
         self.assertEqual(self.content.sheets, [])
         self.assertIsNone(self.palette.sheet)
@@ -111,7 +111,7 @@ class TemplateTest(unittest.TestCase):
 
     def setUp(self):
         root = REPO_ROOT
-        with open(os.path.join(root, "desktop", "plugins", "matugen", "hydrocontrol.css")) as fh:
+        with open(os.path.join(root, "desktop", "plugins", "matugen", "openchassis.css")) as fh:
             self.tpl = fh.read()
         with open(os.path.join(root, "web", "src", "app.css")) as fh:
             self.ui = fh.read()

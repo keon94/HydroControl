@@ -8,7 +8,7 @@
 import type { CpuFreq, CpuFreqSpec, CpuPowerSpec, ToolRun, ToolUse } from "$client";
 import type { PresetDraft, ToolPart } from "./perf";
 
-/** The most tools a part may run (hydroc/performance/tools.py's MAX_TOOLS). */
+/** The most tools a part may run (engine/performance/tools.py's MAX_TOOLS). */
 export const MAX_TOOLS = 8;
 
 /** Two sliders, the second never below the first: the one moved pushes the other. */

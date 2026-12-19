@@ -23,14 +23,14 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
-from hydroc.battery import events as battery_events
-from hydroc.core import hardware, machine
-from hydroc.core.hardware import Hardware
-from hydroc.performance import presets, service, tools
-from hydroc.performance.modes import describe as modes_of
-from hydroc.performance.models import ToolRun
-from hydroc.server import daemon
-from hydroc.server.daemon import Daemon
+from engine.battery import events as battery_events
+from engine.core import hardware, machine
+from engine.core.hardware import Hardware
+from engine.performance import presets, service, tools
+from engine.performance.modes import describe as modes_of
+from engine.performance.models import ToolRun
+from engine.server import daemon
+from engine.server.daemon import Daemon
 from tests.engine import daemon_stub
 from tests.engine.daemon_stub import Gate
 from tests.engine.test_tools import listed
@@ -618,7 +618,7 @@ class CoolingApplying(ServerStub):
 
     def setUp(self):
         super().setUp()
-        from hydroc.lpp import events as lpp_events
+        from engine.lpp import events as lpp_events
         from vendors.models import Cooling
         self.water = Cooling("water", "Water", "💧")
         self.watch = lpp_events.cooling
@@ -719,7 +719,7 @@ class PowerFollowing(ServerStub):
             self.d.presets.follow_power(None, "battery")
         self.assertEqual((self.m.mode, self.m.cpu), ("quiet", CPU))
         self.assertEqual(self.profile[presets.POWER_SEEN_KEY], "battery")
-        self.assertIn("INFO:hydroc.presets:preset none -> user-cool (air): power ac -> battery "
+        self.assertIn("INFO:openchassis.presets:preset none -> user-cool (air): power ac -> battery "
                       "(changed while the service wasn't running)", logs.output)
 
     def test_each_switch_says_what_it_was_why(self):
@@ -728,14 +728,14 @@ class PowerFollowing(ServerStub):
         with self.assertLogs(service.log, "INFO") as logs:
             self.d.presets.follow_power("ac", "battery", "kernel: change ADP1, change BAT0")
             self.d.presets.follow_power("battery", "ac", "kernel: change ADP1")
-        self.assertEqual(logs.output[0], "INFO:hydroc.presets:preset fast -> user-cool (air): "
+        self.assertEqual(logs.output[0], "INFO:openchassis.presets:preset fast -> user-cool (air): "
                          "power ac -> battery (kernel: change ADP1, change BAT0)")
-        self.assertIn("INFO:hydroc.presets:power battery -> ac (kernel: change ADP1): "
+        self.assertIn("INFO:openchassis.presets:power battery -> ac (kernel: change ADP1): "
                       "no preset named for ac, the one running stays", logs.output)
         self.assertEqual(self.profile[presets.POWER_SEEN_KEY], "ac")
 
     def test_the_daemon_hands_on_the_cause_and_checks_power_first_at_start(self):
-        from hydroc.core.models import Transition
+        from engine.core.models import Transition
         power, cooling = (SimpleNamespace(_subs=[], state=s) for s in ("ac", "air"))
         for w in (power, cooling):
             w.subscribe = w._subs.append

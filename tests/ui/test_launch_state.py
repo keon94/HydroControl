@@ -7,7 +7,7 @@ import unittest
 
 from desktop.window.launch import launch_state, sort_findings
 from desktop.window.models import Action, Check, LaunchReport
-from hydroc.support.health import REPAIR_MODULE
+from engine.support.health import REPAIR_MODULE
 
 
 def found(name, *, ok=False, repair=None, optional=False, unknown=False):
@@ -60,7 +60,7 @@ class LaunchStateTest(unittest.TestCase):
 
     def test_a_clean_machine_says_only_that_it_is_not_running(self):
         st = launch_state(LaunchReport())
-        self.assertEqual(st.title, "HydroControl is not running")
+        self.assertEqual(st.title, "OpenChassis is not running")
         self.assertIsNone(st.extra)
 
 

@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MIT
+"""
+engine.cli.icc — the built-in panel's factory colour profile: what's
+stored, fetching it from the maker's server, importing one, and adding it
+to the user's hyprmoncfg profiles. `icc` alone is `icc status`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from typing import Annotated
+
+import typer
+
+from engine.cli.options import AsJson
+from engine.cli.output import fail
+
+app = typer.Typer(help="The built-in panel's factory colour profile.",
+                  rich_markup_mode=None, add_completion=False)
+
+FETCH_FIRST = "no profile stored yet -- `sudo python3 -m engine.cli icc fetch`"
+
+
+@app.callback(invoke_without_command=True)
+def icc(ctx: typer.Context, as_json: AsJson = False) -> None:
+    """The built-in panel's factory colour profile; alone, its status."""
+    if ctx.invoked_subcommand is None:
+        status(as_json)
+
+
+@app.command()
+def status(as_json: AsJson = False) -> None:
+    """The panel, and the profile stored for it."""
+    from engine.display import colorprofile as cp
+    st = cp.status()
+    if as_json:
+        typer.echo(json.dumps(st, indent=2))
+        return
+    p = st["panel"]
+    if not p:
+        fail(st["error"])
+    typer.echo(f"  panel     {p['panel_id']}  {p['name'] or ''}  on {p['connector']}")
+    s = st["stored"]
+    if not s:
+        typer.echo("  profile   none stored -- `sudo python3 -m engine.cli icc fetch`")
+        return
+    typer.echo(f"  profile   {s['path']}")
+    typer.echo(f"            {s.get('description') or '(no description)'}, "
+               f"ICC {s.get('version')}, {s.get('size')} bytes, {s.get('source')}")
+    typer.echo(f"\n  Hyprland: {st['hyprland_rule']}")
+
+
+@app.command()
+def fetch() -> None:
+    """Ask the maker's server for the panel's factory profile (root: it's
+    found by the system's serial number)."""
+    from engine.core import machine
+    from engine.display import colorprofile as cp
+    p = _panel()
+    if os.geteuid() != 0:
+        fail("fetch needs root: the system serial number is readable only by root")
+    source = machine.peripherals().panel
+    if source is None:
+        fail("this machine has no factory colour profile server in config/")
+    typer.echo(f"asking {source.url} for the {p['panel_id']} factory profile ...")
+    try:
+        name, data, header = cp.fetch(p["panel_id"], cp.system_serial(),
+                                      cp.ethernet_mac(), source.url)
+        path = cp.store(p["panel_id"], data, source.source)
+    except cp.ColorProfileError as e:
+        fail(f"fetch failed: {e}")
+    by = "serial" if name.endswith(cp.system_serial() or "\0") else "MAC"
+    typer.echo(f"  found by {by}: {header.get('description') or '(no description)'}, "
+               f"ICC {header['version']}, {header['size']} bytes")
+    typer.echo(f"  stored   {path}")
+
+
+@app.command("apply")
+def apply_profile() -> None:
+    """Add the stored profile to your hyprmoncfg profiles (as yourself, not
+    root: the daemon is root and never resolves $HOME, DESIGN.md 4.4)."""
+    from engine.display import colorprofile as cp
+    p = _panel()
+    if os.geteuid() == 0:
+        fail("run `icc apply` as yourself, not root: it edits your hyprmoncfg profiles")
+    path = cp.stored_path(p["panel_id"])
+    if not os.path.exists(path):
+        fail(FETCH_FIRST)
+    try:
+        res = cp.apply_hyprmoncfg(path, p["panel_id"])
+    except (cp.ColorProfileError, OSError, ValueError) as e:
+        fail(f"apply failed: {e}")
+    _report_applied(res)
+
+
+@app.command("import")
+def import_profile(file: Annotated[str, typer.Argument(help="An ICC profile file.")]) -> None:
+    """Store FILE as the panel's profile."""
+    from engine.display import colorprofile as cp
+    p = _panel()
+    try:
+        path = cp.import_file(file, p["panel_id"])
+    except (cp.ColorProfileError, OSError) as e:
+        fail(f"import failed: {e}")
+    typer.echo(f"stored {path}")
+
+
+def _panel() -> dict:
+    from engine.display import colorprofile as cp
+    p = cp.internal_panel()
+    if not p:
+        fail("built-in panel not found (no eDP connector with an EDID)")
+    return p
+
+
+def _report_applied(res: dict) -> None:
+    """What `apply` changed, and the one way it doesn't stick."""
+    for n in res["profiles"]:
+        typer.echo(f"  hyprmoncfg profile {n!r}: icc set")
+    for n in res["unchanged"]:
+        typer.echo(f"  hyprmoncfg profile {n!r}: already set")
+    if not res["profiles"] and not res["unchanged"]:
+        typer.echo("  no saved hyprmoncfg profile includes this panel")
+    if res["live"]:
+        typer.echo(f"  {res['live']}: icc set for the current layout")
+        if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+            r = subprocess.run(["hyprctl", "reload"], capture_output=True, text=True)
+            typer.echo(f"  hyprctl reload: {(r.stdout or r.stderr).strip()}")
+    typer.echo("\n  A layout that is not a saved profile is regenerated by hyprmoncfg on the\n"
+               "  next display change WITHOUT the icc line. Save it as a profile\n"
+               "  (`hyprmoncfg save NAME`) and run this again to make it stick.")

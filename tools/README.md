@@ -43,7 +43,7 @@ driver's sysfs file.
 Nothing in it ships. Read it as evidence of what was learnt, not as a toolbox.
 
 - [`diagnostics/hydroc16_g1/`](diagnostics/hydroc16_g1/README.md): the
-  HYDROC-16 G1, where this project started.
+  HYDROC-16 G1.
 
 ## Raw EC writers
 

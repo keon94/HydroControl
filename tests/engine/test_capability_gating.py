@@ -11,10 +11,10 @@ write nothing.
 import unittest
 from unittest import mock
 
-from hydroc.core import hardware, machine
-from hydroc.core.hardware import Hardware
-from hydroc.fans.state import FanState
-from hydroc.performance import tools
+from engine.core import hardware, machine
+from engine.core.hardware import Hardware
+from engine.fans.state import FanState
+from engine.performance import tools
 from tests.engine.stub_machine import NoModes, StubMachine, detected
 
 

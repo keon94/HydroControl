@@ -13,13 +13,13 @@ import urllib.request
 
 from unittest import mock
 
-from hydroc.security import apitoken
-from hydroc.server.routes import logstream
-from hydroc.support import logs
+from engine.security import apitoken
+from engine.server.routes import logstream
+from engine.support import logs
 from tests.engine.daemon_stub import make_daemon, serve, start
 
 
-def record(msg, level=logging.INFO, name="hydroc.test"):
+def record(msg, level=logging.INFO, name="openchassis.test"):
     return logging.LogRecord(name, level, __file__, 1, msg, None, None)
 
 
@@ -38,10 +38,10 @@ class RecentTest(unittest.TestCase):
             r.handle(record(f"old {i}"))
         kept, q = r.subscribe(after=1)
         self.assertEqual([x.msg for x in kept], ["old 1", "old 2"])
-        r.handle(record("new", logging.WARNING, "hydroc.lpp"))
+        r.handle(record("new", logging.WARNING, "openchassis.lpp"))
         line = q.get_nowait()
         self.assertEqual((line.seq, line.level, line.name, line.msg),
-                         (4, "WARNING", "hydroc.lpp", "new"))
+                         (4, "WARNING", "openchassis.lpp", "new"))
 
     def test_a_listener_that_stops_reading_never_holds_up_the_log(self):
         r = logs.Recent()
@@ -65,15 +65,15 @@ class RecentTest(unittest.TestCase):
             raise ValueError("boom")
         except ValueError:
             import sys
-            rec = logging.LogRecord("hydroc.x", logging.ERROR, __file__, 1, "failed",
+            rec = logging.LogRecord("openchassis.x", logging.ERROR, __file__, 1, "failed",
                                     None, sys.exc_info())
         r.handle(rec)
         self.assertIn("ValueError: boom", r.lines[-1].msg)
 
-    def test_setup_keeps_the_hydroc_lines(self):
+    def test_setup_keeps_the_openchassis_lines(self):
         import io
         logs.setup(stream=io.StringIO())
-        logging.getLogger("hydroc.test").info("kept for the pane")
+        logging.getLogger("openchassis.test").info("kept for the pane")
         self.assertEqual(logs.recent.lines[-1].msg, "kept for the pane")
 
 

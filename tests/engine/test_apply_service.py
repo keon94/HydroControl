@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc import apply
-from hydroc.core.models import Applied, Change
+from engine import apply
+from engine.core.models import Applied, Change
 
 
 class Hub:
@@ -79,7 +79,7 @@ class ApplyServiceTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.mark))
 
     def test_a_failure_is_reported_not_raised(self):
-        s = self.service(fail=SystemExit("/etc/hydroc/profile.json: bad JSON"))
+        s = self.service(fail=SystemExit("/etc/openchassis/profile.json: bad JSON"))
         self.hub.started[0]()
         self.assertFalse(s.status()["last"]["ok"])
         self.assertIn("bad JSON", s.status()["last"]["error"])

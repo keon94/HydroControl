@@ -18,14 +18,14 @@ import os
 import re
 import unittest
 
-from hydroc.core.hardware import battery_int, battery_text, read_int, read_text
+from engine.core.hardware import battery_int, battery_text, read_int, read_text
 
 _ROOT = REPO_ROOT
 
 
 class AbsenceIsNotZeroTest(unittest.TestCase):
 
-    MISSING = "/nonexistent/hydroc-test/value"
+    MISSING = "/nonexistent/openchassis-test/value"
 
     def test_read_text_returns_none(self):
         self.assertIsNone(read_text(self.MISSING))

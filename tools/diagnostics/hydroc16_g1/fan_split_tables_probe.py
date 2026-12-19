@@ -45,7 +45,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 from tools.diagnostics.hydroc16_g1.g1.ec import EC, ECUnavailable, ECWriteRejected      # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.core.hardware import battery_int, battery_text, read_int  # noqa: E402
+from engine.core.hardware import battery_int, battery_text, read_int  # noqa: E402
 from tools.diagnostics.hydroc16_g1.g1.ec import find_hwmon             # noqa: E402
 
 REG_AP_OEM = 0x0741

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""HydroControl's installer, as a package. Run it through the Makefile:
+"""OpenChassis's installer, as a package. Run it through the Makefile:
 
     make check      make install      make repair
 

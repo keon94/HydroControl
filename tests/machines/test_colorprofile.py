@@ -14,7 +14,7 @@ import struct
 import tempfile
 import unittest
 
-from hydroc.display import colorprofile as cp
+from engine.display import colorprofile as cp
 
 
 def edid(letters="BOE", product=(0x87, 0x0B), name=b"NE160QDM-NZA"):
@@ -223,8 +223,8 @@ class HyprmoncfgTest(unittest.TestCase):
             with open(os.path.join(pdir, "desk.json")) as fh:
                 self.assertEqual(json.load(fh), other)
             for f in ("home.json", "home.lua"):
-                self.assertTrue(os.path.exists(os.path.join(pdir, f + ".hydroc-bak")))
-            self.assertTrue(os.path.exists(live + ".hydroc-bak"))
+                self.assertTrue(os.path.exists(os.path.join(pdir, f + ".openchassis-bak")))
+            self.assertTrue(os.path.exists(live + ".openchassis-bak"))
 
             again = cp.apply_hyprmoncfg("/p.icc", "BOE0B87", d, (live,))
             self.assertEqual((again["profiles"], again["unchanged"], again["live"]),

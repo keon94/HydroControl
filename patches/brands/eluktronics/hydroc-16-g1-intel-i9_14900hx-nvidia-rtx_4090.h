@@ -5,7 +5,7 @@
  * The features this project's G1 ran with, all measured on one (EC 1.17):
  * charge limit and modes, the touchpad and Super keys, both fans and
  * temperatures, AC auto-boot, USB power share, and the cTGP offset, which
- * HydroControl sets through ctgp_offset. No lightbar: the EC's lightbar
+ * OpenChassis sets through ctgp_offset. No lightbar: the EC's lightbar
  * registers drive nothing on this model (the ITE 8233 is reached over USB).
  *
  * Not run on a G1 since: this project has none left (config/ marks the

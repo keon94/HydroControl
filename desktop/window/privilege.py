@@ -24,13 +24,13 @@ from gi.repository import Gio, GLib
 
 from desktop.window.models import Command, Outcome
 from desktop.window.service import SERVICE
-from hydroc.security import trust
+from engine.security import trust
 from install.deploy import INSTALL_ROOT
 
 # Everything root runs from the tree: the installer, the engine, the vendor
 # code and config, the driver patches built into the kernel module, and the
 # interfaces the daemon serves or the installer copies into the system.
-TRUSTED_DIRS = ("hydroc", "install", "vendors", "config", "patches", "api", "desktop", "web")
+TRUSTED_DIRS = ("engine", "install", "vendors", "config", "patches", "api", "desktop", "web")
 CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TAIL_LINES = 6
 # Where the programs handed to root are looked for; never the user's PATH.
@@ -93,7 +93,7 @@ def start_command(installed: bool) -> Command:
     if not (env and python):
         return Command(refused="no root-owned python3 found -- start the daemon manually")
     return Command(argv=(pkexec, env, f"PYTHONPATH={root}", python, "-P",
-                         "-m", "hydroc.server"), detached=True)
+                         "-m", "engine.server"), detached=True)
 
 
 def run(command: Command, on_done: Callable[[Outcome], None]) -> None:

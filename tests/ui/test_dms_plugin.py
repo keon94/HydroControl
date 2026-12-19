@@ -2,7 +2,7 @@
 """The DMS plugin stays in step with the daemon it is a client of.
 
 It is QML, so nothing here runs it. What can drift silently is the contract:
-a route renamed in hydroc/server/routes/, a token header renamed in apitoken.py, or a
+a route renamed in engine/server/routes/, a token header renamed in apitoken.py, or a
 manifest pointing at a file that moved. Any of those leaves the flyout loading
 cleanly and doing nothing.
 """
@@ -13,7 +13,7 @@ import os
 import re
 import unittest
 
-from hydroc.security import apitoken
+from engine.security import apitoken
 
 _ROOT = REPO_ROOT
 _PLUGIN = os.path.join(_ROOT, "desktop", "plugins", "dms")
@@ -41,7 +41,7 @@ class ManifestTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(_PLUGIN, self.m[k])), self.m[k])
 
     def test_settings_page_names_this_plugin(self):
-        self.assertIn(f'pluginId: "{self.m["id"]}"', _read(_PLUGIN, "HydroSettings.qml"))
+        self.assertIn(f'pluginId: "{self.m["id"]}"', _read(_PLUGIN, "OpenChassisSettings.qml"))
 
     def test_settings_need_the_write_permission(self):
         # DMS refuses to show a settings page without it.
@@ -51,8 +51,8 @@ class ManifestTest(unittest.TestCase):
 class DaemonContractTest(unittest.TestCase):
 
     def setUp(self):
-        self.qml = _read(_PLUGIN, "HydroWidget.qml")
-        from hydroc.server.routes import ROUTERS
+        self.qml = _read(_PLUGIN, "OpenChassisWidget.qml")
+        from engine.server.routes import ROUTERS
         self.routes = [r for router in ROUTERS for r in router.routes]
 
     def test_every_endpoint_it_calls_exists(self):

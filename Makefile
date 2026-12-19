@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# HydroControl. The logic lives in the install/ package; this only hands off.
+# OpenChassis. The logic lives in the install/ package; this only hands off.
 #
 #   make check      verify prerequisites, change nothing
 #   make install    build + install the driver, units and app (asks for sudo);
@@ -68,4 +68,4 @@ repair:
 
 # Root reads the EC and the RGB devices; without it those checks can't run.
 doctor:
-	@$(SUDO) $(PYTHON) -E -s -m hydroc.cli doctor
+	@$(SUDO) $(PYTHON) -E -s -m engine.cli doctor

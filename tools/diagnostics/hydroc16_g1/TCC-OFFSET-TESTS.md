@@ -42,14 +42,14 @@ Balanced's default is 5. Nothing below has tested that yet.
 ## Before any run
 
 - **Deploy first.** The probe and the daemon now share a cross-process lock on
-  the EC (`/run/hydroc/ec.lock`), because `/proc/acpi/call` is one global
+  the EC (`/run/openchassis/ec.lock`), because `/proc/acpi/call` is one global
   request/response file and two unlocked users read each other's answers. A
   daemon from before this change does not take the lock. Copy the repo to
-  `/opt/hydrocontrol` and restart `hydroc-server` before using the probe, or
+  `/opt/openchassis` and restart `openchassis-server` before using the probe, or
   stop the daemon for the run.
 - **One write per change.** The probe's `set-ec` and `set-msr` each write once
   and then only read. Never hold a value with a loop (DESIGN.md 4.1b).
-- **Keep the profile out of it while measuring survival.** `hydroc-apply` runs
+- **Keep the profile out of it while measuring survival.** `openchassis-apply` runs
   at boot and resume and would put a profile's TCC setting straight back. Until
   T5, leave `cpu_tcc_enable` / `cpu_tcc_offset` unset (the default), so what
   you measure is the firmware's.
@@ -123,7 +123,7 @@ cold boot).
 ## T5 — the daemon puts it back
 
 Once T2 shows the EC drives the CPU, set a limit in the app (Performance → CPU
-temperature limit), then repeat T4.4 and T4.6. `hydroc-apply` re-applies at
+temperature limit), then repeat T4.4 and T4.6. `openchassis-apply` re-applies at
 boot and resume, and **Hardware differed at …** on the System page records what
 `0x0786` held before it did. The card itself shows the offset the CPU is
 running, and says so when it does not match the setting.
@@ -183,7 +183,7 @@ CPU's value says who wrote it.
 
 Rows 35–55. The labels are mixed up: rows 44–47 all read "T4.3 unplugged".
 They are lined up here by their latch and AC columns and by the journal, which
-shows a suspend at 11:19:48–11:19:57 and `hydroc-resume` at 11:20:00.
+shows a suspend at 11:19:48–11:19:57 and `openchassis-resume` at 11:20:00.
 
 | event | starting state | CPU after | 0x0786 after |
 |---|---|---|---|
@@ -194,7 +194,7 @@ shows a suspend at 11:19:48–11:19:57 and `hydroc-resume` at 11:20:00.
 
 **None of these made the EC write the CPU, and none touched 0x0786.** The CPU
 kept the direct write of 10 through all four, whether the EC said 20 or off.
-`hydroc-resume` changed nothing either: the profile holds no TCC keys, and it
+`openchassis-resume` changed nothing either: the profile holds no TCC keys, and it
 already said `custom_profile: false`, saved when the latch was turned off.
 
 This machine suspends to **s2idle**, a shallow sleep in which the CPU keeps
@@ -213,7 +213,7 @@ Rows 56–65, EC off (`0x0786 = 0x00`), CPU at 10 from a direct write.
 **A boot puts the firmware's default back in the CPU:** 5, Balanced's, with
 `0x0751` reading Balanced. Nothing else tested in T4 touched it. On Windows the
 service then overwrites it when it starts: `SetUserProfile` writes 0x0786 on
-every profile apply, the first one included. `hydroc-apply` does the same job
+every profile apply, the first one included. `openchassis-apply` does the same job
 here at boot.
 
 **The native-mode test did not happen.** Both "native office" rows still read
@@ -241,5 +241,5 @@ check covers whatever they leave behind.
 | EC drives the CPU from 0x0786 (T2) | the control stands as built |
 | it needs the custom latch (T2/T4.1) | gate it like the power limits, or arm the latch first |
 | the EC re-asserts on events (T3/T4) | re-apply on those events, as the daemon does for power on AC change |
-| 0x0786 is lost on power-off (T4.6) | nothing new: `hydroc-apply` restores it, like the charge threshold |
+| 0x0786 is lost on power-off (T4.6) | nothing new: `openchassis-apply` restores it, like the charge threshold |
 | the EC never drives it (T2 fails both ways) | write the MSR through the kernel instead, and re-apply on events |

@@ -61,7 +61,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 from vendors.chassis.uniwill.ec import parse_reply                          # noqa: E402
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")))  # the repository root
-from hydroc.core.hardware import battery_int, battery_text      # noqa: E402
+from engine.core.hardware import battery_int, battery_text      # noqa: E402
 
 CALL = "/proc/acpi/call"
 ECRR = r"\_SB.INOU.ECRR"

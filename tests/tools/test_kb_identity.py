@@ -57,7 +57,7 @@ class ReadOnlyTest(unittest.TestCase):
         self.assertIn("wrong table for this", self.src)         # a different one
 
     def test_it_says_what_to_do_when_the_daemon_holds_the_device(self):
-        self.assertIn("hydroc-server", self.src)
+        self.assertIn("openchassis-server", self.src)
 
 
 if __name__ == "__main__":

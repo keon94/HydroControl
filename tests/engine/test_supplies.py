@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 """What the machine runs on, from the kernel's power_supply class: the
-brick, USB-C that powers it, or battery (hydroc.battery.supplies)."""
+brick, USB-C that powers it, or battery (engine.battery.supplies)."""
 
 import os
 import tempfile
 import unittest
 
-from hydroc.battery import supplies
+from engine.battery import supplies
 
 BRICK, PORT = "AC0", "ucsi-source-psy-USBC000:002"
 

@@ -64,7 +64,7 @@ class ExistsTest(unittest.TestCase):
         comes out short."""
         src = read("make-bundle.sh")
         # Every for-loop, not the first: the file opens with
-        # `for f in "$DIR"/hydroc/*.py`, a glob with no literal names, which
+        # `for f in "$DIR"/openchassis/*.py`, a glob with no literal names, which
         # a non-greedy match finds and reports as an empty list.
         names = []
         for block in re.findall(r'for f in (.*?); do', src, re.S):

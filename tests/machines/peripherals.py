@@ -25,6 +25,6 @@ def of(key: str = G2) -> Peripherals:
 
 def pinned(p: Peripherals | None = None):
     """Patch machine.peripherals() to return `p` (the G2's by default)."""
-    from hydroc.core import machine
+    from engine.core import machine
     return mock.patch.object(machine, "peripherals",
                              return_value=of() if p is None else p)

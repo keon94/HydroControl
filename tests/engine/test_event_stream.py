@@ -11,12 +11,12 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from hydroc.security import apitoken
-from hydroc.server import feed
-from hydroc.server.broadcast import Broadcaster
-from hydroc.server.models.events import TOPICS
-from hydroc.server.models.system import Telemetry
-from hydroc.server.schema import build_schema
+from engine.security import apitoken
+from engine.server import feed
+from engine.server.broadcast import Broadcaster
+from engine.server.models.events import TOPICS
+from engine.server.models.system import Telemetry
+from engine.server.schema import build_schema
 from tests.engine.daemon_stub import make_daemon, serve, start
 
 

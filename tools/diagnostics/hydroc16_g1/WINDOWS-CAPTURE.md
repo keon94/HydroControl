@@ -245,7 +245,7 @@ Once test 1 has shown a ceiling, split it:
 | charges straight past | **The service enforces it in software.** The hunt through EC RAM was looking in the wrong place. |
 
 The second outcome is the better one for this project, because it is the only
-result we can act on: a software ceiling is something HydroControl can
+result we can act on: a software ceiling is something OpenChassis can
 implement directly rather than merely report. It also makes test 2 far more
 valuable, because the diff would then reveal the mechanism the service uses to
 actually stop charging -- the thing we have never found and have no other way

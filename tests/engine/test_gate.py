@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""hydroc.core.gate: nothing runs until the machine is supported and its
+"""engine.core.gate: nothing runs until the machine is supported and its
 firmware measured or accepted by the owner."""
 
 import json
@@ -10,11 +10,11 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from hydroc.core.gate import (ASK, EXIT, IGNORE, IGNORE_ONCE, OPEN, UNCHECKED, UNSUPPORTED,
+from engine.core.gate import (ASK, EXIT, IGNORE, IGNORE_ONCE, OPEN, UNCHECKED, UNSUPPORTED,
                               FirmwareGate)
 from vendors.models import Detected, Firmware, FirmwareStatus
-from hydroc.storage.jsonfile import JsonFileSection
-from hydroc.storage.memory import MemoryStore
+from engine.storage.jsonfile import JsonFileSection
+from engine.storage.memory import MemoryStore
 
 KEY = "acme/rocket/r1"
 
@@ -132,21 +132,21 @@ class Gate(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
-    """`hydroc apply` waits for the same answer."""
+    """`openchassis apply` waits for the same answer."""
 
     def test_apply_is_held(self):
         import typer
 
-        from hydroc.cli import hardware
+        from engine.cli import hardware
         with mock.patch.object(hardware.machine, "current", return_value=detected(ec="unverified")), \
-                self.assertLogs("hydroc.gate", "WARNING"), \
+                self.assertLogs("openchassis.gate", "WARNING"), \
                 mock.patch.object(hardware, "fail", side_effect=typer.Exit(1)) as failed, \
                 self.assertRaises(typer.Exit):
             hardware._check_gate()
         self.assertRegex(failed.call_args.args[0], "apply is held: measured on EC 1.50")
 
     def test_apply_on_measured_firmware(self):
-        from hydroc.cli import hardware
+        from engine.cli import hardware
         with mock.patch.object(hardware.machine, "current", return_value=detected()):
             hardware._check_gate()
 
@@ -155,7 +155,7 @@ class Server(unittest.TestCase):
     """Held, the server answers the app and refuses every write."""
 
     def setUp(self):
-        from hydroc.server.daemon import Daemon
+        from engine.server.daemon import Daemon
         from tests.engine.daemon_stub import MemoryProfile, client
         self.gate = FirmwareGate(lambda: detected(ec="unverified"),
                                  kept=MemoryStore().section("accepted"))
@@ -168,12 +168,12 @@ class Server(unittest.TestCase):
         return r.status_code, r.json()
 
     def test_a_write_is_refused_while_held(self):
-        with self.assertLogs("hydroc.server", "WARNING"):
+        with self.assertLogs("openchassis.server", "WARNING"):
             code, body = self.post("/api/apply", {"settings": {}})
         self.assertEqual((code, body["held"]), (423, True))
 
     def test_the_answer_opens_it(self):
-        with self.assertLogs("hydroc.gate", "WARNING"):
+        with self.assertLogs("openchassis.gate", "WARNING"):
             code, body = self.post("/api/gate", {"choice": IGNORE_ONCE})
         self.assertEqual((code, body["state"], self.opened), (200, OPEN, [True]))
 

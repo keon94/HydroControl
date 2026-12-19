@@ -1,13 +1,13 @@
 {
-    "id": "hydroControl",
-    "name": "HydroControl",
-    "description": "Power modes, battery charging, fans and live readings for your laptop, from the bar. Talks to the hydroc-server daemon.",
+    "id": "openChassis",
+    "name": "OpenChassis",
+    "description": "Power modes, battery charging, fans and live readings for your laptop, from the bar. Talks to the openchassis-server daemon.",
     "version": "0.1.0",
     "author": "gumwars",
     "icon": "speed",
     "type": "widget",
     "capabilities": ["dankbar-widget"],
-    "component": "./HydroWidget.qml",
-    "settings": "./HydroSettings.qml",
+    "component": "./OpenChassisWidget.qml",
+    "settings": "./OpenChassisSettings.qml",
     "permissions": ["settings_read", "settings_write", "network"]
 }

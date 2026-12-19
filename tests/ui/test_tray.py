@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hydroc.storage.memory import MemoryStore
+from engine.storage.memory import MemoryStore
 from desktop.tray import prefs, view
 from desktop.tray.models import CHECKMARK, RADIO, MenuItem, TrayPrefs
 
@@ -36,7 +36,7 @@ class Tooltip(unittest.TestCase):
                 {"id": "cpu_temp", "group": "CPU", "label": "Temp", "text": "56 °C"},
                 {"id": "battery_left", "group": "Power", "label": "To full", "text": "1:24"}]
         title, body = view.tooltip(LISTING, rows)
-        self.assertEqual(title, "HydroControl — 🚀 Mine · 💧 Water")
+        self.assertEqual(title, "OpenChassis — 🚀 Mine · 💧 Water")
         self.assertEqual(body, "<b>CPU</b>  Clock 3240 MHz · Temp 56 °C<br/><b>Power</b>  To full 1:24")
 
     def test_markup_in_a_figure_is_text(self):
@@ -45,7 +45,7 @@ class Tooltip(unittest.TestCase):
 
     def test_custom_and_the_daemon_down(self):
         self.assertEqual(view.running({**LISTING, "applied": None}), "Custom · 💧 Water")
-        self.assertEqual(view.tooltip(None, None), (f"HydroControl — {view.NOT_RUNNING}", ""))
+        self.assertEqual(view.tooltip(None, None), (f"OpenChassis — {view.NOT_RUNNING}", ""))
 
 
 class Menu(unittest.TestCase):
@@ -59,7 +59,7 @@ class Menu(unittest.TestCase):
 
     def test_open_running_set_show(self):
         labels = [i.label for i in self.root.children if not i.separator]
-        self.assertEqual(labels, ["Open HydroControl", "Running: 🚀 Mine · 💧 Water",
+        self.assertEqual(labels, ["Open OpenChassis", "Running: 🚀 Mine · 💧 Water",
                                   "Set preset", "Show stats", "Quit the tray icon"])
         self.assertFalse(self.entry("Running").enabled)
         self.entry("Open").run()
@@ -152,7 +152,7 @@ class Prefs(unittest.TestCase):
 
     def test_kept_in_the_users_store(self):
         prefs.save(TrayPrefs(items=["cpu_temp"]))
-        self.assertTrue(os.path.exists(os.path.join(self.tmp, "state", "hydroc", "user.db")))
+        self.assertTrue(os.path.exists(os.path.join(self.tmp, "state", "openchassis", "user.db")))
         self.assertEqual(prefs.load(), TrayPrefs(items=["cpu_temp"]))
 
     def test_bad_choices_are_the_default(self):
@@ -174,7 +174,7 @@ class DBusMenuLayout(unittest.TestCase):
         parent, props, kids = menu.layout(0, -1)
         self.assertEqual(parent, 0)
         first = kids[0].unpack()
-        self.assertEqual((first[0], first[1]["label"]), (1, "Open HydroControl"))
+        self.assertEqual((first[0], first[1]["label"]), (1, "Open OpenChassis"))
         self.assertEqual(menu.layout(0, 0)[2], [])
 
     def test_the_panel_told_only_when_what_it_shows_changes(self):

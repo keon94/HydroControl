@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
 """DKMS's PRE_BUILD for the driver package: fetch the stock driver source for
-the kernel being built, and apply HydroControl's hook to it.
+the kernel being built, and apply OpenChassis's hook to it.
 
     prepare.py <kernelver>          (DKMS runs it in the package's build dir)
 
@@ -29,10 +29,10 @@ import sys
 import urllib.error
 import urllib.request
 
-CACHE = "/var/cache/hydrocontrol/driver-source"
+CACHE = "/var/cache/openchassis/driver-source"
 TIMEOUT_S = 30
 # git.kernel.org refuses urllib's default agent (HTTP 403).
-USER_AGENT = "HydroControl-driver-fetch/1"
+USER_AGENT = "OpenChassis-driver-fetch/1"
 
 
 class Failed(Exception):

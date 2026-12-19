@@ -14,8 +14,8 @@ from unittest import mock
 from vendors.models import Cooling, DockLight, DockLightEffect, DockStep, Reading
 from vendors.protocols import DockAdapter
 
-from hydroc.lpp import service as daemon
-from hydroc.storage.jsonfile import JsonFileSection
+from engine.lpp import service as daemon
+from engine.storage.jsonfile import JsonFileSection
 
 MODES = ("low", "medium", "high", "max")
 FAN = {"points": [[30, 20], [50, 40], [70, 80]], "hysteresis_c": 3}
@@ -567,7 +567,7 @@ class DockServiceTest(Base):
 
     def setUp(self):
         super().setUp()
-        self.env = mock.patch.dict(os.environ, {"HYDROC_LPP": ""})
+        self.env = mock.patch.dict(os.environ, {"OPENCHASSIS_LPP": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
         p = mock.patch.object(daemon, "_log")
@@ -581,14 +581,14 @@ class DockServiceTest(Base):
         self.addCleanup(p.stop)
 
     def test_turned_off_starts_no_link(self):
-        os.environ["HYDROC_LPP"] = "off"
+        os.environ["OPENCHASSIS_LPP"] = "off"
         self.machine(StubDock())
         svc = daemon.DockService()
         svc.start()
         self.assertFalse(svc.linked)
         r = svc.call({"op": "status"})
         self.assertEqual((r["ok"], r["running"]), (False, False))
-        self.assertIn("HYDROC_LPP", r["error"])
+        self.assertIn("OPENCHASSIS_LPP", r["error"])
 
     def test_no_dock_in_config_starts_no_link(self):
         self.machine(None)

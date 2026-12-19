@@ -7,11 +7,11 @@ moves so an open window asks again when there's something new."""
 import unittest
 from unittest import mock
 
-from hydroc.core import hardware, machine
-from hydroc.core.events import Hub
-from hydroc.core.hardware import Hardware
-from hydroc.fans import status as fanstatus
-from hydroc.fans.state import READING, WRITING, FanState
+from engine.core import hardware, machine
+from engine.core.events import Hub
+from engine.core.hardware import Hardware
+from engine.fans import status as fanstatus
+from engine.fans.state import READING, WRITING, FanState
 from tests.engine.stub_machine import CURVE, StubPower, detected
 
 CURVE_L = [list(p) for p in CURVE]
@@ -44,7 +44,7 @@ class Phases(unittest.TestCase):
     def test_a_read_that_fails_ends_too(self):
         st, hub = FanState(), Hub()
         st.watch(hub, mock.Mock(side_effect=OSError("EC")))
-        with self.assertLogs("hydroc.fans", "WARNING"):
+        with self.assertLogs("openchassis.fans", "WARNING"):
             hub._started[0]()
         self.assertIsNone(st.phase)
 

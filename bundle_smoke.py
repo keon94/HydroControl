@@ -5,7 +5,7 @@
 `make-bundle.sh` is a hand-maintained file list, and two of its copy loops use
 `[[ -e ]] && copy`, so a module that is added but not listed -- or a source file
 that is renamed -- is skipped *silently*. The bundle then imports fine and fails
-later, at runtime, on someone else's machine: hydroc's deps.py and kmod.py
+later, at runtime, on someone else's machine: engine's deps.py and kmod.py
 shipped missing exactly this way, and `doctor` died with ModuleNotFoundError
 because both are imported inside diagnose() rather than at module level.
 
@@ -30,7 +30,7 @@ import sys
 
 # Packages the bundle ships. Imports of anything else are somebody else's
 # problem and are deliberately not checked here.
-OWN_PACKAGES = ("hydroc", "install", "api", "desktop", "vendors")
+OWN_PACKAGES = ("engine", "install", "api", "desktop", "vendors")
 
 # The installer packages these for DKMS (install/driver_package.py), which
 # fetches the driver source itself; assert them explicitly.
@@ -41,10 +41,10 @@ REQUIRED_DRIVER_FILES = ("patches/chassis/uniwill/hook.patch",
 # The rest of what the installer copies or renders, and the page the daemon
 # serves: none of it is a module, so the import checks never see it go missing.
 REQUIRED_INSTALL_FILES = (
-    "install/systemd/hydroc-server.service",
-    "web/dist/index.html", "web/dist/source.json", "desktop/hydrocontrol.desktop", "desktop/icons/hydrocontrol.svg",
-    "desktop/tray/hydrocontrol-tray.desktop",
-    "desktop/plugins/dms/plugin.json", "desktop/plugins/matugen/hydrocontrol.css")
+    "install/systemd/openchassis-server.service",
+    "web/dist/index.html", "web/dist/source.json", "desktop/openchassis.desktop", "desktop/icons/openchassis.svg",
+    "desktop/tray/openchassis-tray.desktop",
+    "desktop/plugins/dms/plugin.json", "desktop/plugins/matugen/openchassis.css")
 
 failures: list[str] = []
 
@@ -131,10 +131,10 @@ def check_runs(bundle: str) -> None:
     """Execute the entry points. Non-zero exit is fine; a traceback is not."""
     env = dict(os.environ, PYTHONPATH=bundle, PYTHONDONTWRITEBYTECODE="1")
     for label, args in (
-            ("hydroc.cli doctor",          ["-m", "hydroc.cli", "doctor"]),
-            ("hydroc.support.deps check",  ["-m", "hydroc.support.deps", "check",
+            ("engine.cli doctor",          ["-m", "engine.cli", "doctor"]),
+            ("engine.support.deps check",  ["-m", "engine.support.deps", "check",
                                             "bleak"]),
-            ("hydroc.support.kmod check",  ["-m", "hydroc.support.kmod", "check",
+            ("engine.support.kmod check",  ["-m", "engine.support.kmod", "check",
                                             "uniwill-laptop"]),
             # config/ loads and every machine class registers. Raises (a
             # traceback, so a failure) when either is missing or broken.
@@ -179,7 +179,7 @@ def check_installer(bundle: str) -> None:
         fail("Makefile", "not in the bundle -- `make install` has nothing to run")
         return
     # The installer's own dry run: it imports every platform module and the
-    # parts of hydroc it uses, and changes nothing.
+    # parts of engine it uses, and changes nothing.
     r = subprocess.run([sys.executable, "-E", "-s", "-c",
                         "import install.install as i, install.repair; "
                         "[p.__name__ for p in i.platforms()]"],

@@ -66,7 +66,7 @@ export const systemState = <ThrowOnError extends boolean = false>(options?: Opti
  * How many of the EC's steps the battery's rate is averaged over.
  */
 export const systemSetChargeEstimate = <ThrowOnError extends boolean = false>(options: Options<SystemSetChargeEstimateData, ThrowOnError>): RequestResult<SystemSetChargeEstimateResponses, SystemSetChargeEstimateErrors, ThrowOnError> => (options.client ?? client).post<SystemSetChargeEstimateResponses, SystemSetChargeEstimateErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/charge-estimate',
     ...options,
     headers: {
@@ -81,7 +81,7 @@ export const systemSetChargeEstimate = <ThrowOnError extends boolean = false>(op
  * How often each source is read, in ms: either, or both.
  */
 export const systemSetMonitoring = <ThrowOnError extends boolean = false>(options: Options<SystemSetMonitoringData, ThrowOnError>): RequestResult<SystemSetMonitoringResponses, SystemSetMonitoringErrors, ThrowOnError> => (options.client ?? client).post<SystemSetMonitoringResponses, SystemSetMonitoringErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/monitoring',
     ...options,
     headers: {
@@ -118,7 +118,7 @@ export const systemGate = <ThrowOnError extends boolean = false>(options?: Optio
  * Answer Gate
  */
 export const systemAnswerGate = <ThrowOnError extends boolean = false>(options?: Options<SystemAnswerGateData, ThrowOnError>): RequestResult<SystemAnswerGateResponses, SystemAnswerGateErrors, ThrowOnError> => (options?.client ?? client).post<SystemAnswerGateResponses, SystemAnswerGateErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/gate',
     ...options,
     headers: {
@@ -138,7 +138,7 @@ export const systemAnswerGate = <ThrowOnError extends boolean = false>(options?:
  * the hardware restored to the profile, which stays as it is.
  */
 export const systemApply = <ThrowOnError extends boolean = false>(options?: Options<SystemApplyData, ThrowOnError>): RequestResult<SystemApplyResponses, SystemApplyErrors, ThrowOnError> => (options?.client ?? client).post<SystemApplyResponses, SystemApplyErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/apply',
     ...options,
     headers: {
@@ -156,7 +156,7 @@ export const systemApply = <ThrowOnError extends boolean = false>(options?: Opti
  * a healthy system by accident. The daemon is already root.
  */
 export const systemRepair = <ThrowOnError extends boolean = false>(options?: Options<SystemRepairData, ThrowOnError>): RequestResult<SystemRepairResponses, SystemRepairErrors, ThrowOnError> => (options?.client ?? client).post<SystemRepairResponses, SystemRepairErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/repair',
     ...options
 });
@@ -175,7 +175,7 @@ export const eventsStream = <ThrowOnError extends boolean = false>(options?: Opt
  * Stream
  */
 export const logstreamStream = <ThrowOnError extends boolean = false>(options?: Options<LogstreamStreamData, ThrowOnError, LogstreamStreamResponse>): Promise<ServerSentEventsResult<LogstreamStreamResponses>> => (options?.client ?? client).sse.get<LogstreamStreamResponses, LogstreamStreamErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/logs/stream',
     ...options
 });
@@ -192,7 +192,7 @@ export const performancePresets = <ThrowOnError extends boolean = false>(options
  * guarded GET (server.guard): that's what a program run as root printed.
  */
 export const performanceToolRuns = <ThrowOnError extends boolean = false>(options?: Options<PerformanceToolRunsData, ThrowOnError>): RequestResult<PerformanceToolRunsResponses, PerformanceToolRunsErrors, ThrowOnError> => (options?.client ?? client).get<PerformanceToolRunsResponses, PerformanceToolRunsErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/tools/runs',
     ...options
 });
@@ -204,7 +204,7 @@ export const performanceToolRuns = <ThrowOnError extends boolean = false>(option
  * something else puts one in force.
  */
 export const performanceApplyPreset = <ThrowOnError extends boolean = false>(options: Options<PerformanceApplyPresetData, ThrowOnError>): RequestResult<PerformanceApplyPresetResponses, PerformanceApplyPresetErrors, ThrowOnError> => (options.client ?? client).post<PerformanceApplyPresetResponses, PerformanceApplyPresetErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/preset',
     ...options,
     headers: {
@@ -217,7 +217,7 @@ export const performanceApplyPreset = <ThrowOnError extends boolean = false>(opt
  * Save Preset
  */
 export const performanceSavePreset = <ThrowOnError extends boolean = false>(options: Options<PerformanceSavePresetData, ThrowOnError>): RequestResult<PerformanceSavePresetResponses, PerformanceSavePresetErrors, ThrowOnError> => (options.client ?? client).post<PerformanceSavePresetResponses, PerformanceSavePresetErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/presets/save',
     ...options,
     headers: {
@@ -230,7 +230,7 @@ export const performanceSavePreset = <ThrowOnError extends boolean = false>(opti
  * Rename Preset
  */
 export const performanceRenamePreset = <ThrowOnError extends boolean = false>(options: Options<PerformanceRenamePresetData, ThrowOnError>): RequestResult<PerformanceRenamePresetResponses, PerformanceRenamePresetErrors, ThrowOnError> => (options.client ?? client).post<PerformanceRenamePresetResponses, PerformanceRenamePresetErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/presets/rename',
     ...options,
     headers: {
@@ -243,7 +243,7 @@ export const performanceRenamePreset = <ThrowOnError extends boolean = false>(op
  * Delete Preset
  */
 export const performanceDeletePreset = <ThrowOnError extends boolean = false>(options: Options<PerformanceDeletePresetData, ThrowOnError>): RequestResult<PerformanceDeletePresetResponses, PerformanceDeletePresetErrors, ThrowOnError> => (options.client ?? client).post<PerformanceDeletePresetResponses, PerformanceDeletePresetErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/presets/delete',
     ...options,
     headers: {
@@ -258,7 +258,7 @@ export const performanceDeletePreset = <ThrowOnError extends boolean = false>(op
  * Make a preset its mode's active one, without putting it in force.
  */
 export const performanceActivatePreset = <ThrowOnError extends boolean = false>(options: Options<PerformanceActivatePresetData, ThrowOnError>): RequestResult<PerformanceActivatePresetResponses, PerformanceActivatePresetErrors, ThrowOnError> => (options.client ?? client).post<PerformanceActivatePresetResponses, PerformanceActivatePresetErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/presets/activate',
     ...options,
     headers: {
@@ -273,7 +273,7 @@ export const performanceActivatePreset = <ThrowOnError extends boolean = false>(
  * The preset a change to a power source puts in force.
  */
 export const performanceSetPresetOnPower = <ThrowOnError extends boolean = false>(options: Options<PerformanceSetPresetOnPowerData, ThrowOnError>): RequestResult<PerformanceSetPresetOnPowerResponses, PerformanceSetPresetOnPowerErrors, ThrowOnError> => (options.client ?? client).post<PerformanceSetPresetOnPowerResponses, PerformanceSetPresetOnPowerErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/presets/on-power',
     ...options,
     headers: {
@@ -288,7 +288,7 @@ export const performanceSetPresetOnPower = <ThrowOnError extends boolean = false
  * Hand the machine to the EC in one of its own modes.
  */
 export const performanceApplyNative = <ThrowOnError extends boolean = false>(options: Options<PerformanceApplyNativeData, ThrowOnError>): RequestResult<PerformanceApplyNativeResponses, PerformanceApplyNativeErrors, ThrowOnError> => (options.client ?? client).post<PerformanceApplyNativeResponses, PerformanceApplyNativeErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/native',
     ...options,
     headers: {
@@ -318,7 +318,7 @@ export const performanceGpuMode = <ThrowOnError extends boolean = false>(options
  * reach it.
  */
 export const performanceSetGpuMode = <ThrowOnError extends boolean = false>(options: Options<PerformanceSetGpuModeData, ThrowOnError>): RequestResult<PerformanceSetGpuModeResponses, PerformanceSetGpuModeErrors, ThrowOnError> => (options.client ?? client).post<PerformanceSetGpuModeResponses, PerformanceSetGpuModeErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/gpu/set',
     ...options,
     headers: {
@@ -339,7 +339,7 @@ export const fansFans = <ThrowOnError extends boolean = false>(options?: Options
  * Save Profile
  */
 export const fansSaveProfile = <ThrowOnError extends boolean = false>(options: Options<FansSaveProfileData, ThrowOnError>): RequestResult<FansSaveProfileResponses, FansSaveProfileErrors, ThrowOnError> => (options.client ?? client).post<FansSaveProfileResponses, FansSaveProfileErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/fan/profiles/save',
     ...options,
     headers: {
@@ -352,7 +352,7 @@ export const fansSaveProfile = <ThrowOnError extends boolean = false>(options: O
  * Rename Profile
  */
 export const fansRenameProfile = <ThrowOnError extends boolean = false>(options: Options<FansRenameProfileData, ThrowOnError>): RequestResult<FansRenameProfileResponses, FansRenameProfileErrors, ThrowOnError> => (options.client ?? client).post<FansRenameProfileResponses, FansRenameProfileErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/fan/profiles/rename',
     ...options,
     headers: {
@@ -365,7 +365,7 @@ export const fansRenameProfile = <ThrowOnError extends boolean = false>(options:
  * Delete Profile
  */
 export const fansDeleteProfile = <ThrowOnError extends boolean = false>(options: Options<FansDeleteProfileData, ThrowOnError>): RequestResult<FansDeleteProfileResponses, FansDeleteProfileErrors, ThrowOnError> => (options.client ?? client).post<FansDeleteProfileResponses, FansDeleteProfileErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/fan/profiles/delete',
     ...options,
     headers: {
@@ -390,7 +390,7 @@ export const lightingEffects = <ThrowOnError extends boolean = false>(options?: 
  * Per Key
  */
 export const lightingPerKey = <ThrowOnError extends boolean = false>(options: Options<LightingPerKeyData, ThrowOnError>): RequestResult<LightingPerKeyResponses, LightingPerKeyErrors, ThrowOnError> => (options.client ?? client).post<LightingPerKeyResponses, LightingPerKeyErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/rgb/perkey',
     ...options,
     headers: {
@@ -403,7 +403,7 @@ export const lightingPerKey = <ThrowOnError extends boolean = false>(options: Op
  * Effect
  */
 export const lightingEffect = <ThrowOnError extends boolean = false>(options: Options<LightingEffectData, ThrowOnError>): RequestResult<LightingEffectResponses, LightingEffectErrors, ThrowOnError> => (options.client ?? client).post<LightingEffectResponses, LightingEffectErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/rgb/effect',
     ...options,
     headers: {
@@ -418,7 +418,7 @@ export const lightingEffect = <ThrowOnError extends boolean = false>(options: Op
  * Off, recorded as level 0, so battery lighting and waking leave it dark.
  */
 export const lightingOff = <ThrowOnError extends boolean = false>(options?: Options<LightingOffData, ThrowOnError>): RequestResult<LightingOffResponses, LightingOffErrors, ThrowOnError> => (options?.client ?? client).post<LightingOffResponses, LightingOffErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/rgb/off',
     ...options
 });
@@ -431,7 +431,7 @@ export const lightingOff = <ThrowOnError extends boolean = false>(options?: Opti
  * setting survives a power cycle.
  */
 export const lightingChinBar = <ThrowOnError extends boolean = false>(options: Options<LightingChinBarData, ThrowOnError>): RequestResult<LightingChinBarResponses, LightingChinBarErrors, ThrowOnError> => (options.client ?? client).post<LightingChinBarResponses, LightingChinBarErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/rgb/chinbar',
     ...options,
     headers: {
@@ -449,7 +449,7 @@ export const batteryLighting = <ThrowOnError extends boolean = false>(options?: 
  * Set Lighting
  */
 export const batterySetLighting = <ThrowOnError extends boolean = false>(options: Options<BatterySetLightingData, ThrowOnError>): RequestResult<BatterySetLightingResponses, BatterySetLightingErrors, ThrowOnError> => (options.client ?? client).post<BatterySetLightingResponses, BatterySetLightingErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/battery-lighting',
     ...options,
     headers: {
@@ -467,7 +467,7 @@ export const batterySaver = <ThrowOnError extends boolean = false>(options?: Opt
  * Set Saver
  */
 export const batterySetSaver = <ThrowOnError extends boolean = false>(options: Options<BatterySetSaverData, ThrowOnError>): RequestResult<BatterySetSaverResponses, BatterySetSaverErrors, ThrowOnError> => (options.client ?? client).post<BatterySetSaverResponses, BatterySetSaverErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/power-saver',
     ...options,
     headers: {
@@ -492,7 +492,7 @@ export const dockProfiles = <ThrowOnError extends boolean = false>(options?: Opt
  * Save Profile
  */
 export const dockSaveProfile = <ThrowOnError extends boolean = false>(options: Options<DockSaveProfileData, ThrowOnError>): RequestResult<DockSaveProfileResponses, DockSaveProfileErrors, ThrowOnError> => (options.client ?? client).post<DockSaveProfileResponses, DockSaveProfileErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/profiles/save',
     ...options,
     headers: {
@@ -505,7 +505,7 @@ export const dockSaveProfile = <ThrowOnError extends boolean = false>(options: O
  * Rename Profile
  */
 export const dockRenameProfile = <ThrowOnError extends boolean = false>(options: Options<DockRenameProfileData, ThrowOnError>): RequestResult<DockRenameProfileResponses, DockRenameProfileErrors, ThrowOnError> => (options.client ?? client).post<DockRenameProfileResponses, DockRenameProfileErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/profiles/rename',
     ...options,
     headers: {
@@ -518,7 +518,7 @@ export const dockRenameProfile = <ThrowOnError extends boolean = false>(options:
  * Delete Profile
  */
 export const dockDeleteProfile = <ThrowOnError extends boolean = false>(options: Options<DockDeleteProfileData, ThrowOnError>): RequestResult<DockDeleteProfileResponses, DockDeleteProfileErrors, ThrowOnError> => (options.client ?? client).post<DockDeleteProfileResponses, DockDeleteProfileErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/profiles/delete',
     ...options,
     headers: {
@@ -534,7 +534,7 @@ export const dockDeleteProfile = <ThrowOnError extends boolean = false>(options:
  * Kept whether the dock is connected or not.
  */
 export const dockLight = <ThrowOnError extends boolean = false>(options: Options<DockLightData, ThrowOnError>): RequestResult<DockLightResponses, DockLightErrors, ThrowOnError> => (options.client ?? client).post<DockLightResponses, DockLightErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/light',
     ...options,
     headers: {
@@ -550,7 +550,7 @@ export const dockLight = <ThrowOnError extends boolean = false>(options: Options
  * It runs on the link's loop; this returns at once.
  */
 export const dockPrime = <ThrowOnError extends boolean = false>(options?: Options<DockPrimeData, ThrowOnError>): RequestResult<DockPrimeResponses, DockPrimeErrors, ThrowOnError> => (options?.client ?? client).post<DockPrimeResponses, DockPrimeErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/prime',
     ...options,
     headers: {
@@ -565,7 +565,7 @@ export const dockPrime = <ThrowOnError extends boolean = false>(options?: Option
  * The link dropped, so the cooling turns to air on its own.
  */
 export const dockDisconnect = <ThrowOnError extends boolean = false>(options?: Options<DockDisconnectData, ThrowOnError>): RequestResult<DockDisconnectResponses, DockDisconnectErrors, ThrowOnError> => (options?.client ?? client).post<DockDisconnectResponses, DockDisconnectErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/disconnect',
     ...options
 });
@@ -576,7 +576,7 @@ export const dockDisconnect = <ThrowOnError extends boolean = false>(options?: O
  * A rescan, then connect: it can take the scan's timeout twice over.
  */
 export const dockReconnect = <ThrowOnError extends boolean = false>(options?: Options<DockReconnectData, ThrowOnError>): RequestResult<DockReconnectResponses, DockReconnectErrors, ThrowOnError> => (options?.client ?? client).post<DockReconnectResponses, DockReconnectErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/lpp/reconnect',
     ...options
 });
@@ -594,7 +594,7 @@ export const deskLocks = <ThrowOnError extends boolean = false>(options?: Option
  * saved: a default the keyboard won't hold would fail every session.
  */
 export const deskSetLock = <ThrowOnError extends boolean = false>(options: Options<DeskSetLockData, ThrowOnError>): RequestResult<DeskSetLockResponses, DeskSetLockErrors, ThrowOnError> => (options.client ?? client).post<DeskSetLockResponses, DeskSetLockErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/locks',
     ...options,
     headers: {
@@ -615,7 +615,7 @@ export const deskIcc = <ThrowOnError extends boolean = false>(options?: Options<
  * app's "Restore", done here because only root can read the serial.
  */
 export const deskFetchIcc = <ThrowOnError extends boolean = false>(options?: Options<DeskFetchIccData, ThrowOnError>): RequestResult<DeskFetchIccResponses, DeskFetchIccErrors, ThrowOnError> => (options?.client ?? client).post<DeskFetchIccResponses, DeskFetchIccErrors, ThrowOnError>({
-    security: [{ name: 'X-HydroControl-Token', type: 'apiKey' }],
+    security: [{ name: 'X-OpenChassis-Token', type: 'apiKey' }],
     url: '/api/icc/fetch',
     ...options
 });

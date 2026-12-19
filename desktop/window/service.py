@@ -14,7 +14,7 @@ from gi.repository import Gio, GLib
 
 from desktop.window.models import UnitState
 
-SERVICE = "hydroc-server.service"
+SERVICE = "openchassis-server.service"
 SYSTEMD = "org.freedesktop.systemd1"
 MANAGER_PATH = "/org/freedesktop/systemd1"
 RUNNING = frozenset({"active", "activating", "reloading"})

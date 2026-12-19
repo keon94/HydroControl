@@ -16,7 +16,7 @@ next mode, writes it, and sets the LED. With no service listening, nothing
 happens. That is why the fan-profile position works unattended and this one
 does not: there the EC acts on its own, here it only announces.
 
-So HydroControl does not need to find a mode register. It needs to be the
+So OpenChassis does not need to find a mode register. It needs to be the
 service.
 
 This listens on the input device (resolved by NAME -- event numbers move

@@ -2,10 +2,8 @@
 """The real files in config/: they load, the schemas document themselves,
 and the data says what today's code says.
 
-G1Agrees compares the G1's YAML with the Python it replaces, so moving a
-number from code to data couldn't change it; it goes with that code in
-migration step 5. The G2's code reads config/ itself since step 4, so there
-is nothing left to compare it with.
+Both variants' classes read config/ themselves, so there is no Python
+copy of their numbers left to compare the YAML with.
 """
 
 import os

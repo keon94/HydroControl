@@ -32,10 +32,10 @@ from desktop.tray.dbusmenu import DBusMenu  # noqa: E402
 from desktop.tray.sni import MENU_PATH, StatusNotifierItem  # noqa: E402
 from desktop.stream.feed import EventFeed  # noqa: E402
 
-log = logging.getLogger("hydroc.tray")
+log = logging.getLogger("openchassis.tray")
 
 BUS_NAME = APP_ID + ".Tray"                 # one tray per session
-ICON, ICON_DIR = "hydrocontrol", str(Path(__file__).resolve().parent.parent / "icons")
+ICON, ICON_DIR = "openchassis", str(Path(__file__).resolve().parent.parent / "icons")
 EVENTS = URL + "api/events"
 LISTING_TOPICS = {"performance"}            # what moves the presets, the cooling, the power
 DBUS_NAME_EXISTS = 3                        # RequestName: another holds it

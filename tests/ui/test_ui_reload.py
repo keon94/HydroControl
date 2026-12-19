@@ -11,7 +11,7 @@ import os
 import tempfile
 import unittest
 
-from hydroc.server.daemon import UiBuild
+from engine.server.daemon import UiBuild
 
 
 class UiBuildTest(unittest.TestCase):

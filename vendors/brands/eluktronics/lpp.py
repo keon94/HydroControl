@@ -40,7 +40,7 @@ their code. LibreLPP's keepalive was FE 33 00 ...: on this dock that turns the
 second layer off, so the keepalive asks the flow meter instead.
 
 Pure: it builds frames and touches no transport. The BLE link is the
-engine's (hydroc.lpp.service).
+engine's (engine.lpp.service).
 """
 
 from __future__ import annotations

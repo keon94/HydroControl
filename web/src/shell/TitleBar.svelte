@@ -19,7 +19,7 @@
 </script>
 
 <svelte:head>
-  <title>{running ? `HydroControl (${running} running)` : "HydroControl"}</title>
+  <title>{running ? `OpenChassis (${running} running)` : "OpenChassis"}</title>
 </svelte:head>
 
 <header class="titlebar">
@@ -27,7 +27,7 @@
     <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
       <path fill="currentColor" d="M12 2c3.8 4.6 7.5 8.3 7.5 12.5a7.5 7.5 0 0 1-15 0C4.5 10.3 8.2 6.6 12 2z" />
     </svg>
-    <span class="name">HydroControl</span>
+    <span class="name">OpenChassis</span>
     {#if running}<span class="running">({running} running)</span>{/if}
     <span class="device">{device}</span>
   </div>

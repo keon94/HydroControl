@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MIT
 #
 # The app's own settings (config/app.yaml), checked by
-# hydroc/performance/tools.py when the service starts.
+# engine/performance/tools.py when the service starts.
 
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: urn:hydrocontrol:schema:app
+$id: urn:openchassis:schema:app
 title: The app's settings
 description: >
   What the app allows on any machine: the tools a preset may run for the

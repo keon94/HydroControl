@@ -52,7 +52,7 @@ export function hashSources(root: string): string {
 /** The plugin: writes dist/source.json beside the build. */
 export function sourceStamp(): Plugin {
   return {
-    name: "hydroc-source-stamp",
+    name: "openchassis-source-stamp",
     apply: "build",
     generateBundle(): void {
       const root = dirname(import.meta.dirname);

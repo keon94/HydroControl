@@ -38,11 +38,19 @@ Measured on the machine:
   back selects the mode again, through the next one, as the button would.
 - **Read-only.** Temperatures, fans, battery health and every other EC value.
 - **Through the kernel driver.** Fn lock, Super key, AC auto-boot and the
-  charging mode. What each charging mode does on the G2 has not been measured.
+  charging mode. The charging modes are withheld: every one charges to full
+  on the G2 (measured 2026-12-17); its firmware keeps the setting but
+  doesn't act on it.
+- **Fan curves.** The EC's split CPU and GPU tables
+  (`vendors/chassis/uniwill/fantables.py`, from the variant's `fan_curve:`).
+  They are followed only with the latch (`0x0727` bit 6) set; without it the
+  GPU fan stopped. The latch is shared with GPU power, and neither releases
+  it while the other holds it. Every mode keeps the tables in force
+  (measured 2026-12-17).
 
-Not yet on the G2: fan curves. In the write test the CPU fan followed its
-table, but the GPU fan stopped, so they stay off until that's understood.
-HydroControl refuses every EC write it hasn't measured. The keyboard and chin bar
+The stock `uniwill-laptop` driver has no HYDROC-16 entry yet: both variants
+rely on their files in `patches/brands/eluktronics/`.
+OpenChassis refuses every EC write it hasn't measured. The keyboard and chin bar
 use the same controllers as on the G1 (`048d:600b`, `048d:7001`).
 
 ### On the HYDROC-16 G1 (untested)
@@ -96,6 +104,13 @@ works by listening for the key event the firmware emits. The G1's EC has no
 performance modes of its own, so the presets are power-limit bundles and the
 profile LED stays white throughout. See
 [FINDINGS.md](../../../tools/diagnostics/hydroc16_g1/FINDINGS.md) §3.7.
+
+## The LPP cooling dock
+
+The Liquid Propulsion Package, the family's Bluetooth LE liquid cooler: its
+frames, pump codes, fill routine, light and what was learned connecting to it
+are in [`lpp.md`](lpp.md), beside its adapter (`lpp.py`). The chin bar is an
+ITE 8233: [`vendors/components/ite8233.md`](../../components/ite8233.md).
 
 ## GPU mode
 
@@ -225,7 +240,7 @@ selection is `m_ITE_KB_Type` alone, and of the four bytes we dumped only
 ## Traps
 
 **G1: iGPU-only can leave a machine with no desktop, recoverable only from the
-BIOS -- `hydroc/gpu/mode.py`, `preflight()`.** Reported 2026-09-10 on a
+BIOS -- `engine/gpu/mode.py`, `preflight()`.** Reported 2026-09-10 on a
 LUKS-encrypted root: decryption succeeded, then no session started; switching to
 dGPU in the BIOS fixed it. This is the worst failure the project can produce,
 because we write the setting and the consequence lands one reboot later on a

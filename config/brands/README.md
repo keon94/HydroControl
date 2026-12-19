@@ -1,6 +1,6 @@
 # Machine data
 
-These files tell HydroControl what each machine is and what it may write to
+These files tell OpenChassis what each machine is and what it may write to
 it: register addresses, which of them are writable, the values that select
 each mode, and the firmware that was measured. The daemon runs as root, and
 acts on what is here.
@@ -9,8 +9,8 @@ acts on what is here.
 Before changing anything:
 
 - Write nothing you haven't measured on that exact model and firmware. Two
-  models with the same chassis put different things at the same address:
-  `0x0786` is the G1's CPU temperature limit and a fan default on the G2.
+  models with the same chassis can put different things at the same
+  address.
 - Keep `access: ro` on everything you haven't measured writing. Only `rw`
   registers can be written, and nothing else stops a bad write.
 - `variants:` is a list, one entry per build: its model, the makers of
@@ -20,8 +20,10 @@ Before changing anything:
   gets the entry's data written to it, so add one to a list only once
   you've measured it's the same; if anything differs, give it an entry
   of its own.
-- Mark a variant `refused: <why>` when its data can't be checked on the
-  machine. It's recognised but never written to, which is the G1.
+- Mark a variant `refused: <why>` when its data can't be trusted to write.
+  It's recognised but never written to. A variant whose data was measured
+  but whose class hasn't been run on one is `untested: <why>` instead: it
+  is written to, and the app warns.
 - A variant's data is in two sections, `ec` and `bios`, by the firmware
   that owns it, each with the `versions: [min, max]` it was measured on
   (one item is min = max; -1 is no limit). Versions compare as versions:

@@ -7,9 +7,9 @@ the switch back, and carried by a preset per cooling."""
 import tempfile
 from dataclasses import replace
 
-from hydroc.core import machine
-from hydroc.core.hardware import Hardware
-from hydroc.performance import power, presets
+from engine.core import machine
+from engine.core.hardware import Hardware
+from engine.performance import power, presets
 from tests.engine.stub_machine import StubPower, detected
 from tests.engine.test_presets import ServerStub, mine
 from tests.machines.fake_cpufreq import make_policies, read_policy

@@ -52,13 +52,13 @@ set   bit 4  -> Middle (Balanced)            0x10
 write 0x07A6
 ```
 
-| UI | `HealthProtectionStatus` | `0x07A6` bits 5:4 | HydroControl key |
+| UI | `HealthProtectionStatus` | `0x07A6` bits 5:4 | OpenChassis key |
 |---|---|---|---|
 | full / high capacity | 0 | `00` | `long_haul` |
 | Balanced Mode | 1 (constructor default) | `01` | `balanced` |
 | Stationary Mode | 2 | `10` | `stationary` |
 
-HydroControl's `CHARGE_PROFILES` mapping (`hydroc/core/hardware.py`) matches.
+OpenChassis's `CHARGE_PROFILES` mapping (`engine/core/hardware.py`) matches.
 
 **When it writes:**
 - service start (`Init()` reads `HKLM\SOFTWARE\OEM\GamingCenter2\BatteryProtection2\HealthProtectionStatus`, then applies it)
@@ -75,7 +75,7 @@ HydroControl's `CHARGE_PROFILES` mapping (`hydroc/core/hardware.py`) matches.
 - **No write to `0x07D0`** (see below).
 - **No write to the NVRAM charge fields** (see below).
 
-This is byte-for-byte what `tools/diagnostics/hydroc16_g1/charge_profile_probe.py` and `hydroc` already do.
+This is byte-for-byte what `tools/diagnostics/hydroc16_g1/charge_profile_probe.py` and `openchassis` already do.
 "Windows drives it differently" is closed at the code level. What is left is
 behaviour: the same write, observed on the same firmware.
 
@@ -357,7 +357,7 @@ If ((CGLM <= 0x63) && (CGLM >= One))   // threshold 1..99
 
 The firmware tells the OS the battery is being held back whenever `0x07B9`
 holds 1-99. It never checks whether the EC enforces it, and HANDOFF.md
-measured that it does not. On Linux, `hydroc` wrote 80 there, so throughout
+measured that it does not. On Linux, `openchassis` wrote 80 there, so throughout
 those runs the firmware reported "charge limiting" while the pack charged to
 100%. (Whether the Linux ACPI battery driver surfaced the bit depends on the
 kernel version; the runs' `status` column still read `Charging`.) Under
@@ -365,7 +365,7 @@ Windows, `0x07B9` was 0 and the flag was never set.
 
 This is the reporting layer claiming a limit that the control layer does not
 apply. It is worth knowing before trusting any OS-level "limited" indication
-on this platform, and it is a reason for HydroControl not to write `0x07B9`
+on this platform, and it is a reason for OpenChassis not to write `0x07B9`
 at all.
 
 **2. For the first 50 cycles, reported capacity is rescaled.** In `_BIF` and
@@ -506,7 +506,7 @@ the same firmware on a different pack.
 - **A deep-discharge cycle.** The participant's condition, and the trigger
   for gauge recalibration. See [Next: the deep-discharge test](#next-the-deep-discharge-test).
 
-**For HydroControl.** Show the real protection rather than implying one:
+**For OpenChassis.** Show the real protection rather than implying one:
 "charge target 4.20 V/cell, 250 mV below the pack's rating" is true, readable
 from Linux today (`0x0522`, `0x030E` big-endian), and more informative than a
 profile name. Keep the profile selector, described as a secondary setting that
@@ -527,7 +527,7 @@ rather than the profile acting. The run is designed to tell the two apart.
 1. Start the logger **before** discharging, so the discharge is recorded too.
    On Windows (admin shell):
    ```
-   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\JunkOS\Documents\HydroControl-main\tools/diagnostics/hydroc16_g1/win_battery_log.ps1" -Interval 5 -Out "C:\Users\JunkOS\Documents\HydroControl-main\win-test2-deep.csv"
+   powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\JunkOS\Documents\OpenChassis-main\tools/diagnostics/hydroc16_g1/win_battery_log.ps1" -Interval 5 -Out "C:\Users\JunkOS\Documents\OpenChassis-main\win-test2-deep.csv"
    ```
 2. Leave Stationary set. Discharge unplugged (about 1.5 h from full at ~50 W idle).
 3. **Plug in at ~6%.** On this Windows install the critical level is 5% with
@@ -553,7 +553,7 @@ touch the battery, so the 78-89% stutter can be compared too.
 
 Nothing in the charge path is Windows-specific:
 - The service's only battery write is the `0x07A6` profile bits, which
-  `hydroc` already makes byte for byte.
+  `openchassis` already makes byte for byte.
 - The driver is a passive bridge.
 - `_OSI` resolves the same under both OSes.
 
@@ -566,7 +566,7 @@ Linux also reads everything the Windows logger reads, and more:
 | low EC RAM | `ec_sys` -- the same data as `0x04xx` (see above), a second read path |
 | sysfs `power_supply` | derived from `_BST`/`_BIF`, so the same numbers Windows gets |
 
-**One Linux-specific precaution:** do not let `hydroc` write `0x07B9`. It is
+**One Linux-specific precaution:** do not let `openchassis` write `0x07B9`. It is
 the `CGLM` field, and any value 1-99 makes the firmware report "charge
 limiting" (above), which would contaminate the reporting that this test is
 trying to read. Set it to 0 or leave it untouched.
@@ -686,7 +686,7 @@ white, as DESIGN.md already found. **The EC derives the LED colour from
 
 - There is no EC-side trigger to find. The EC only raises `0xB0`. With no
   listener nothing changes, exactly as DESIGN.md recorded.
-- HydroControl's presets arm the custom latch and write explicit PLs. From the
+- OpenChassis's presets arm the custom latch and write explicit PLs. From the
   EC's view that is always Custom, so it always shows white and never uses its
   per-mode defaults.
 - `0x0751` bit 7 was treated as `FAN_MODE_USER`, the "one-way door". That bit
@@ -702,7 +702,7 @@ white, as DESIGN.md already found. **The EC derives the LED colour from
 A native-mode implementation for the profile button (`KEY_F14`) would be,
 per mode:
 
-1. load that mode's fan table into `0x0F00-0x0F5F` (HydroControl already does
+1. load that mode's fan table into `0x0F00-0x0F5F` (OpenChassis already does
    populate-then-enable)
 2. clear the custom latch (`0x0727` bit 6)
 3. write `0x0751` = `0xA0` / `0x00` / `0x10` (+`0x40` for boost)
@@ -770,18 +770,18 @@ reading any Linux power-limit test taken unplugged.
 | Balanced / Custom | **0%** | 9 | 81 C | 80% |
 | Beast | **0%** | 10 | 84 C | 90% |
 
-Two consequences for HydroControl:
+Two consequences for OpenChassis:
 - **Every vendor curve stops the fans below 55 C.** That is the silent band
-  HANDOFF.md says HydroControl gives up on purpose (`MIN_DUTY` 25%), pending
+  HANDOFF.md says OpenChassis gives up on purpose (`MIN_DUTY` 25%), pending
   whether the EC's emergency ramp survives a custom curve (Next #2).
 - **Office holds the fans at 55% however hot it gets.** Shipping that implies
   the vendor relies on an EC thermal override above the table. That makes
   Next #2 more likely to come out "yes" -- but it is still inference, and
-  still needs testing before HydroControl drops its floor.
+  still needs testing before OpenChassis drops its floor.
 
 `0x07C6` read `0x04` (universal fan control on) and `0x07C5` read `0x00` (no
 split tables) in every mode. Control Center runs its curves through the same
-universal-fan path HydroControl uses.
+universal-fan path OpenChassis uses.
 
 **Also moved between modes, not yet identified:**
 
@@ -825,9 +825,9 @@ the packets below.
 | `80h` | read firmware version (`Ver_High`, `Ver_Low`, `Ver_Test`, `Ver_Customer`) | the service picks the device type from this |
 | `88h` | read the current effect (control, effect, speed, light, colour, direction) | lets software read back what the device is running |
 
-**HydroControl's light-bar packet uses the same layout.** Its "variant" byte
+**OpenChassis's light-bar packet uses the same layout.** Its "variant" byte
 (`0x22` for `0x7001`, taken from tuxedo-drivers) sits in Control Center's
-`control` position, and the byte HydroControl leaves at 0 is `save`. Control
+`control` position, and the byte OpenChassis leaves at 0 is `save`. Control
 Center's default control value is 2. `0x22` works on this bar, as measured,
 so the high nibble is presumably a device selector. Unconfirmed.
 
@@ -841,7 +841,7 @@ routes each one:
 - **everything else: firmware** (one `08h` packet; the keyboard animates by
   itself)
 
-| code | Control Center name | driven by | HydroControl (`ite8291r3-ctl`) |
+| code | Control Center name | driven by | OpenChassis (`ite8291r3-ctl`) |
 |---|---|---|---|
 | `0x01` | Single / static | firmware | per-key static instead |
 | `0x02` | Breathing | firmware | breathing |
@@ -871,7 +871,7 @@ the classic set: 1-6, 9, 10, 14, 17. The newer firmware codes (`0x12`, `0x13`,
 version. They are worth a probe: each is a single volatile `08h` packet with
 `save = 0`.
 
-### Reactive effects need an EC bit that HydroControl never sets
+### Reactive effects need an EC bit that OpenChassis never sets
 
 `Enable_EC_OnkeyPressed(effect, direction)`: for effects `0x04`, `0x06`,
 `0x0E` and `0x11` with direction = "on key press", Control Center sets **EC
@@ -879,9 +879,9 @@ version. They are worth a probe: each is a single volatile `08h` packet with
 evidently has the EC forward key presses to the keyboard controller. It is
 cleared again (`Disable_EC_OnkeyPressed`) for other effects.
 
-HydroControl offers a `reactive` parameter on exactly those four effects
+OpenChassis offers a `reactive` parameter on exactly those four effects
 (`kbctrl/kbctrl/hardware.py` `EFFECT_PARAMS`) and passes it in the keyboard
-packet, **but nothing in `hydroc/` or `kbctrl/` writes `0x0741` bit 3.** So
+packet, **but nothing in `engine/` or `kbctrl/` writes `0x0741` bit 3.** So
 reactive mode on Linux most likely does nothing. Test it, then set the bit
 when a reactive effect is applied and clear it otherwise. Use a
 read-modify-write: bit 0 of the same register is `ENABLE_MANUAL_CTRL`, the
@@ -913,7 +913,7 @@ those types fall through the switch to the default and are sent raw.
 
 **This keyboard is type 7** — firmware 34.3.0.0, `Ver_High` `0x22`, KBID at EC
 `0x073C` = `0x18`. So Control Center applies **no** correction to it, and
-HydroControl's raw `FF FF FF` is not a shortfall against Windows, it is the
+OpenChassis's raw `FF FF FF` is not a shortfall against Windows, it is the
 same thing Windows sends.
 
 The `HIDKeyboard3` table, for reference, since we recovered it:
@@ -925,7 +925,7 @@ The `HIDKeyboard3` table, for reference, since we recovered it:
 | orange `FF A5 00` | `FF 7D 00` |
 | yellow `FF FF 00` | `D2 FF ..` |
 
-It lives in `hydroc.lighting.rgb.CHEAT_RGB` behind `correct=False`, which is where it
+It lives in `engine.lighting.rgb.CHEAT_RGB` behind `correct=False`, which is where it
 stays. Applying it here is what made white read purplish.
 
 **Correction to an earlier reading.** This section used to say the LED vendor
@@ -950,7 +950,7 @@ For type 25:
 - Effects use the keyboard's code table. That explains the probe results
   recorded in `hardware.py`:
 
-| code | HydroControl name | Control Center name | observed on the bar |
+| code | OpenChassis name | Control Center name | observed on the bar |
 |---|---|---|---|
 | `0x01` | static | Single | colour follows |
 | `0x02` | breathing | Breathing | colour follows (from the list) |
@@ -966,7 +966,7 @@ Raindrop, `0x0E` Aurora, **`0x12` Flash** (the real flash), `0x13` Mix, `0x16`,
 `0x18`, `0x19`, `0x21`, `0x34`. `lb_mode_probe.py` can walk them. They are
 volatile, and a power cycle clears the bar.
 
-### Flash writes that HydroControl makes, contrary to HANDOFF.md
+### Flash writes that OpenChassis makes, contrary to HANDOFF.md
 
 By Control Center's layout, byte 7 of `08h`, `14h` and `1Ah` is **`save`**,
 and `save = 1` writes the device's flash:
@@ -987,7 +987,7 @@ or drop the `1Ah` packet if the other three packets already turn the bar
 off.** If a keyboard or bar ever seems to go dark by itself after idle, the
 probe scripts' saved 4-unit timeout is the first suspect.
 
-### Windows features HydroControl does not have
+### Windows features OpenChassis does not have
 
 | feature | how Control Center does it | Linux route |
 |---|---|---|

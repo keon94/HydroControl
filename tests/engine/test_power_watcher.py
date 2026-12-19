@@ -5,10 +5,10 @@ while engaged; and battery lighting sees Power Saver's effect."""
 import unittest
 from unittest import mock
 
-from hydroc.battery import supplies
-from hydroc.battery import events as battery_events
-from hydroc.battery.watcher import PowerWatcher
-from hydroc.core import events
+from engine.battery import supplies
+from engine.battery import events as battery_events
+from engine.battery.watcher import PowerWatcher
+from engine.core import events
 
 
 class FakeSaver:

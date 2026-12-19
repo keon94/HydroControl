@@ -30,7 +30,7 @@ export interface ChinMode extends Choice {
   readonly ownColors?: boolean;
 }
 
-/** The chin bar's modes (hydroc/lighting/rgb.py's chinbar refuses any other). */
+/** The chin bar's modes (engine/lighting/rgb.py's chinbar refuses any other). */
 export const CHIN_MODES: readonly ChinMode[] = [
   { id: "static", name: "Static" },
   { id: "breathing", name: "Breathing" },

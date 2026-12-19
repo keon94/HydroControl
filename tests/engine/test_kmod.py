@@ -15,7 +15,7 @@ an inconvenience, permitting an unsafe one strands the machine.
 import unittest
 from unittest import mock
 
-from hydroc.support import kmod
+from engine.support import kmod
 
 
 class SafeToReloadTest(unittest.TestCase):
@@ -88,7 +88,7 @@ class InTreeTest(unittest.TestCase):
 
 
 class CliExitCodeTest(unittest.TestCase):
-    """For shell callers of `-m hydroc.support.kmod`: 0 safe, non-zero refuse."""
+    """For shell callers of `-m engine.support.kmod`: 0 safe, non-zero refuse."""
 
     def test_unsafe_exits_nonzero(self):
         import contextlib, io

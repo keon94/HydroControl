@@ -1,13 +1,13 @@
-# HydroControl units
+# OpenChassis units
 
 The EC forgets the charging profile, the custom-profile latch and the CPU power
-limits on every power cycle. `hydroc-server` puts them back.
+limits on every power cycle. `openchassis-server` puts them back.
 
 ## One service
 
-`hydroc-server` is the one system unit. It is enabled at boot, runs as root,
+`openchassis-server` is the one system unit. It is enabled at boot, runs as root,
 and does each of its jobs as a service inside the one process
-(`hydroc/core/services.py`):
+(`engine/core/services.py`):
 
 | service          | what it does                                              |
 |------------------|-----------------------------------------------------------|
@@ -25,41 +25,41 @@ One that fails to start is logged and the rest run.
 
 ## Install
 
-`sudo make install` deploys the checkout to `/opt/hydrocontrol` (root-owned;
+`sudo make install` deploys the checkout to `/opt/openchassis` (root-owned;
 `install/deploy.py`) and renders these from there, `@INSTALL_DIR@` becoming
 that copy, never the checkout:
-`hydroc-server` into `/etc/systemd/system`, enabled and restarted. It disables and removes the units
-of older installs (`hydroc-apply`, `hydroc-resume`, `hydroc-lpp`). Don't copy
+`openchassis-server` into `/etc/systemd/system`, enabled and restarted. It disables and removes the units
+of older installs (`openchassis-apply`, `openchassis-resume`, `openchassis-lpp`). Don't copy
 the units by hand: unrendered, they point nowhere. A drop-in that sets
 `WorkingDirectory` or `PYTHONPATH` elsewhere overrides the unit, and the
 installer names it.
 
 ## Profile
 
-Settings live in `/var/lib/hydroc/hydroc.db` (SQLite), set from the app.
+Settings live in `/var/lib/openchassis/openchassis.db` (SQLite), set from the app.
 Until something is saved there the defaults apply. To edit by hand, export
 the profile as JSON, edit it, and import it:
 
-    python3 -m hydroc.cli profile export profile.json
-    sudo python3 -m hydroc.cli profile import profile.json
-    sudo python3 -m hydroc.cli apply
+    python3 -m engine.cli profile export profile.json
+    sudo python3 -m engine.cli profile import profile.json
+    sudo python3 -m engine.cli apply
 
-An older install's `/etc/hydroc/profile.json` is not read: import it once
+An older install's `/etc/openchassis/profile.json` is not read: import it once
 as above. `apply` only writes settings that differ from actual hardware state,
 and verifies every EC write by reading it back.
 
 ## Check
 
-    python3 -m hydroc.cli drift      # exit 1 if hardware disagrees with profile
-    systemctl status hydroc-server
-    journalctl -u hydroc-server -b   # each service's lines, this boot
+    python3 -m engine.cli drift      # exit 1 if hardware disagrees with profile
+    systemctl status openchassis-server
+    journalctl -u openchassis-server -b   # each service's lines, this boot
 
 ## Notes
 
 - `PYTHONPATH` points at the tree the installer ran from.
-- `apply` is idempotent; `sudo python3 -m hydroc.cli apply` runs it by hand.
-- A restart of the server the same boot doesn't apply again: `/run/hydroc`
+- `apply` is idempotent; `sudo python3 -m engine.cli apply` runs it by hand.
+- A restart of the server the same boot doesn't apply again: `/run/openchassis`
   marks that this boot's apply is done.
-- The cooling dock's link: `HYDROC_LPP=off` in the server's environment
-  (`sudo systemctl edit hydroc-server`) turns it off; `HYDROC_LPP_MAC` gives
+- The cooling dock's link: `OPENCHASSIS_LPP=off` in the server's environment
+  (`sudo systemctl edit openchassis-server`) turns it off; `OPENCHASSIS_LPP_MAC` gives
   the dock's address.

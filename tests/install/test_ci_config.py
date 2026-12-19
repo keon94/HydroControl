@@ -65,7 +65,7 @@ class FloorTest(unittest.TestCase):
                          ["PyYAML", "jsonschema>=4.18", "natsort>=8", "fastapi>=0.132",
                           "uvicorn>=0.30", "typer>=0.12", "pygobject>=3.58.2", "pydantic>=2.14.4"])
         lock = read("uv.lock")
-        m = re.search(r'name = "hydrocontrol"\n.*?dependencies = \[(.*?)\]', lock, re.S)
+        m = re.search(r'name = "openchassis"\n.*?dependencies = \[(.*?)\]', lock, re.S)
         self.assertIsNotNone(m, "uv.lock has no entry for the project")
         self.assertEqual(sorted(set(re.findall(r'name = "([^"]+)"', m.group(1)))),
                          ["fastapi", "jsonschema", "natsort", "pydantic", "pygobject", "pyyaml",
@@ -74,7 +74,7 @@ class FloorTest(unittest.TestCase):
     def test_only_the_command_line_imports_typer(self):
         """The daemon, the window and the tray start without it."""
         found = []
-        for top in ("hydroc", "vendors", "desktop", "api", "install"):
+        for top in ("engine", "vendors", "desktop", "api", "install"):
             for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
                 for name in files:
                     path = os.path.relpath(os.path.join(dirpath, name), _ROOT)
@@ -82,7 +82,7 @@ class FloorTest(unittest.TestCase):
                             r"^\s*(import|from)\s+typer\b", read(path), re.M):
                         found.append(path)
         self.assertTrue(found)
-        self.assertEqual([p for p in found if not p.startswith(os.path.join("hydroc", "cli"))], [])
+        self.assertEqual([p for p in found if not p.startswith(os.path.join("engine", "cli"))], [])
 
     def test_ci_tests_what_the_lock_says(self):
         """uv manages the dependencies; pip appearing means something is
@@ -95,7 +95,7 @@ class FloorTest(unittest.TestCase):
         reports the machine unidentified instead. natsort is checked there
         too, and imported by the version ranges only when one is compared."""
         found = []
-        for top in ("hydroc", "vendors", "desktop", "api"):
+        for top in ("engine", "vendors", "desktop", "api"):
             for dirpath, _dirs, files in os.walk(os.path.join(_ROOT, top)):
                 for name in files:
                     if not name.endswith(".py"):

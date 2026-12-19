@@ -31,15 +31,15 @@
 
 <dialog class="gate" aria-labelledby="gateTitle" bind:this={dialog}>
   {#if gate.gone}
-    <p>HydroControl isn't running. You can close this tab.</p>
+    <p>OpenChassis isn't running. You can close this tab.</p>
   {:else if gate.reply?.state === "unsupported"}
     <h2 id="gateTitle">This device is not supported</h2>
-    <p>{gate.reply.why || "No machine in HydroControl's data matches this one."}</p>
-    <p>HydroControl won't run on it.</p>
+    <p>{gate.reply.why || "No machine in OpenChassis's data matches this one."}</p>
+    <p>OpenChassis won't run on it.</p>
     <div class="acts"><button class="btn btn-primary" onclick={() => { press("close"); }}>Close</button></div>
   {:else if gate.reply?.state === "unchecked"}
     <!-- Something kept the service from deciding: not a verdict on the device, so it can be asked again. -->
-    <h2 id="gateTitle">HydroControl couldn't check this device</h2>
+    <h2 id="gateTitle">OpenChassis couldn't check this device</h2>
     <p>{gate.reply.why || "The service could not identify this machine."}</p>
     <p>Nothing runs until it can. If the platform driver is still loading, try again in a moment.</p>
     <div class="acts">
@@ -48,10 +48,10 @@
     </div>
   {:else if gate.reply}
     <h2 id="gateTitle">Unverified firmware on this {ask?.name || "machine"}</h2>
-    <p>This machine is running {versionsText(ask?.running, "unreadable")}, but HydroControl's data for it was
+    <p>This machine is running {versionsText(ask?.running, "unreadable")}, but OpenChassis's data for it was
       measured on {versionsText(ask?.measured, "")}.</p>
     <p>Writing to it may not do what it does on measured firmware. Nothing runs until you choose.</p>
-    <p><b>Ignore</b> runs HydroControl on this firmware from now on, and you take responsibility for what it
+    <p><b>Ignore</b> runs OpenChassis on this firmware from now on, and you take responsibility for what it
       writes. <b>Ignore Once</b> runs it until the service restarts. <b>Exit</b> closes the app and keeps the
       service held.</p>
     <p role="status">{gate.error}</p>

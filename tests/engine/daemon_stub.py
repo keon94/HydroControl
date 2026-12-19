@@ -12,11 +12,11 @@ from collections.abc import Callable
 import uvicorn
 from fastapi.testclient import TestClient
 
-from hydroc.lpp.events import AIR
-from hydroc.security import apitoken
-from hydroc.server.app import create_app
-from hydroc.server.daemon import Daemon
-from hydroc.server.main import DaemonServer, bind
+from engine.lpp.events import AIR
+from engine.security import apitoken
+from engine.server.app import create_app
+from engine.server.daemon import Daemon
+from engine.server.main import DaemonServer, bind
 
 BASE = "http://127.0.0.1:8781"
 

@@ -26,7 +26,6 @@ import sys
 import time
 
 HIDIOCSFEATURE_9 = 0xC0094806
-LOG = "/home/gumwars/HydroControl/lb_set_color_log.json"
 
 BRI_MAX = 100
 
