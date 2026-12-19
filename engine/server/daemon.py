@@ -47,7 +47,7 @@ from engine.support.sampled import Sampled
 
 log = logging.getLogger("openchassis.server")
 
-# The pages the daemon serves: web/ in the checkout (or bundle) engine/ sits in.
+# The pages the daemon serves: web/ in the tree engine/ sits in.
 UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "web")
 

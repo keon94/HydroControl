@@ -253,7 +253,7 @@ def load_checked(path: str, schema: str):
 # -- the data ------------------------------------------------------------------
 
 def patches_dir_for(config_dir: str) -> str:
-    """patches/ sits beside config/, in the checkout and in the bundle."""
+    """patches/ sits beside config/, in the checkout and in the deployed copy."""
     return os.path.join(os.path.dirname(os.path.abspath(config_dir)), "patches")
 
 

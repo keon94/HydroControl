@@ -2,8 +2,8 @@
 """Build identification.
 
 A tester report is only actionable if it names the code that produced it. Two
-situations must both work: a git checkout (development) and an unpacked bundle
-(a tester, with no git available). Neither may raise, and an unknown build must
+situations must both work: a git checkout (development) and the deployed copy
+in /opt (no git there; the installer stamps it). Neither may raise, and an unknown build must
 be reported as unknown rather than guessed at.
 """
 
@@ -20,16 +20,16 @@ from engine.core import version
 class WhereTest(unittest.TestCase):
 
     def test_the_stamp_is_read_from_the_top_of_the_tree(self):
-        """Where make-bundle.sh writes it (and the installer's deployed
-        copy). Once engine/core/ held this file, two dirnames up was engine/,
-        and every bundle reported an unknown build."""
+        """Where the installer writes it in the deployed copy. Once
+        engine/core/ held this file, two dirnames up was engine/, and every
+        unpacked copy reported an unknown build."""
         self.assertEqual(os.path.dirname(version.STAMP), os.path.realpath(REPO_ROOT))
-        with open(os.path.join(REPO_ROOT, "make-bundle.sh"), encoding="utf-8") as fh:
-            self.assertIn('"$OUT/build.json"', fh.read())
+        with open(os.path.join(REPO_ROOT, "install", "deploy.py"), encoding="utf-8") as fh:
+            self.assertIn('os.path.join(stage, "build.json")', fh.read())
 
 
 class StampTest(unittest.TestCase):
-    """A bundle has no git, so the stamp is the only source."""
+    """The deployed copy has no git, so the stamp is the only source."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -45,13 +45,13 @@ class StampTest(unittest.TestCase):
 
     def test_stamp_is_used_when_present(self):
         self._write({"commit": "abc123def456", "dirty": False,
-                     "date": "2026-08-30", "source": "bundle"})
+                     "date": "2026-08-30", "source": "deployed"})
         self.assertEqual(version.build_info()["commit"], "abc123def456")
         self.assertIn("abc123def456", version.build_id())
 
     def test_stamp_wins_over_git(self):
-        # In a bundle unpacked inside some other repo, the stamp is the truth.
-        self._write({"commit": "stamped00000", "source": "bundle"})
+        # In a copy that sits inside some other repo, the stamp is the truth.
+        self._write({"commit": "stamped00000", "source": "deployed"})
         self.assertEqual(version.build_info()["commit"], "stamped00000")
 
     def test_dirty_is_surfaced(self):
@@ -99,7 +99,7 @@ class NoSourceTest(unittest.TestCase):
 class CheckoutTest(unittest.TestCase):
     """How a working checkout answers -- when there is one to ask.
 
-    build_info() reads git, or a stamp left by make-bundle.sh. With neither
+    build_info() reads git, or the stamp the installer left. With neither
     present it reports "unknown", which is the right answer rather than a
     defect: an extracted tarball genuinely does not know its commit. A clean
     container has no git binary, so this asserted a property of the
@@ -117,10 +117,10 @@ class CheckoutTest(unittest.TestCase):
 
     def test_this_checkout_identifies_itself(self):
         if not self._identifiable():
-            self.skipTest("no git binary and no bundle stamp: "
+            self.skipTest("no git binary and no build stamp: "
                           "'unknown' is the correct answer here")
         info = version.build_info()
-        self.assertIn(info["source"], ("git", "bundle"))
+        self.assertIn(info["source"], ("git", "deployed", "stamp"))
         self.assertNotEqual(info["commit"], "unknown")
 
     def test_an_unidentifiable_tree_says_so_rather_than_guessing(self):

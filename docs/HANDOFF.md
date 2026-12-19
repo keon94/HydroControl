@@ -120,7 +120,7 @@ vendors/           the loader (config/ -> a class per variant), protocols,
 config/            schemas and machine data, YAML (see config/brands/README.md)
 docs/              DESIGN · HANDOFF (this file) · CHANGELOG · design documents
 install/           make check / install / repair, per distribution; systemd/ units
-tools/             standalone diagnostics; all of tools/*.py ships in the bundle
+tools/             standalone diagnostics, for answering hardware questions
   diagnostics/     per-machine research records; nothing here ships
 tests/             machines/ · engine/ · ui/ · tools/ · install/  (see tests/README.md)
 patches/           what the kernel driver build adds to the stock source:

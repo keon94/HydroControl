@@ -36,6 +36,16 @@
 - This changelog starts where OpenChassis does; see the README for where
   it came from.
 
+### No tester bundle
+
+- **`make-bundle.sh` and `bundle_smoke.py` are gone.** They packed a tarball
+  for testers without git, leaving out what the repository no longer holds.
+  A tester clones the repository and runs `make install`, which deploys only
+  what git tracks and stamps the commit (`build.json`), as before. A copy
+  without git (a downloaded ZIP) still installs: every regular file in it
+  is copied. A stamp without a `source` now reports `stamp`, not `bundle`.
+- CI's shellcheck job went with it: no shell script ships.
+
 ### The README is about how a machine is described
 
 - **The README is short, and leads with `config/` and `vendors/`**: what

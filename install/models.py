@@ -37,4 +37,4 @@ class DeployReport:
     dest: str
     copied: int = 0
     skipped: list[Skipped] = field(default_factory=list)
-    stamp: dict | None = None        # build.json as written; None from a bundle
+    stamp: dict | None = None        # build.json as written; None without git

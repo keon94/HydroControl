@@ -65,7 +65,7 @@ class _Tmp(unittest.TestCase):
     def tree(self):
         _write(os.path.join(self.src, "Makefile"), "install:\n")
         _write(os.path.join(self.src, "install", "install.py"), "# installer\n")
-        _write(os.path.join(self.src, "make-bundle.sh"), "#!/bin/sh\n", 0o775)
+        _write(os.path.join(self.src, "tools", "probe.py"), "#!/usr/bin/env python3\n", 0o775)
         _write(os.path.join(self.src, "engine", "__init__.py"), "", 0o664)
         _write(os.path.join(self.src, "engine", "server", "main.py"), "# server\n")
         _write(os.path.join(self.src, "engine", "extra.py"), "# extra\n")
@@ -96,8 +96,8 @@ class FromACheckoutTest(_Tmp):
                      for d, _, fs in os.walk(self.dest) for f in fs)
         self.assertEqual(got, ["Makefile", "build.json", "engine/__init__.py",
                                "engine/extra.py", "engine/server/main.py",
-                               "install/install.py", "make-bundle.sh",
-                               "patches/chassis/x/hook.patch"])
+                               "install/install.py", "patches/chassis/x/hook.patch",
+                               "tools/probe.py"])
         self.assertEqual(r.copied, 7)
 
     def test_nothing_is_writable_by_group_or_others(self):
@@ -112,7 +112,7 @@ class FromACheckoutTest(_Tmp):
     def test_the_execute_bit_is_kept_and_nothing_else(self):
         self.deploy()
         mode = lambda p: os.stat(os.path.join(self.dest, p)).st_mode & 0o777
-        self.assertEqual(mode("make-bundle.sh"), 0o755)
+        self.assertEqual(mode("tools/probe.py"), 0o755)
         self.assertEqual(mode("engine/__init__.py"), 0o644)
         self.assertEqual(mode("engine"), 0o755)
 
@@ -211,14 +211,14 @@ class FromACheckoutTest(_Tmp):
         self.assertFalse(os.path.exists(self.dest))
 
 
-class FromABundleTest(_Tmp):
-    """make-bundle.sh output: no git, already only what ships."""
+class FromAnArchiveTest(_Tmp):
+    """An unpacked archive (a downloaded ZIP): no git, so every regular file."""
 
     def setUp(self):
         super().setUp()
         self.tree()
         _write(os.path.join(self.src, "build.json"),
-               json.dumps({"commit": "abc", "source": "bundle"}))
+               json.dumps({"commit": "abc", "source": "deployed"}))
         _write(os.path.join(self.src, "engine", "__pycache__", "server.cpython.pyc"))
         os.symlink(self.secret, os.path.join(self.src, "engine", "link.py"))
 

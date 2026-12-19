@@ -8,10 +8,10 @@ the app. Run them from anywhere: each one puts the repository root on
 sudo python3 tools/compat_probe.py --save mine.json
 ```
 
-## What ships
+## What's here
 
-`make-bundle.sh` copies every `tools/*.py` into the bundle. Anything at this
-level should be worth handing to someone with a machine we don't have.
+Anything at this level should be worth handing to someone with a machine we
+don't have; `tools/diagnostics/` is research about one machine.
 Examples:
 
 | Script | What it answers |

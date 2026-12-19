@@ -10,9 +10,8 @@ unit, the user unit, the launcher and the shell plugins there.
 
 What is copied: the files git tracks, when the source is a git checkout, so
 untracked data -- probe dumps in tmp/, unpublished vendor files, a symlink
-into someone's home -- never lands in a root-owned tree. An unpacked bundle has no git; it
-is already only what make-bundle.sh chose, so every regular file in it is
-copied. Symlinks are never copied: one in the deployed tree is a path root
+into someone's home -- never lands in a root-owned tree. An unpacked archive (a
+downloaded ZIP) has no git, so every regular file in it is copied. Symlinks are never copied: one in the deployed tree is a path root
 would follow to wherever the link's owner pointed it.
 
 Reading is done as carefully as writing. This runs as root over a tree its
@@ -391,7 +390,7 @@ def _deploy(src: str, src_fd: int, dest: str, root: bool) -> DeployReport:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python3 -m install.deploy",
                                  description=__doc__.splitlines()[0])
-    ap.add_argument("src", help="the checkout or unpacked bundle")
+    ap.add_argument("src", help="the checkout or unpacked archive")
     ap.add_argument("dest", nargs="?", default=INSTALL_ROOT)
     a = ap.parse_args(argv)
     try:

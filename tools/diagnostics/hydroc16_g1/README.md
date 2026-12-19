@@ -14,7 +14,7 @@ machine.
   - [TCC-SERVICE-FINDINGS](TCC-SERVICE-FINDINGS.md);
   - [BIOS-SETUP-OFFSETS](BIOS-SETUP-OFFSETS.md).
 
-Nothing here goes into the bundle.
+None of it is needed to run the app.
 
 ## Do not run these on a G2
 

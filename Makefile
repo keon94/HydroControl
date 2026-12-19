@@ -29,7 +29,7 @@ install: web
 # The clients come from npm and PyPI generators, so they are made as you, not
 # root: under `sudo make install` this hands back to the user sudo came from,
 # in a login shell (theirs: their PATH, with uv on it). Unchanged routes make
-# it a no-op (api/generate.py). A tree that isn't a checkout (a bundle)
+# it a no-op (api/generate.py). A tree that isn't a checkout (an archive)
 # or has no uv uses the clients it has: the suite keeps them current.
 ifeq ($(shell id -u),0)
 clients:
@@ -44,7 +44,7 @@ clients:
 endif
 
 # The page is built the same way: as you, from npm's packages, never as
-# root. A tree without npm (a bundle) serves the dist/ it has, which the
+# root. A tree without npm serves the dist/ it has, which the
 # suite keeps current (tests/ui/test_web_build.py). npm ci only when the
 # lockfile changed since node_modules was made.
 ifeq ($(shell id -u),0)

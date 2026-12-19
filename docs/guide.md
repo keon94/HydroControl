@@ -62,7 +62,6 @@ tracks to `/opt/openchassis`, owned by root and writable by nobody else,
 and installs that copy. Anything that can write to your home could
 otherwise change what root runs at the next restart. An update is
 `git pull && make install`; an edit in the checkout does nothing until then.
-A bundle (`make-bundle.sh`) deploys the same way.
 
 **The kernel driver.** When the stock driver doesn't know the machine yet,
 the installer sets up a DKMS package that, whenever a kernel is installed,

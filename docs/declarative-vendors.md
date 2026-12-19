@@ -885,8 +885,7 @@ distribution's command when one is missing. CI installs them,
 `pyproject.toml` lists them, and a test keeps them to `vendors/loader.py`,
 which checks for them before loading (natsort is imported by the version
 ranges only when one is compared): without them the daemon still starts,
-with the machine unidentified. `make-bundle.sh` ships `vendors/` and
-`config/`, and `bundle_smoke.py` checks that the bundled config loads.
+with the machine unidentified.
 
 ## Adding a machine
 

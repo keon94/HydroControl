@@ -21,7 +21,7 @@ src/*.svelte, src/**/*.ts ──vite build──▶ dist/ ──openchassis-serv
 api/openapi.json ──openapi-ts──▶ client/ ──imported as $client──▶ src/
 ```
 
-`dist/` is committed, so a checkout or a bundle without node still has the
+`dist/` is committed, so a checkout without node still has the
 page. The build writes `dist/source.json`, a hash of everything it was made
 from (`build/source-stamp.ts`); `tests/ui/test_web_build.py` recomputes it, so
 a source changed without a rebuild fails the suite rather than ship a stale

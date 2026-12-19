@@ -1,16 +1,14 @@
 # SPDX-License-Identifier: MIT
 """What build is this?
 
-A tester bug report is only actionable if you know which code produced it. The
-bundle used to be an unlabelled tarball, so "are you on the build with the fix?"
-was guesswork -- exactly the question version control exists to answer, thrown
-away at the last step.
+A bug report is only actionable if you know which code produced it: "are you
+on the build with the fix?" is the question version control exists to answer.
 
 Two situations, one answer:
 
   * a git checkout (development) -- derive it from git, live
-  * an unpacked bundle (a tester) -- read the stamp make-bundle.sh wrote, since
-    there is no git there
+  * the deployed copy in /opt -- read the stamp the installer wrote from git
+    (install/deploy.py), since there is no git there
 
 Neither is a failure: an unknown build is reported as unknown rather than
 guessed at. A tree with uncommitted changes is marked `-dirty`, because a build
@@ -23,7 +21,7 @@ import os
 import subprocess
 
 # The top of the tree (engine/core/version.py, three levels down), where
-# make-bundle.sh and the deployed copy write the stamp.
+# the installer writes the stamp in the deployed copy.
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STAMP = os.path.join(_ROOT, "build.json")
 
@@ -74,7 +72,7 @@ def build_info() -> dict:
     try:
         info = _from_stamp()
         if info:
-            info.setdefault("source", "bundle")
+            info.setdefault("source", "stamp")
             info.setdefault("dirty", False)
             return info
         info = _from_git()

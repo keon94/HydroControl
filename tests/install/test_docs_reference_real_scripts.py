@@ -4,8 +4,8 @@
 Retiring five lightbar probes broke two places that named one of them.
 install.sh printed "sudo python3 lb_mode_probe.py" as its closing
 instruction, so the last thing a successful install said was a command that
-fails. make-bundle.sh listed it too, guarded by [[ -e ]], so it silently
-shipped one fewer diagnostic than intended.
+fails. The tester bundle's script listed it too, and silently shipped one
+fewer diagnostic than intended.
 
 Neither is caught by running the test suite, by shellcheck, or by anything
 else: they are strings. The deletions were right; not grepping for references
@@ -59,24 +59,6 @@ class ExistsTest(unittest.TestCase):
         for name in INSTALLER:
             self.check(name, read(name))
 
-    def test_the_bundler_only_ships_scripts_that_exist(self):
-        """Guarded by [[ -e ]], so a stale name is silent -- the bundle just
-        comes out short."""
-        src = read("make-bundle.sh")
-        # Every for-loop, not the first: the file opens with
-        # `for f in "$DIR"/openchassis/*.py`, a glob with no literal names, which
-        # a non-greedy match finds and reports as an empty list.
-        names = []
-        for block in re.findall(r'for f in (.*?); do', src, re.S):
-            if "*" in block:
-                continue
-            names += re.findall(r'(?<![/\w])([A-Za-z0-9_-]+\.py)', block)
-        self.assertIn('for f in "$DIR"/tools/*.py', src,
-                      "the diagnostics no longer ship as all of tools/")
-        missing = [n for n in names
-                   if not os.path.exists(os.path.join(_ROOT, n))]
-        self.assertEqual(missing, [], f"make-bundle.sh lists: {missing}")
-
     def test_readme_commands_name_scripts_that_exist(self):
         """Code blocks only. Prose may name a retired tool while explaining
         what it established."""
@@ -89,7 +71,7 @@ class ExistsTest(unittest.TestCase):
                    "lb_effect_sweep2.py", "lb_mode_probe.py",
                    "lb_output_probe.py", "lb_sequence_test.py")
         offered = set()
-        for name in INSTALLER + ("make-bundle.sh",):
+        for name in INSTALLER:
             offered |= scripts_in(read(name))
         for doc in ("README.md", "docs/guide.md"):
             offered |= scripts_in(bash_blocks(read(doc)))

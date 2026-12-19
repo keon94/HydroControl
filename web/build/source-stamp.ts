@@ -2,7 +2,7 @@
 /**
  * A Vite plugin that stamps dist/ with what it was built from.
  *
- * dist/ is committed, so a bundle or a checkout without node still has the
+ * dist/ is committed, so a checkout without node still has the
  * page. The stamp lets the Python suite tell when it has gone stale
  * (tests/ui/test_web_build.py recomputes the same hash): a source changed
  * and nobody ran `make web`.

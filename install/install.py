@@ -33,7 +33,7 @@ import sys
 
 from .platform import Abort, Platform, bad, ok, os_release, red, step, warn
 
-# The checkout (or bundle) this package lives in: what gets deployed, and
+# The checkout (or unpacked archive) this package lives in: what gets deployed, and
 # where the driver's sources are read from (DKMS copies them to /usr/src).
 DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The tree the installed system runs: the deployed copy once deploy_tree()

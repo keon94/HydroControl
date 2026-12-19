@@ -34,15 +34,6 @@ jobs:
         # testing something else.
         run: uv run --locked python -m unittest discover -s tests -t . -v
 
-  shell:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Shellcheck the shell scripts
-        # The installer is Python (install/), tested with the suite. Any
-        # per-distribution .sh it ships is checked here.
-        run: shellcheck -S warning make-bundle.sh $(ls install/*.sh 2>/dev/null)
-
   no-vendor-blobs:
     runs-on: ubuntu-latest
     steps:
