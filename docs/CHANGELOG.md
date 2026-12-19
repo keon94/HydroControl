@@ -36,6 +36,13 @@
 - This changelog starts where OpenChassis does; see the README for where
   it came from.
 
+### The backend diagrams show what config each part is told
+
+- `docs/architecture-backend.md` has a diagram of the config each part of
+  `vendors/` reads, by level: generic (`app.yaml`, the core schema),
+  chassis (its file, the fields its schema adds, its driver patches), and
+  brand and model (the family's dock, each variant's measured data).
+
 ### No tester bundle
 
 - **`make-bundle.sh` and `bundle_smoke.py` are gone.** They packed a tarball

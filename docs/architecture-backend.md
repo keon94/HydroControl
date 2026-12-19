@@ -73,6 +73,91 @@ flowchart TB
   dockPy --> ble
 ```
 
+## What each part is told, and by which level
+
+Every value a part of `vendors/` acts on is in `config/` (or, for the kernel
+driver, `patches/`), at one of three levels:
+
+- **Generic**: the same on every machine. `app.yaml` holds the engine's own
+  settings; `schema/core.yaml` is the shape every variant has, whoever
+  built or sells it.
+- **Chassis**: the same on every machine built on one chassis, whoever sells
+  it. `chassis/<chassis>.yaml` says how its EC is reached and where it keeps
+  its id, which kernel driver it has, and where the panel's colour profile
+  is fetched. `schema/chassis/<chassis>.yaml` adds the fields only its
+  variants have (fan tables, a firmware GPU switch). `patches/chassis/`
+  patches the stock driver.
+- **Brand and model**: `brands/<brand>/<family>.yaml`. The family shares its
+  dock; each variant has everything measured on that model, including the
+  values of the chassis's fields. `patches/brands/` holds each model's
+  driver data.
+
+The loader picks each variant's firmware section for the EC and BIOS
+versions it finds and merges the patches, so a class sees one variant's
+data for the firmware it runs. `generic/` reads no config: the variant class
+passes it what the variant says, such as the SMU's command numbers or the
+EFI variable that holds the GPU mode. In the diagram the most specific
+level is on top.
+
+```mermaid
+flowchart LR
+  subgraph cfg["config/ · patches/"]
+    direction TB
+    subgraph lgen["generic: every machine"]
+      direction TB
+      app["app.yaml<br/>tools a preset may run · monitoring<br/>bounds · battery estimate"]
+      core["schema/core.yaml<br/>the fields every variant has"]
+    end
+    subgraph lch["chassis: every machine on &lt;chassis&gt;"]
+      direction TB
+      chf["chassis/&lt;chassis&gt;.yaml<br/>ec: access methods, timing<br/>identity: where the chassis id is<br/>driver: module, source, writes<br/>panel_profile"]
+      chs["schema/chassis/&lt;chassis&gt;.yaml<br/>fields only its variants have"]
+      chp["patches/chassis/&lt;chassis&gt;/<br/>stock-driver patches"]
+    end
+    subgraph lbm["brand and model: brands/&lt;brand&gt;/&lt;family&gt;.yaml"]
+      direction TB
+      fam["the family<br/>dock (its field from<br/>schema/brands/&lt;brand&gt;.yaml)"]
+      var["each variant: the core fields<br/>(schema/core.yaml)<br/>match · ec / bios firmware versions ·<br/>registers · modes · mode_cycle ·<br/>charge_limits · cpu_power · gpu_power ·<br/>cpu_temp_limit · withheld · peripherals"]
+      varc["each variant: the chassis fields<br/>(schema/chassis/&lt;chassis&gt;.yaml)<br/>match.chassis · fan_curve · gpu_mode"]
+      bmp["patches/brands/&lt;brand&gt;/<br/>&lt;family&gt;-&lt;model&gt;.h"]
+    end
+  end
+
+  subgraph vnd["vendors/"]
+    direction TB
+    cls["variant class<br/>brands/&lt;brand&gt;/…/&lt;model&gt;.py"]
+    subgraph vch["chassis/&lt;chassis&gt;/"]
+      direction TB
+      ec["EC + transport"]
+      drv["driver adapter"]
+      fan["fan tables"]
+      ecp["CPU power, temperature<br/>limit over the EC"]
+      gpm["GPU mode switch"]
+    end
+    gen["generic/<br/>SMU · EFI variables · cpufreq · TCC"]
+    comp["components/&lt;controller&gt;"]
+    dock["brands/&lt;brand&gt;/&lt;dock&gt;.py"]
+  end
+
+  eng["engine/"]
+
+  app --> eng
+  chf -- "ec · identity" --> ec
+  var -- registers --> ec
+  chf -- driver --> drv
+  chp & bmp -- "built into the driver" --> drv
+  varc -- fan_curve --> fan
+  var -- "cpu_power via ec ·<br/>cpu_temp_limit" --> ecp
+  varc -- gpu_mode --> gpm
+  var -- "modes · gpu_power ·<br/>charge_limits · withheld" --> cls
+  var -- "peripherals.lightbar" --> comp
+  fam -- dock --> dock
+  cls -- "cpu_power via smu" --> gen
+  gpm -- "EFI variable" --> gen
+  chf -- "panel_profile" --> eng
+  var -- "peripherals.keyboard" --> eng
+```
+
 ## Identifying the machine
 
 Once per boot, on the first `machine.get()`. Anything short of one clean
