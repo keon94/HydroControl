@@ -582,7 +582,10 @@ def restart_running_server() -> None:
     disk as it goes: until it restarts, an old loader meets a new config
     and fails on every request -- for as long as the driver takes to build.
     try-restart leaves a server that isn't running alone; install_units()
-    restarts it again at the end, on the new unit."""
+    restarts it again at the end, on the new unit. With no unit yet (a
+    first install) there is nothing to restart."""
+    if not os.path.isfile(os.path.join(SYSTEMD, f"{SERVICE}.service")):
+        return
     r = run(["systemctl", "try-restart", f"{SERVICE}.service"])
     if r.returncode == 0:
         ok(f"{SERVICE} restarted on the new copy (if it was running)")

@@ -455,6 +455,12 @@ class DeployedCopyTest(unittest.TestCase):
         self.addCleanup(p.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # the unit as an install before this one left it
+        self.unit = os.path.join(self.tmp.name, f"{install.SERVICE}.service")
+        open(self.unit, "w").close()
+        systemd = mock.patch.object(install, "SYSTEMD", self.tmp.name)
+        systemd.start()
+        self.addCleanup(systemd.stop)
 
     def test_the_window_looks_where_it_is_deployed(self):
         """Read, not imported: the window needs gi, which a test run may lack."""
@@ -494,6 +500,16 @@ class DeployedCopyTest(unittest.TestCase):
                                side_effect=lambda *a: order.append("copy") or report):
             install.deploy_tree(install.DIR, "/opt/x")
         self.assertEqual(order, ["copy", self.RESTART])
+
+    def test_with_no_unit_yet_nothing_is_restarted(self):
+        """A first install (or one moved from the former name): the unit
+        comes in at the end, and try-restart would only fail on it."""
+        os.remove(self.unit)
+        run = self.runs()
+        report = install.deploy.DeployReport(dest="/opt/x", copied=3)
+        with mock.patch.object(install.deploy, "deploy", return_value=report):
+            install.deploy_tree(install.DIR, "/opt/x")
+        run.assert_not_called()
 
     def test_from_the_copy_itself_nothing_is_copied(self):
         run = self.runs()
