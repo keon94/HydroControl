@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!--
   The cooling dock: its link, the dock profiles, the fan and pump of the
-  one shown, the fill routine, and Undo and Save at the foot. The page
-  makes and changes profiles; the preset in force picks one.
+  one shown, the fill routine, Advanced (the address pinned), and Undo and
+  Save at the foot. The page makes and changes profiles; the preset in
+  force picks one.
 -->
 <script lang="ts">
   import type { Daemon } from "../lib/daemon.svelte";
@@ -11,6 +12,7 @@
   import type { Device } from "./curves";
   import { barState, curveCard, inForce, presetName, profileChoices, selected } from "./dock";
   import type { DockPage } from "./dock.svelte";
+  import AdvancedCard from "./AdvancedCard.svelte";
   import CurveCard from "./CurveCard.svelte";
   import FillCard from "./FillCard.svelte";
   import LinkCard from "./LinkCard.svelte";
@@ -59,6 +61,9 @@
       read every 2 s; nothing is sent until a curve says something new.</div>
     {#if status?.last_notification}<div class="drift">last frame from dock: {status.last_notification}</div>{/if}
   </div>
+  {#if status?.running}
+    <AdvancedCard {status} notice={page.notices.address} onpin={(address: string | null) => page.pin(address)} />
+  {/if}
   {#if bar && v?.profiles.supported}
     <ActionBar name={bar.name} detail={bar.detail}
       undo={{ why: bar.undo, run: () => { page.edit.undo(); } }}

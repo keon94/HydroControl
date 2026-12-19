@@ -57,6 +57,7 @@ from engine.core import machine
 from engine.core.hardware import reader
 from engine.core.services import Service
 from engine.dock import curves, light
+from engine.dock.address import AddressError, parse as parse_address
 from engine.dock.models import DockCurves
 from engine.dock.state import open_state
 from engine.storage.base import Section
@@ -90,6 +91,7 @@ class DockLink:
         self.client = None
         self.connected = False
         self.address: str | None = None
+        self.pinned: str | None = None           # the owner's address: tried first, scanned for alone
         self.unit = ""                           # what it advertises as in full, once seen
         # What the dock was last sent, the connect sequence's included.
         self.fan: int = proto.default_fan
@@ -129,6 +131,10 @@ class DockLink:
         addr = saved.get("address")
         if isinstance(addr, str) and addr:
             self.address = addr
+        try:
+            self.pinned = parse_address(saved.get("pinned"))
+        except (AddressError, AttributeError):
+            log(f"{self._kept.where}: pinned address {saved.get('pinned')!r} isn't one; not pinned")
         self.held = saved.get("held") is True
         if isinstance(saved.get("unit"), str):
             self.unit = saved["unit"]
@@ -141,7 +147,7 @@ class DockLink:
     def _save_state(self) -> None:
         try:
             self._kept.write({
-                "address": self.address, "unit": self.unit, "held": self.held,
+                "address": self.address, "pinned": self.pinned, "unit": self.unit, "held": self.held,
                 **curves.to_state(self.curves), "light": light.as_dict(self.light)})
         except OSError as e:
             log(f"could not save state: {e}")
@@ -342,7 +348,7 @@ class DockLink:
     async def connect(self) -> bool:
         from bleak import BleakScanner
 
-        want_mac = os.environ.get("OPENCHASSIS_DOCK_MAC", "").strip().lower()
+        want_mac = (self.pinned or "").lower()
 
         # Try a known address FIRST, before scanning.
         #
@@ -351,7 +357,8 @@ class DockLink:
         # process exits. Restarting the server therefore scanned, found
         # nothing, and gave up while a perfectly good connection sat idle.
         # Connecting by address works whether or not the dock is advertising.
-        candidates = [want_mac or None, self.address] + self._known_addresses()
+        # An address the owner pinned is the only one tried.
+        candidates = [want_mac] if want_mac else [self.address] + self._known_addresses()
         for candidate in dict.fromkeys(c for c in candidates if c):
             log(f"trying {candidate} ...")
             if await self._attach(candidate):
@@ -401,9 +408,9 @@ class DockLink:
                     f"no BLE device named {self.proto.name!r} is advertising "
                     f"({cached}). The dock stops advertising once it has been "
                     "connected and idle -- POWER CYCLE THE DOCK to wake its "
-                    "radio, then this will find it. Set OPENCHASSIS_DOCK_MAC to "
-                    "target a specific address."
-                    if not want_mac else f"no BLE device at {want_mac}")
+                    "radio, then this will find it. To target a specific "
+                    "address, set it under Cooling dock -> Advanced."
+                    if not want_mac else f"no BLE device at {self.pinned} is advertising")
                 return False
 
             if not await self._attach(address):
@@ -445,6 +452,19 @@ class DockLink:
         self._save_state()
         self._released().set()
         return ok
+
+    async def pin(self, pinned: str | None) -> None:
+        """The owner's address for the dock (None: found by itself), kept
+        across restarts. Connected elsewhere, the link lets that dock go --
+        its pump on first, as on any disconnect -- and the keepalive comes
+        back on the pinned one."""
+        self.pinned = pinned
+        self._save_state()
+        log(f"address pinned to {pinned}" if pinned else "address no longer pinned")
+        if pinned and self.connected and (self.address or "").upper() != pinned:
+            await self.cancel_prime()
+            await self.pump_on_if_off("moving to the pinned address")
+            await self._drop()
 
     async def wait_released(self) -> None:
         """Until reconnect() lifts the hold."""
@@ -716,6 +736,7 @@ class DockLink:
             "present": self.connected,
             "held": self.held,
             "address": self.address,
+            "pinned": self.pinned,
             "fan": self.fan,
             "pump": self.pump,
             "pump_modes": list(self.proto.pump_modes),
@@ -784,6 +805,13 @@ async def dispatch(dock: DockLink, req: dict) -> dict:
         try:
             await dock.set_light(req)
         except light.LightError as e:
+            return {"ok": False, "error": str(e), **dock.status()}
+        return {"ok": True, **dock.status()}
+
+    if op == "address":
+        try:
+            await dock.pin(parse_address(req.get("address")))
+        except AddressError as e:
             return {"ok": False, "error": str(e), **dock.status()}
         return {"ok": True, **dock.status()}
 

@@ -7,14 +7,14 @@
  * The profile shown and its draft are lib/edit's EditState.
  *
  * And its writes: Save, Add, Rename and Delete of dock profiles; Connect,
- * Disconnect and the fill routine, which talk to the dock itself. Each says
- * how it went.
+ * Disconnect and the fill routine, which talk to the dock itself; and the
+ * address pinned under Advanced. Each says how it went.
  *
  * It outlives the section (App holds it), so a draft is still there when
  * the page is opened again, and the page doesn't reload over it.
  */
 import {
-  dockDeleteProfile, dockDisconnect, dockPrime, dockProfiles, dockReconnect, dockRenameProfile, dockSaveProfile,
+  dockDeleteProfile, dockDisconnect, dockPinAddress, dockPrime, dockProfiles, dockReconnect, dockRenameProfile, dockSaveProfile,
   dockStatus, type Dock, type DockEdited, type DockProfile, type DockProfiles,
 } from "$client";
 import { failureText, noticeOf } from "../lib/api";
@@ -28,8 +28,8 @@ export class DockPage {
   profiles = $state.raw<DockProfiles | null>(null);
   status = $state.raw<Dock | null>(null);
   readonly edit = new EditState<DockDraft>((d) => d.name);
-  /** What Connect or Disconnect, and the fill routine, last said. */
-  notices = $state<Record<"link" | "fill", Notice | null>>({ link: null, fill: null });
+  /** What Connect or Disconnect, the fill routine and pinning the address last said. */
+  notices = $state<Record<"link" | "fill" | "address", Notice | null>>({ link: null, fill: null, address: null });
 
   readonly #daemon: Daemon;
   #reading = false;
@@ -233,5 +233,18 @@ export class DockPage {
     const { data, error } = await dockPrime({ client: this.#daemon.client, body: cancel ? { cancel: true } : {} });
     this.status = data ?? this.status;
     this.notices.fill = noticeOf({ ok: !!data?.ok, done: cancel ? "stopped: the curves are back" : "filling", error: error ?? data });
+  }
+
+  /**
+   * Pins the dock's address, or with null unpins it: the link then connects
+   * to that address alone. Whether the daemon took it.
+   */
+  async pin(address: string | null): Promise<boolean> {
+    this.notices.address = { text: address ? "pinning…" : "unpinning…" };
+    const { data, error } = await dockPinAddress({ client: this.#daemon.client, body: { address } });
+    if (data && data.running) this.status = data;
+    const done = address ? `pinned: the link connects to ${address} alone` : "unpinned: the dock is found by its name";
+    this.notices.address = noticeOf({ ok: !!data?.ok, done, error: error ?? data });
+    return !!data?.ok;
   }
 }

@@ -647,6 +647,10 @@ export type Dock = {
      */
     address?: string | null;
     /**
+     * Pinned
+     */
+    pinned?: string | null;
+    /**
      * Fan
      */
     fan?: number | null;
@@ -730,6 +734,19 @@ export type Dock = {
      * Verified
      */
     verified?: boolean | null;
+};
+
+/**
+ * DockAddress
+ *
+ * The dock's Bluetooth address to pin, XX:XX:XX:XX:XX:XX in hex
+ * digits; None unpins it, and the link finds the dock itself.
+ */
+export type DockAddress = {
+    /**
+     * Address
+     */
+    address?: string | null;
 };
 
 /**
@@ -5395,6 +5412,35 @@ export type DockReconnectResponses = {
 };
 
 export type DockReconnectResponse = DockReconnectResponses[keyof DockReconnectResponses];
+
+export type DockPinAddressData = {
+    body: DockAddress;
+    path?: never;
+    query?: never;
+    url: '/api/dock/address';
+};
+
+export type DockPinAddressErrors = {
+    /**
+     * Refused, or not done: why
+     */
+    '4XX': Failure;
+    /**
+     * The daemon failed: why
+     */
+    '5XX': Failure;
+};
+
+export type DockPinAddressError = DockPinAddressErrors[keyof DockPinAddressErrors];
+
+export type DockPinAddressResponses = {
+    /**
+     * Successful Response
+     */
+    200: Dock;
+};
+
+export type DockPinAddressResponse = DockPinAddressResponses[keyof DockPinAddressResponses];
 
 export type DeskLocksData = {
     body?: never;

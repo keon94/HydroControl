@@ -39,6 +39,7 @@ class Dock:
             present (bool | None | Unset):
             held (bool | None | Unset):
             address (None | str | Unset):
+            pinned (None | str | Unset):
             fan (int | None | Unset):
             pump (None | str | Unset):
             pump_modes (list[str] | None | Unset):
@@ -73,6 +74,7 @@ class Dock:
     present: bool | None | Unset = UNSET
     held: bool | None | Unset = UNSET
     address: None | str | Unset = UNSET
+    pinned: None | str | Unset = UNSET
     fan: int | None | Unset = UNSET
     pump: None | str | Unset = UNSET
     pump_modes: list[str] | None | Unset = UNSET
@@ -138,6 +140,12 @@ class Dock:
             address = UNSET
         else:
             address = self.address
+
+        pinned: None | str | Unset
+        if isinstance(self.pinned, Unset):
+            pinned = UNSET
+        else:
+            pinned = self.pinned
 
         fan: int | None | Unset
         if isinstance(self.fan, Unset):
@@ -346,6 +354,8 @@ class Dock:
             field_dict["held"] = held
         if address is not UNSET:
             field_dict["address"] = address
+        if pinned is not UNSET:
+            field_dict["pinned"] = pinned
         if fan is not UNSET:
             field_dict["fan"] = fan
         if pump is not UNSET:
@@ -455,6 +465,15 @@ class Dock:
             return cast(None | str | Unset, data)
 
         address = _parse_address(d.pop("address", UNSET))
+
+        def _parse_pinned(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        pinned = _parse_pinned(d.pop("pinned", UNSET))
 
         def _parse_fan(data: object) -> int | None | Unset:
             if data is None:
@@ -815,6 +834,7 @@ class Dock:
             present=present,
             held=held,
             address=address,
+            pinned=pinned,
             fan=fan,
             pump=pump,
             pump_modes=pump_modes,

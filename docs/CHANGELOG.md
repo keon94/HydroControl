@@ -25,16 +25,32 @@
   lighting route is `/api/rgb/lightbar` (was `/api/rgb/chinbar`), the
   profile's keys `lightbar_mode`, `lightbar_color`, `lightbar_brightness`
   and `lightbar_speed` (were `chin_*`), the dock's routes `/api/dock/*`
-  (were `/api/lpp/*`), its log `openchassis.dock` and its environment
-  `OPENCHASSIS_DOCK` and `OPENCHASSIS_DOCK_MAC`. `sudo make install` renames
-  the saved `chin_*` keys, so the lightbar comes back as it was left; a
-  drop-in that sets `OPENCHASSIS_LPP*` needs the new names.
+  (were `/api/lpp/*`), its log `openchassis.dock` and its off switch
+  `OPENCHASSIS_DOCK`. `sudo make install` renames the saved `chin_*` keys,
+  so the lightbar comes back as it was left; a drop-in that sets
+  `OPENCHASSIS_LPP` needs the new name.
 - **The docs name no machine outside `vendors/`.** The lightbar's and the
   cooling dock's write-ups moved next to their code
   (`vendors/components/ite8233.md`, `vendors/brands/eluktronics/lpp.md`);
   the engine's docs describe the concepts.
 - This changelog starts where OpenChassis does; see the README for where
   it came from.
+
+### The dock's address is pinned from the page
+
+- **Cooling dock → Advanced** holds the dock's Bluetooth address. The field
+  checks it as it's typed (six pairs of hex digits joined by colons): it
+  says how far along an address is, and names the first character or pair
+  that can't be one; Pin is offered only for a whole address. Pinned, the
+  link connects to that address and no other, and moves to it from another
+  dock at once; Unpin goes back to finding the dock by its name.
+- `POST /api/dock/address` sets it (`{"address": null}` clears it), checked
+  by the daemon too; `/api/dock` reports it as `pinned`. It is kept with
+  the dock's state, across restarts.
+- **The address no longer comes from the environment.** A drop-in that
+  sets `HYDROC_LPP_MAC` (or, briefly, `OPENCHASSIS_DOCK_MAC`) does nothing:
+  pin the address on the page instead.
+- The message when no dock is found points to Advanced, not the environment.
 
 ### The page is Svelte: `/` serves it, and the old one is gone
 

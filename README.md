@@ -491,13 +491,12 @@ air out of the loop, then your curves take over again. If the dock keeps
 reporting no flow, check the reservoir and the hoses: it shuts itself off
 (lights flashing) when the flow stays down.
 
-Not finding the dock? It must be powered on and in range. To target it by
-address instead of by name:
-
-```bash
-bluetoothctl devices                  # find its MAC
-sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_DOCK_MAC=XX:XX:...
-```
+Not finding the dock? It must be powered on and in range, and it stops
+advertising once it has been connected and left idle: power cycle it and the
+link finds it again. To target it by address instead of by name, pin the
+address under **Cooling dock → Advanced** (`bluetoothctl devices` lists it).
+The field checks the address as you type it; pinned, the link connects to
+that address and no other, and Unpin goes back to finding it by name.
 
 ---
 

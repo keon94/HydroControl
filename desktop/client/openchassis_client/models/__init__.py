@@ -33,6 +33,7 @@ from .difference import Difference
 from .difference_found_type_5 import DifferenceFoundType5
 from .difference_intent_type_5 import DifferenceIntentType5
 from .dock import Dock
+from .dock_address import DockAddress
 from .dock_defaults import DockDefaults
 from .dock_edited import DockEdited
 from .dock_profile import DockProfile
@@ -221,6 +222,7 @@ __all__ = (
     "DifferenceFoundType5",
     "DifferenceIntentType5",
     "Dock",
+    "DockAddress",
     "DockDefaults",
     "DockEdited",
     "DockProfile",

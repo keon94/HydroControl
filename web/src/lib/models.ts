@@ -164,6 +164,17 @@ export interface DockDraft {
   pump: PumpCurve | null;
 }
 
+/**
+ * A Bluetooth address as typed so far. "empty": nothing, so not pinned;
+ * "partial": right so far but not whole; "bad": wrong, and `say` says
+ * where; "ok": whole, with `value` the address upper-case.
+ */
+export interface AddressCheck {
+  readonly state: "empty" | "partial" | "bad" | "ok";
+  readonly say: string;
+  readonly value: string | null;
+}
+
 /** Where the statistics pane sits: under the title bar, or under everything. */
 export type StatsPlace = "top" | "bottom";
 

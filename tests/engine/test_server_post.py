@@ -94,6 +94,25 @@ class PostRoutesAnswerTest(unittest.TestCase):
         self.assertIn("x: Extra inputs are not permitted", body["error"])
         m.assert_not_called()
 
+    def test_dock_address_goes_to_the_dock_service(self):
+        with mock.patch.object(self.d, "ask_dock", return_value={"ok": True, "running": True}) as m:
+            status, _ = self.post("/api/dock/address", {"address": "eb:e8:ba:43:ba:17"})
+        self.assertEqual(status, 200)
+        m.assert_called_once_with({"op": "address", "address": "eb:e8:ba:43:ba:17"})
+
+    def test_dock_address_none_unpins(self):
+        with mock.patch.object(self.d, "ask_dock", return_value={"ok": True, "running": True}) as m:
+            status, _ = self.post("/api/dock/address", {"address": None})
+        self.assertEqual(status, 200)
+        m.assert_called_once_with({"op": "address", "address": None})
+
+    def test_a_dock_address_that_isnt_one_is_refused_and_nothing_sent(self):
+        with mock.patch.object(self.d, "ask_dock", return_value={"ok": True, "running": True}) as m:
+            status, body = self.post("/api/dock/address", {"address": "EB:E8:BA:43:BA"})
+        self.assertEqual(status, 400)
+        self.assertIn("address", body["error"])
+        m.assert_not_called()
+
     def test_gpu_set_replies(self):
         with mock.patch.object(performance.gpumode, "set_mode",
                                return_value={"ok": True, "changed": True, "mode": "dynamic",

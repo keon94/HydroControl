@@ -61,5 +61,5 @@ and verifies every EC write by reading it back.
 - A restart of the server the same boot doesn't apply again: `/run/openchassis`
   marks that this boot's apply is done.
 - The cooling dock's link: `OPENCHASSIS_DOCK=off` in the server's environment
-  (`sudo systemctl edit openchassis-server`) turns it off; `OPENCHASSIS_DOCK_MAC` gives
-  the dock's address.
+  (`sudo systemctl edit openchassis-server`) turns it off. The dock's address
+  is pinned from the page (Cooling dock → Advanced), not the environment.

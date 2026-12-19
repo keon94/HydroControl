@@ -2646,6 +2646,63 @@
         ]
       }
     },
+    "/api/dock/address": {
+      "post": {
+        "tags": [
+          "dock"
+        ],
+        "summary": "Pin Address",
+        "description": "Pin the dock's Bluetooth address, or with none unpin it. Kept across\nrestarts; connected to another address, the link moves to this one.",
+        "operationId": "dock_pin_address",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DockAddress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dock"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Refused, or not done: why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The daemon failed: why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Failure"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "token": []
+          }
+        ]
+      }
+    },
     "/api/locks": {
       "get": {
         "tags": [
@@ -4053,6 +4110,17 @@
             ],
             "title": "Address"
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
           "fan": {
             "anyOf": [
               {
@@ -4355,6 +4423,26 @@
         ],
         "title": "Dock",
         "description": "The dock's link and, when it runs, the dock as last heard: present\nor not, its fan and pump, the curves in force (None: the system's),\nthe light, the flow meter, the fill routine. Its writes can't be\nconfirmed: they are what was asked (`verified` false)."
+      },
+      "DockAddress": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DockAddress",
+        "description": "The dock's Bluetooth address to pin, XX:XX:XX:XX:XX:XX in hex\ndigits; None unpins it, and the link finds the dock itself."
       },
       "DockDefaults": {
         "properties": {

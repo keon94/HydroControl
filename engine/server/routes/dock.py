@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from engine.server.deps import DaemonDep, answer
 from engine.server.models.base import Request
-from engine.server.models.dock import (Dock, DockEdited, DockProfileName, DockProfileRename,
+from engine.server.models.dock import (Dock, DockAddress, DockEdited, DockProfileName, DockProfileRename,
                                        DockProfiles, DockProfileSave, Light, Prime)
 from engine.server.models.settings import engine
 from engine.server.routing import router
@@ -79,3 +79,10 @@ def disconnect(d: DaemonDep) -> Dock:
 def reconnect(d: DaemonDep) -> Dock:
     """A rescan, then connect: it can take the scan's timeout twice over."""
     return Dock.model_validate(d.ask_dock({"op": "reconnect"}, timeout=40.0))
+
+
+@routes.post("/api/dock/address", response_model_exclude_unset=True)
+def pin_address(d: DaemonDep, body: DockAddress) -> Dock:
+    """Pin the dock's Bluetooth address, or with none unpin it. Kept across
+    restarts; connected to another address, the link moves to this one."""
+    return Dock.model_validate(d.ask_dock({"op": "address", "address": body.address}))

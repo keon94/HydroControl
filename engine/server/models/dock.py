@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
+
+from engine.dock.address import PATTERN as ADDRESS_PATTERN
 
 from engine.server.models.base import ApiModel, Request
 
@@ -137,6 +139,7 @@ class Dock(ApiModel):
     present: bool | None = None
     held: bool | None = None
     address: str | None = None
+    pinned: str | None = None
     fan: int | None = None
     pump: str | None = None
     pump_modes: list[str] | None = None
@@ -167,6 +170,13 @@ class Dock(ApiModel):
 
 class Prime(Request):
     cancel: bool = False
+
+
+class DockAddress(Request):
+    """The dock's Bluetooth address to pin, XX:XX:XX:XX:XX:XX in hex
+    digits; None unpins it, and the link finds the dock itself."""
+
+    address: str | None = Field(default=None, pattern=ADDRESS_PATTERN)
 
 
 class DockProfile(ApiModel):

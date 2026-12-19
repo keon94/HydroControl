@@ -147,7 +147,9 @@ it is connected the machine is on the dock's cooling, which the family's
 `dock:` names (for example `cooling: water`); otherwise it is on air. This is
 independent of the dock service: it follows the link, not `bleak`.
 
-**Connecting.** The order is: `OPENCHASSIS_DOCK_MAC` -> the remembered address
+**Connecting.** An address the owner pinned (`POST /api/dock/address`,
+Cooling dock -> Advanced on the page; kept with the dock's state) is the only
+one tried. Otherwise the order is: the remembered address
 -> whatever BlueZ already knows -> a scan -> **a directed BlueZ connect
 (`bluetoothctl connect <addr>`), then attach again**. The last step is for a
 dock that stops advertising once it has been connected and dropped: a scan
