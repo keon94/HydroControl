@@ -8,7 +8,7 @@ memory with visible vertical seams -- content read back with the wrong stride,
 then frozen, because no new frame ever lands.
 
 It matters to this project specifically, because our own Graphics mode switch
-causes it: dGPU-only removes the iGPU from the PCI bus (README, "GPU mode"),
+causes it: dGPU-only removes the iGPU from the PCI bus (docs/guide.md, "GPU mode"),
 leaving NVIDIA as the only render node. Falling back to shared memory costs a
 little CPU on a 1 Hz dashboard and nothing anyone will see.
 

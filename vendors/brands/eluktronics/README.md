@@ -90,7 +90,7 @@ What the old code did on the G1, all measured there:
 | **Fan curves** | your own curve driven by the EC's own tables — CPU and GPU independently, with hysteresis |
 | **Graphics mode** | Dynamic · dGPU only · iGPU only — a real firmware switch, applied at the next reboot |
 | **Platform toggles** | Fn lock, Super key, touchpad hotkey, AC auto-boot, USB powershare |
-| **Factory colour profile** | your panel's own factory calibration, fetched as Control Center does and applied through hyprmoncfg — see [the README](../../../README.md#factory-colour-profile) |
+| **Factory colour profile** | your panel's own factory calibration, fetched as Control Center does and applied through hyprmoncfg — see [the guide](../../../docs/guide.md#factory-colour-profile) |
 | **Lock keys** | Num Lock and Caps Lock on the built-in keyboard: set now, restored at boot, resume and login |
 
 **Not yet:** battery calibration, display refresh-rate switching and the cooling
@@ -111,6 +111,32 @@ The Liquid Propulsion Package, the family's Bluetooth LE liquid cooler: its
 frames, pump codes, fill routine, light and what was learned connecting to it
 are in [`lpp.md`](lpp.md), beside its adapter (`lpp.py`). The lightbar is an
 ITE 8233: [`vendors/components/ite8233.md`](../../components/ite8233.md).
+
+**Using it.** With `bleak` importable by root (`sudo pacman -S python-bleak`,
+`sudo dnf install python3-bleak`, then `sudo make install`), the server finds
+the dock by its name and the page shows a **Cooling dock** section: fan and
+pump curves, the dock's light (on the **Lighting** page: static, breathing,
+rainbow and breathing rainbow, and on the LCT22002 also spiral, rotating
+rainbow and fast colour wave), and the fill routine.
+
+- **One owner.** [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP)
+  can't hold the link at the same time. Disable it, don't just stop it, or
+  the two race for the dock at every boot:
+  `systemctl --user disable --now lpp-daemon`.
+- **What's shown is what was sent.** The dock acknowledges no write, and
+  forgets its settings when it loses power, so the server re-sends them on
+  every connect. What it does report is its flow meter: "coolant flowing" or
+  "no coolant flow" on the page, and each change in the journal
+  (`journalctl -u openchassis-server | grep flow`).
+- **Fill & bleed air.** After filling the reservoir or reconnecting the hoses,
+  press **Start filling**: the pump pulses at full duty for about a minute,
+  the fan at 50 %, then the curves take over again. If the dock keeps
+  reporting no flow, check the reservoir and hoses: after about 30 s without
+  flow it shuts itself off, lights flashing.
+- **Not found?** It must be on and in range, and it stops advertising once it
+  has been connected and left idle: power cycle it and the link finds it
+  again. To connect to one address only, pin it under **Cooling dock →
+  Advanced** (`bluetoothctl devices` lists it).
 
 ## GPU mode
 

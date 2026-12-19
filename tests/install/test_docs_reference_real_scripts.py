@@ -80,7 +80,7 @@ class ExistsTest(unittest.TestCase):
     def test_readme_commands_name_scripts_that_exist(self):
         """Code blocks only. Prose may name a retired tool while explaining
         what it established."""
-        for doc in ("README.md", "tools/README.md",
+        for doc in ("README.md", "docs/guide.md", "tools/README.md",
                     "tools/diagnostics/hydroc16_g1/README.md"):
             self.check(f"{doc} (bash blocks)", bash_blocks(read(doc)))
 
@@ -91,7 +91,8 @@ class ExistsTest(unittest.TestCase):
         offered = set()
         for name in INSTALLER + ("make-bundle.sh",):
             offered |= scripts_in(read(name))
-        offered |= scripts_in(bash_blocks(read("README.md")))
+        for doc in ("README.md", "docs/guide.md"):
+            offered |= scripts_in(bash_blocks(read(doc)))
         back = sorted(set(retired) & {os.path.basename(s) for s in offered})
         self.assertEqual(back, [], f"retired and still offered: {back}")
 

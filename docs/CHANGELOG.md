@@ -36,6 +36,24 @@
 - This changelog starts where OpenChassis does; see the README for where
   it came from.
 
+### The README is about how a machine is described
+
+- **The README is short, and leads with `config/` and `vendors/`**: what
+  each holds, a register and a mode as YAML, the class that writes them,
+  and how a machine is identified. It names no vendor outside the machines
+  table and the fork's history.
+- **`docs/guide.md`** takes what the README carried about running it:
+  requirements per distribution, install, the API token, troubleshooting,
+  GPU mode, colour profiles, safety and reporting a problem. Its keyboard
+  advice now says what `doctor` does: `ite8291r3-ctl` is installed
+  globally, for root.
+- **`docs/architecture-backend.md` and `docs/architecture-ui.md`**: Mermaid
+  diagrams of the layers, identifying the machine, a change end to end, the
+  services, and the page's parts, event stream and editing.
+- The cooling dock's use (one owner, flow, fill & bleed, an address that
+  stops advertising) is on its brand's page,
+  `vendors/brands/eluktronics/README.md`.
+
 ### The dock's address is pinned from the page
 
 - **Cooling dock → Advanced** holds the dock's Bluetooth address. The field

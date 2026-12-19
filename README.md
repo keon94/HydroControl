@@ -3,16 +3,114 @@
 [![CI](https://github.com/keon94/OpenChassis/actions/workflows/ci.yml/badge.svg)](https://github.com/keon94/OpenChassis/actions/workflows/ci.yml)
 
 Linux control for laptops whose maker ships only a Windows control centre:
-performance modes, GPU mode, fans and temperatures, battery charging policy,
-keyboard and lightbar RGB, and an external cooling dock. It runs as a browser
-UI, a desktop app and a tray icon on one small privileged daemon.
+performance modes, power limits, fans, GPU mode, battery charging, keyboard
+and lightbar RGB, and external peripherals such as a cooling dock. One small
+privileged daemon serves a browser page, a desktop window and a tray icon.
 
-OpenChassis is an engine, not a port for one model. What a machine is lives
-apart from the application: its data in `config/`, the code that drives it in
-`vendors/` ([docs/declarative-vendors.md](docs/declarative-vendors.md)). The
-engine, the daemon and the UI only ask the machine what it can do, so each
-machine supports what its description says, and nothing else is written.
-Adding a machine means describing it, not changing the application.
+OpenChassis is an engine, not a port for one model. **A laptop's firmware is
+described, not programmed into the app**: what the machine is lives in
+`config/` as data, the few things that need code live in `vendors/`, and
+the engine, daemon and UI only ask the machine what it can do. A new
+machine is a new description; the application doesn't change.
+
+## How a machine is described
+
+| | What it holds | Written as |
+|---|---|---|
+| **`config/`** | Every fact about the hardware: how to identify the machine (DMI, CPU and GPU silicon), how to reach its EC, its named registers with their bits and whether each may be written, the firmware versions each was measured on, its modes, its power-limit bounds, its peripherals (USB ids, key matrix, Bluetooth dock) and the labels the UI shows | YAML, checked against JSON Schema in `config/schema/`, at three levels: core, chassis, brand |
+| **`vendors/`** | What a description can't say: the order of writes, waiting for the firmware to confirm, protocol frames. One class per machine variant, composing shared parts (a chassis's EC transport, UEFI variables, AMD's SMU, cpufreq) | Python, implementing the capability interfaces in `vendors/protocols.py` |
+| **`engine/`** | The daemon, its services, the API and the page. It knows no machine, register or driver: it asks for a capability (`machine.supports("modes")`) and calls it | Python, TypeScript |
+| **`patches/`** | Additions to the stock kernel driver for machines it doesn't know yet, built by DKMS for each kernel | C (GPL-2.0) |
+
+A register and a mode, as data (`config/brands/<brand>/<family>.yaml`):
+
+```yaml
+registers:
+  mode:
+    addr: 0x0751
+    access: rw                 # never written unless measured, and marked so
+    description: The performance mode. One write does what a press of the button does.
+    fields:
+      fan_boost: { bit: 6, description: Both fans to full until cleared. }
+modes:
+  office:
+    value: 0xA0
+    label: Office              # what the UI shows
+    description: The machine's own quiet mode. 45 W sustained and short.
+    cpu_power: { sustained: 45, short: 45 }
+```
+
+The variant's class asks for registers by name, and checks the firmware
+took the write (`vendors/brands/<brand>/<family>/<model>.py`):
+
+```python
+@variant("<brand>/<family>/<model>-<cpu>-<gpu>")
+class Model(MachineProtocol):
+    CAPABILITIES = frozenset({"modes", "fan_boost", "cpu_power", "fan_curve"})
+    FOLLOW_S = 2.0
+
+    def apply_mode(self, mode: str) -> None:
+        value = self.data.data["modes"][mode]["value"]
+        self.ec.write("mode", value)
+        mask = self.ec.mask("mode_record", "beast", "office")
+        if self.ec.wait_for("mode_record", mask, value & mask, self.FOLLOW_S) is not None:
+            raise MachineError("the firmware did not take it")
+```
+
+At start, `vendors.loader.detect()` validates every file, matches the
+machine to exactly one variant, picks the data measured on its EC and BIOS
+versions, and builds its class. Anything short of one clean match leaves
+the machine unidentified, and nothing is written.
+
+**Adding a machine:** measure it, add a variant to its family's YAML, add
+its class composing its chassis's parts, and a `patches/` entry if the stock
+driver doesn't know it. The full design is
+[docs/declarative-vendors.md](docs/declarative-vendors.md); the rules for
+editing machine data are in [config/brands/README.md](config/brands/README.md).
+
+## Machines
+
+| Machine | Status | Details |
+|---|---|---|
+| **Eluktronics HYDROC-16 G2** | Developed on. Each control is unlocked once it has been measured on this machine. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
+| **Eluktronics HYDROC-16 G1** | Supported, **untested**: measured on one, but the code that writes it was rewritten since. The app says so. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
+
+Both are on the Uniwill chassis ([vendors/chassis/uniwill](vendors/chassis/uniwill/README.md)),
+whose `tools/compat_probe.py` says whether another Uniwill laptop is close
+enough to try. The app shows only what your machine supports, and says why
+a control is missing.
+
+> **Beta.** This writes to your laptop's embedded controller. Read
+> [Safety](docs/guide.md#safety) first. The installer refuses a machine
+> that isn't in `config/`.
+
+## Install
+
+```bash
+make check      # what's missing, in your distribution's terms; changes nothing
+make install    # deploy to /opt/openchassis and install (asks for sudo)
+openchassis     # or OpenChassis in the application menu
+```
+
+`make install` sets up the kernel driver through DKMS where the machine
+needs one, and one systemd service, `openchassis-server`, that re-applies
+your settings after every power cycle and resume (the EC forgets them) and
+serves the page on `127.0.0.1:8781`. Requirements per distribution, the
+API token, GPU mode, colour profiles and troubleshooting (`make doctor`,
+`make repair`) are in [docs/guide.md](docs/guide.md).
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/guide.md](docs/guide.md) | Installing, using and troubleshooting it; safety; reporting a problem |
+| [docs/declarative-vendors.md](docs/declarative-vendors.md) | `config/` and `vendors/`: the schemas, the classes, identification, the write guard, the kernel driver, adding a machine |
+| [docs/architecture-backend.md](docs/architecture-backend.md) | Diagrams: the layers, identifying the machine, a change end to end, the services |
+| [docs/architecture-ui.md](docs/architecture-ui.md) | Diagrams: who shows the page, inside the page, the event stream, editing |
+| [docs/DESIGN.md](docs/DESIGN.md) | The design: why a daemon, the services, the API, storage, privileges |
+| [docs/ui.md](docs/ui.md), [web/README.md](web/README.md) | The UI's principles; the page's code |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Orientation for whoever works on it next |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | What changed since the fork |
 
 ## Where it comes from
 
@@ -23,533 +121,20 @@ one machine, the HYDROC-16 G1. Its EC findings, the lightbar and dock
 protocols, and its safety rules are the ground this project stands on. The
 fork was taken at HydroControl's commit `4a75553` (2026-12-03).
 
-The two aim at different things. HydroControl is the control centre for the
-HYDROC-16 G1. OpenChassis takes that work and makes the machine a
-description: the HYDROC-16 G1 and G2 are its first two, kept in `config/` and
-`vendors/` like any other, and the rest of the tree names no machine. Since
-the fork, the engine has been reworked around that (a vendor layer, a typed
-HTTP API with a server-sent event stream, a Svelte page, a tray icon, SQLite
-storage), the G2 was added, and the project was renamed. HydroControl's
-releases (0.9.0 to 0.9.11) are its own; [the changelog](docs/CHANGELOG.md)
-starts at the fork.
-
-## Machines
-
-| Machine | Status | Details |
-|---|---|---|
-| **Eluktronics HYDROC-16 G2** | Developed on. Partly supported: each EC control is unlocked only after it has been measured on this machine. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
-| **Eluktronics HYDROC-16 G1** | Supported, **untested**: nobody working on the project has one any more. Its data was measured on one, but the code that writes it was rewritten since and hasn't run on a G1. The app says so in a banner. Check each change takes, and report what doesn't. | [vendors/brands/eluktronics](vendors/brands/eluktronics/README.md) |
-
-Both are on the Uniwill chassis, described in
-[vendors/chassis/uniwill](vendors/chassis/uniwill/README.md).
-
-> **Beta.** This writes to your laptop's embedded controller. Read
-> [Safety](#safety) before you start. The installer refuses to run on a machine
-> that isn't in `config/`, by design.
-
----
-
-## What works
-
-It depends on the machine: each machine's page above says what was measured on
-it and what is still read-only. The app shows only what your machine supports,
-and says why a control is missing.
-
-**Not yet on any machine:** battery calibration, display refresh-rate
-switching and the cooling dock's auto mode. Also not yet: switching to
-iGPU-only *without* a reboot — the firmware path always needs one.
-
----
-
-## Requirements
-
-- A machine in `config/` (see [Machines](#machines)). The installer checks DMI
-  and stops otherwise.
-- A kernel new enough for your machine's driver (its page says which; 7.3 for
-  the HYDROC-16 G2), with matching headers, `gcc`, `make`, `dkms`, `patch`, and
-  the network when a kernel is installed (DKMS fetches the driver's source for it)
-- `python3` ≥ 3.10
-- `acpi_call` — how the daemon reaches the EC on the machines that need it
-- `pipx` + `ite8291r3-ctl` — for keyboard RGB. `make check` flags it if
-  missing; install it **globally** with `sudo pipx install --global ite8291r3-ctl`.
-  The daemon runs as root and will not load a copy from your home. Versions **0.3 and 0.4**
-  both work; `doctor` prints which one you have
-- `bleak` — only if you own a **cooling dock**. Optional; without it
-  everything else works and the dock section simply does not appear
-
-`make check` names what is missing in your distribution's terms. It knows
-Arch and its derivatives (CachyOS, EndeavourOS, Manjaro), Fedora, and
-openSUSE (untested); anything else gets generic names. For example, on
-CachyOS / Arch:
-
-```bash
-paru -S base-devel dkms acpi_call-dkms python python-pipx linux-cachyos-headers
-sudo pipx install --global ite8291r3-ctl
-```
-
-On Fedora, which does not package `acpi_call`:
-
-```bash
-sudo dnf install dkms gcc make kernel-devel-$(uname -r) python3 pipx
-git clone https://github.com/nix-community/acpi_call.git
-make -C acpi_call dkms.conf && sudo make -C acpi_call dkms-add dkms-build dkms-install
-sudo pipx install --global ite8291r3-ctl
-```
-
-The installer needs systemd and a writable `/usr`: image-based systems
-(Silverblue, Bazzite, NixOS) are refused before anything changes. With Secure
-Boot on, enrol DKMS's signing key once (`make check` prints the command).
-
----
-
-## Install
-
-```bash
-git clone <repo> OpenChassis && cd OpenChassis
-make check      # verify prerequisites, change nothing
-make install    # deploy to /opt and install (asks for sudo); again after a pull
-make doctor     # later: check the install and the hardware (asks for sudo)
-make repair     # fix what doctor finds broken
-make clients    # after changing a route: regenerate web/client and desktop/client (uv + npm)
-```
-
-The logic lives in the `install/` package: `install.py` does what is the same
-everywhere, and one module per distribution (`arch.py`, `fedora.py`,
-`opensuse.py`, implementing `platform.py`) answers what is not.
-
-Root never runs your checkout. `make install` first copies it to
-`/opt/openchassis` -- the files git tracks, owned by root and writable by
-nobody else -- and installs that copy: the service, the launcher and the shell
-plugins all run it. Anything that can write to your home could otherwise change
-what root runs at the next restart. So an update is `git pull && make install`;
-an edit in the checkout does nothing until then. A bundle (`make-bundle.sh`)
-deploys the same way.
-
-When your machine's kernel driver doesn't know the machine yet, the installer
-sets up a DKMS package that, whenever a kernel is installed, fetches the stock
-driver source for that kernel and builds it with the machine's entry from
-`patches/` (nothing is built once the stock driver knows the machine). It sets
-the driver to load at boot, and installs one systemd service, `openchassis-server`,
-enabled at boot, that re-applies EC settings after every power cycle and resume
-and serves the app.
-
-Running `make install` again (after a `git pull`, say) deploys the new copy,
-rebuilds the driver only when its package changed, and only for kernels that
-don't have it yet, then updates the rest and restarts the daemon. `make install
-REBUILD=1` rebuilds it anyway.
-
-Where your desktop shell has them, it also adds the
-[DankMaterialShell bar plugin](desktop/plugins/dms/README.md) and the matugen
-palette, for the user who ran `sudo`.
-
-Then launch **OpenChassis** from your application menu, or:
-
-```bash
-openchassis
-```
-
-The desktop app is a window around the UI that `openchassis-server` serves. If the
-service isn't running, the app offers to start it through a normal
-authentication dialog. If GTK4 / WebKitGTK are not installed the installer
-skips the window; **http://127.0.0.1:8781** in a browser still shows the UI,
-but changing settings needs the app, which passes the daemon's token.
-
-It binds to loopback only — nothing is exposed to your network. Opened in a
-plain browser the page is **read-only**: every change needs the token in
-`/run/openchassis/token`, which only root and the user at the keyboard can read, and
-the OpenChassis window passes it for you. Scripts send it as a header:
-
-```bash
-curl -H "X-OpenChassis-Token: $(cat /run/openchassis/token)" -X POST ...
-```
-
----
-
-## Why it needs root, and why there's a daemon
-
-Two things are unavoidable on this kind of hardware:
-
-**Root.** EC access goes through `/proc/acpi/call`, and the keyboard needs raw
-USB. Neither is available unprivileged. The daemon holds root; the UI in your
-browser does not.
-
-**A daemon.** The EC keeps most settings in **volatile memory** — the
-performance mode, and on some machines the charging profile and the CPU power
-limits too. They revert to factory defaults on every power cycle. Windows solves this with a background service; so do we.
-Without it, nothing you configure survives a reboot.
-
-This is why the UI shows a drift banner after booting: it reads *actual hardware
-state* rather than trusting a saved preference, and tells you when the two
-disagree. **"Re-apply" pushes your saved settings back.**
-
----
-
-## Something's wrong
-
-**The app tells you.** When a check fails — most often after a kernel or system
-update — a banner appears at the top of the UI naming what broke, why, and what
-fixes it. If it is the kernel module, there is a **Repair** button that rebuilds
-and reloads it in place. You should not need to know that a system update means
-re-running the installer.
-
-The same diagnosis is available from the terminal:
-
-```bash
-make doctor          # or: sudo python3 -m engine.cli doctor
-```
-
-### A change didn't take, and you want to know why
-
-The daemon logs every change it makes, the old value and the new, every one
-it refused and why, and a traceback for anything that broke. It starts by
-saying which build it is and which machine it found:
-
-```bash
-journalctl -u openchassis-server -f            # follow it
-journalctl -u openchassis-server -p warning    # just what went wrong
-```
-
-The app shows the same log: **Settings → Show logs** opens a pane on the right with
-the daemon's last 5000 lines and each new one as it's written, with a search box
-that looks back through them. The journal keeps more, and every earlier run.
-
-It runs as a service, started at boot. To restart it, use `sudo systemctl
-restart openchassis-server`, not a second `sudo python3 -m engine.server`: a second
-copy can't have the port, and says so.
-
-### "hwmon is down" / most controls missing
-
-The kernel module isn't loaded. Most often a **kernel update** — the module is
-built against one kernel version and rejected by the next:
-
-```bash
-make repair
-```
-
-That rebuilds and reinstalls it — the **Repair** button in the UI runs the same
-code. It only acts on what `doctor` reports broken: a module to rebuild,
-`acpi_call` to load, or a driver to reload when the EC stops listening. With DKMS this should not recur, since the module rebuilds itself on
-kernel updates — unless a kernel was installed offline, when DKMS couldn't fetch
-the driver's source; Repair builds it then. If it keeps happening, `doctor` will
-report the driver as "NOT DKMS-managed", and Repair registers it properly.
-
-### A control is greyed out or missing
-
-It isn't one of your machine's capabilities yet: each is unlocked only once it
-has been measured on that machine. Your machine's page (see
-[Machines](#machines)) says which, and `engine.cli status` lists what the
-machine supports and why the rest is unavailable.
-
-### Keyboard RGB unavailable
-
-`doctor` names the actual reason — read what it says beside the check rather
-than guessing, because the three causes need different fixes:
-
-```bash
-sudo python3 -m engine.cli doctor
-```
-
-**"ite8291r3_ctl not installed"** — install it *as the user who runs the
-daemon*. Under `sudo` the library is found via `SUDO_USER`'s home, so installing
-it as root only will not help:
-
-```bash
-pipx install ite8291r3-ctl
-```
-
-**"ITE keyboard (048d:600b) not found on the USB bus"** — confirm the device is
-actually there. If `lsusb` lists it and this still fails, that is a bug worth
-reporting:
-
-```bash
-lsusb | grep -i 048d
-```
-
-**"...has no attribute 'usb_channel'" or "an API this build does not know how to
-drive"** — `ite8291r3-ctl` changed its API between releases. 0.3 and 0.4 are both
-supported; anything newer may not be. `doctor` prints the version beside the
-keyboard check. Report it, and pin a known-good release meanwhile:
-
-```bash
-pipx install --force ite8291r3-ctl==0.4
-```
-
-**Colours apply but revert, or writes fail intermittently** — something else is
-holding the device. One owner per device: openchassis-server drives the keyboard
-and the lightbar, so stop anything else that talks to `048d:600b` or
-`048d:7001` (an old `kbctrld` from earlier versions, OpenRGB):
-
-```bash
-systemctl status kbctrld     # left over from an older install? disable it
-```
-
-### The UI looks stale after an update
-
-Hard-reload the page: `Ctrl+Shift+R`.
-
----
-
-## Diagnostic scripts
-
-The scripts in `tools/` ship alongside the app ([tools/README.md](tools/README.md)).
-None is needed for normal use — they exist so you can answer hardware questions
-on *your* machine instead of trusting what was observed on the development one.
-The lightbar ones write only to the lightbar, which is volatile: a full power
-cycle clears anything they do. A chassis may have its own, described on its page.
-
-### Lightbar effects
-
-Which effects the lightbar runs, and how that was established, is in
-[vendors/components/ite8233.md](vendors/components/ite8233.md). A bar that
-disagrees with its table is a firmware difference worth reporting.
-
-### `tools/lb_set_color.py` — set the lightbar from a script
-
-A minimal one-shot setter with no dependencies on the rest of the app — useful
-for confirming the bar responds at all without starting the daemon, and for
-driving it from your own scripts:
-
-```bash
-sudo python3 tools/lb_set_color.py FF8800          # solid colour
-sudo python3 tools/lb_set_color.py FF8800 40       # solid colour, brightness 40/100
-sudo python3 tools/lb_set_color.py --breathe 5 100 8CBF73   # speed, brightness, colour
-sudo python3 tools/lb_set_color.py --off
-sudo python3 tools/lb_set_color.py --test          # walk through colours interactively
-```
-
----
-
-## GPU mode — iGPU / dGPU / Dynamic
-
-Set this from **System → Graphics mode** in the app, in the BIOS, or from the
-command line. Either way the BIOS applies the change at the next boot, so **a
-reboot is always required**. Which modes your machine has, and where its
-firmware keeps the setting, is on its page.
-
-```bash
-sudo python3 tools/gpu_mode.py              # show the current mode
-sudo python3 tools/gpu_mode.py --set dynamic
-```
-
-> [!WARNING]
-> **iGPU-only can leave you without a desktop, and the only way back is the BIOS.**
-> Reported on a LUKS-encrypted machine: the root filesystem decrypted, then no
-> session ever started. If your system has been configured to expect the
-> discrete GPU — an `/etc/X11/xorg.conf` pinning a `BusID`, which **EnvyControl
-> writes**, or environment variables naming `nvidia` or a specific
-> `/dev/dri/card*` — those stop being true the moment the dGPU leaves the bus.
->
-> The app now checks for this before writing and lists what it finds. From the
-> command line there are two gates, for two different mistakes:
-> `sudo python3 tools/gpu_mode.py --set igpu` asks you to type the mode name before
-> it writes anything — pass `--yes` to skip that — and refuses outright unless
-> you also pass `--accept-risks` when the pre-flight found something.
->
-> **Recovery: enter the BIOS setup at power-on and set the graphics mode back
-> there.** The BIOS writes the same setting and needs no working Linux.
->
-> Switching from **dGPU-only** to iGPU-only is the riskiest jump on a machine
-> whose iGPU leaves the PCI bus in dGPU-only — nothing can verify it works
-> first. Go via **Dynamic**, reboot, confirm the desktop comes up on the iGPU,
-> then switch.
-
-**One side effect worth knowing about before you pick dGPU only.** With the
-iGPU off the bus, NVIDIA is the only GPU anything can render on, and WebKitGTK's
-frame sharing is unreliable there — application windows built on it, this one
-included, can dissolve into horizontal streaks after a few minutes and need
-reopening. OpenChassis detects that case and works around it for its own
-window, so you should not see it here; other GTK/WebKit apps on your desktop
-may still be affected.
-
-**This is a real hardware switch, not a software preference.** It is worth being
-clear about the difference, because it is easy to conflate: `envycontrol` and
-similar tools change which GPU the graphics stack *renders* on. They cannot move
-the display mux or remove a GPU from the bus, on this or any laptop. Selecting
-iGPU-only here genuinely powers down the discrete GPU, which is why the battery
-saving should be larger than any software-only approach — though nobody has yet
-put a number on it, and it would be worth measuring rather than assuming.
-
-**This is a firmware setting, and that makes it different.** Everything else this
-application touches lives in volatile EC RAM, where a full power cycle restores
-factory defaults. EFI variables are not volatile: a power cycle will not undo a
-GPU mode change. Changing it back — from the app or from the BIOS — will.
-
-It is not, however, a hack. The maker's Windows app writes the same firmware
-setting from userspace and then asks you to restart; that is what its
-"restart required" warning is. Doing it from Linux is the same mechanism, not a
-workaround for a missing one.
-
-The app only ever writes values the firmware itself produced, refuses
-to act if the firmware holds anything it does not recognise (or, where the
-setting is mirrored, if the copies disagree), and backs it up before writing. It asks for confirmation because the change
-outlives a power cycle, not because it is unsafe.
-
----
-
-## Factory colour profile
-
-On machines whose maker keeps one, each panel was measured at the factory and
-its ICC profile is held on the maker's server, looked up by your machine's
-serial number. The Windows app's colour management "Restore" fetches it; so
-does this:
-
-```bash
-sudo python3 -m engine.cli icc fetch     # or "Get factory profile" in System
-python3 -m engine.cli icc apply          # as yourself, not root
-```
-
-Fetching sends your serial number and panel model to that server — for a
-Uniwill chassis, `iccprofile.uniwill.com.tw`, over plain HTTP, the only way it
-answers, and exactly what the Windows app does. The profile is stored in
-`/var/lib/openchassis/icc/`.
-
-`icc apply` is for **Hyprland with hyprmoncfg**: it adds the profile to every
-saved hyprmoncfg profile that includes the built-in panel, and to the current
-rule, backing up each file as `*.openchassis-bak`. hyprmoncfg regenerates the live
-file on every display change, so a layout that is not saved as a profile loses
-the line at the next hotplug — `hyprmoncfg save NAME`, then apply again.
-
-Without hyprmoncfg, add `icc = "/var/lib/openchassis/icc/<panel>-factory.icc"` to
-the panel's monitor rule yourself (`icc status` prints the exact line). On
-GNOME or KDE, import the file in the colour settings.
-
----
-
-## Safety
-
-**EC settings are volatile.** Everything this writes lives in EC RAM and clears
-on a full power cycle. If you get the machine into a state you don't like,
-**shut down fully and boot again** — the EC returns to factory defaults. That is
-a genuinely good safety property and worth remembering.
-
-**The one exception is graphics mode.** It lives in EFI variables, which are
-non-volatile — a power cycle will not undo a change there, unlike everything
-else here. The app can write it, behind a confirmation, using only values the
-firmware itself produced; changing it back from the app or the BIOS is what
-undoes it.
-
-**The model guard is not decoration.** EC register layouts differ between
-chassis. The same address that sets a power limit here could mean something else
-entirely on another board. Don't bypass the DMI check.
-
-**Power limits are bounded** by what the machine's description allows; the UI
-warns you before a setting that leaves the machine sluggish.
-
-**Writes are verified.** Every EC write is read back and confirmed. The firmware
-accepts some writes it then ignores — the daemon catches that and reports a
-failure rather than claiming success.
-
----
-
-## The cooling dock
-
-The dock described so far is Eluktronics' **LPP** (Liquid Propulsion Package).
-If you have it, OpenChassis can drive its fan and pump, and its light. It is a
-Bluetooth LE device, not part of the laptop: `openchassis-server` holds its link on
-a thread of its own, and the UI shows a **Cooling dock** section once it's
-connected. The light is on the **Lighting** page: the system's (left as the
-dock sets it), off, or static, breathing, rainbow or breathing rainbow, and
-on the LCT22002 also spiral, rotating rainbow and fast colour wave.
-
-On a machine whose family has the dock in `config/`, the server looks for it,
-provided bleak is importable by root:
-
-```bash
-sudo pacman -S python-bleak                    # must be importable BY ROOT
-sudo make install
-```
-
-With no dock in range it rescans once a minute. If you don't have one, or
-want another program to drive it, turn the link off:
-
-```bash
-sudo systemctl edit openchassis-server     # add, under [Service]: Environment=OPENCHASSIS_DOCK=off
-sudo systemctl restart openchassis-server
-```
-
-**One owner per device.** If you already run [LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP),
-stop it first — two processes cannot hold the same BLE connection:
-
-```bash
-systemctl --user disable --now lpp-daemon
-```
-
-**Disable it, do not just stop it.** If both are enabled they will race for the
-BLE connection at every boot, and which one wins is a coin toss.
-
-The dock forgets its settings when it loses power, the same way the EC does, so
-OpenChassis saves what you set and re-sends it on every reconnect. Bluetooth
-writes here are unacknowledged, so the values shown are what was *sent*. What
-the dock does report is its flow meter: the page shows "coolant flowing" or
-"no coolant flow", and each change goes to the journal
-(`journalctl -u openchassis-server | grep flow`).
-
-**Fill & bleed air.** After filling the reservoir or reconnecting the hoses, or
-when the dock reports no flow, press **Start filling** on the dock's page. The
-pump pulses at full duty for about a minute, with the fan at 50 %, to push the
-air out of the loop, then your curves take over again. If the dock keeps
-reporting no flow, check the reservoir and the hoses: it shuts itself off
-(lights flashing) when the flow stays down.
-
-Not finding the dock? It must be powered on and in range, and it stops
-advertising once it has been connected and left idle: power cycle it and the
-link finds it again. To target it by address instead of by name, pin the
-address under **Cooling dock → Advanced** (`bluetoothctl devices` lists it).
-The field checks the address as you type it; pinned, the link connects to
-that address and no other, and Unpin goes back to finding it by name.
-
----
+HydroControl is the control centre for the HYDROC-16 G1. OpenChassis takes
+that work and makes the machine a description: the HYDROC-16 G1 and G2 are
+its first two, kept in `config/` and `vendors/` like any other, and the rest
+of the tree names no machine. HydroControl's releases (0.9.0 to 0.9.11) are
+its own; [the changelog](docs/CHANGELOG.md) starts at the fork.
 
 ## Licence
 
-**MIT** — see [LICENSE](LICENSE). Copyright (c) 2026 Keon Amini, and (c) 2026
-the HydroControl contributors for the work it was forked from. Use it, fork it,
-ship it; keep the copyright and permission notice with any substantial portion
-you redistribute.
+**MIT** ([LICENSE](LICENSE)): Copyright (c) 2026 Keon Amini, and (c) 2026 the
+HydroControl contributors for the work it was forked from.
 
-One carve-out: **`patches/` is GPL-2.0-or-later**, because it is compiled into
-the kernel's GPL platform drivers. The driver's own source isn't in this
-repository; DKMS fetches it for each kernel. That is a one-way boundary — MIT
-code may be used inside a GPL work, but nothing may be copied out of
-`patches/` into `engine/`, `install/` or `vendors/`.
-
-`ite8291r3-ctl` and `acpi_call` are GPL-2.0 and are installed separately by you;
-they are not redistributed here.
-
-The LPP Bluetooth protocol was established by
-[LibreLPP](https://github.com/Sebastian-Alexis/LibreLPP) (MIT, Copyright (c)
-2024 sra). Our implementation is written against those protocol facts rather
-than copied from that code, but the knowledge is theirs — see
-[vendors/brands/eluktronics/lpp.md](vendors/brands/eluktronics/lpp.md). The fill routine and the flow meter are
-documented by [watercooler-manager](https://github.com/tomups/watercooler-manager)
-and Uniwill Control Utility (both GPL-3.0); only those facts are used, no code.
-
-Hardware details throughout — register addresses, packet layouts, bit
-assignments — are facts about the machine and carry no licence. Where they came
-from a published driver, that driver is credited in [DESIGN.md](docs/DESIGN.md).
-
----
-
-## Feedback
-
-Useful things to include:
-
-```bash
-sudo python3 -m engine.cli doctor
-sudo python3 -m engine.cli state --json
-uname -r
-```
-
-Plus what you expected versus what happened. If a control did nothing, the
-server's terminal output matters — it logs the per-setting result of every
-apply. For anything involving the lightbar, include the table from
-the lightbar effect table under [Diagnostic scripts](#diagnostic-scripts).
-
-Particularly interested in:
-
-- What your machine's **charging modes** do, measured over a full cycle.
-  Establishing it took months on the first machine, so long-run battery
-  observations are genuinely valuable.
-- Anything that differs from what `config/` says about your model, with your EC
-  and BIOS versions. Firmware revisions vary, and the config records which ones
-  were verified.
+**`patches/` is GPL-2.0-or-later**, since it's compiled into the kernel's
+GPL drivers; nothing may be copied out of it into the MIT tree. `acpi_call`
+and `ite8291r3-ctl` (GPL-2.0) are installed separately, not redistributed.
+Protocol facts learned from other projects are credited where they're used
+and in [DESIGN.md](docs/DESIGN.md#credits); register addresses and packet
+layouts are facts about the hardware and carry no licence.
